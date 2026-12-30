@@ -164,7 +164,7 @@ the importer stores explicit provenance on both levels:
 
 - `BloodTestPanelEntity.importSourceApp` plus `importPanelKey`, where
   `importPanelKey` is the source row time rounded to epoch
-  milliseconds.
+  milliseconds (or the next free one, below).
 - `BloodTestResultEntity.importSourceApp` plus `importExternalId`, where
   `importExternalId` is the source lab row ID.
 
@@ -173,31 +173,29 @@ imported panel with matching `(sourceApp, importPanelKey)`, creating it
 if none exists. The result itself is keyed by `(sourceApp,
 importExternalId)`, so reimport updates the existing imported result
 even if it moves to a different imported panel key. A panel's
-collection time and time zone come from the accepted rows only, and a
-change of them alone counts the panel's rows as updated.
+collection time and time zone come from its rows, and a change of them
+alone counts the panel's rows as updated. A row the file gives no time
+zone (all but Kira's) keeps the stored zone while its time is unchanged,
+and otherwise takes the device's.
 
 Kira keeps a record's ID when an edit turns one test into another (LH
 into FSH), so a result imported before is deleted when its record is in
-the file and no longer holds that test. This happens before the conflict
-checks below, and the review counts it as removed. A record that is not
-in the file at all keeps its results.
+the file and no longer holds that test. This happens before any row is
+placed, and the review counts it as removed. A record that is not in the
+file at all keeps its results.
 
-The schema allows only one builtin/custom analyte result per panel. If
-the target imported panel already holds a *different* imported reading
-(a different external ID) for the same analyte, the incoming source row
-is rejected and skipped with a warning rather than overwriting it, so an
-existing imported reading is never silently destroyed. A row updating its
-own prior reading — same `(sourceApp, importExternalId)` — is not a
-conflict and proceeds normally, even when it moves to a different panel
-key. The one exception is that move itself: if the destination panel
-already holds a different imported reading for the same analyte, the move
-is rejected too and the existing reading is kept.
+The schema allows only one builtin/custom analyte result per panel. A
+result with another external ID is another record, so where the panel at a
+row's time already holds one for its analyte (another row of the file, or
+one since deleted in the source), the row goes to a panel of its own with
+the same collection time, whose `importPanelKey` is the next free
+millisecond. The rows already stored at their time stay in their panels,
+so importing the file again changes nothing.
 
 An imported panel is the file's. Importing the file again overwrites an
 imported result that was edited in the app, and when it writes a row to
 a panel, every result the user added to that panel is deleted, of any
-analyte; the review counts those as removed. A row that is skipped
-changes nothing of its panel. Existing user-created panels with the same
+analyte; the review counts those as removed. Existing user-created panels with the same
 collection time are ignored because they have null import provenance.
 Empty imported panels left behind after a moved result are deleted by
 the importer cleanup helper.

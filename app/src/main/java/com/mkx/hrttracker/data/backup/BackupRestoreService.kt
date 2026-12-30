@@ -1035,6 +1035,9 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 ) { "Medication log ${log.uuid} has an invalid patch removal time." }
             },
             isSubcutaneous = log.isSubcutaneous,
+            patchEndImported = log.patchEndImported.takeIf {
+                logImportKey != null && validatedMedication.applicationType == MedicationApplicationType.PATCH_ON
+            },
         )
     }
 

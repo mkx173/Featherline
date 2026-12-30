@@ -934,6 +934,7 @@ internal object HomeSnapshotCodec {
         writeNullableString(entry.importExternalId)
         writeNullableLong(entry.patchRemovedAt?.toEpochMilli())
         writeNullableBoolean(entry.isSubcutaneous)
+        writeNullableBoolean(entry.patchEndImported)
     }
 
     private fun DataInputStream.readMedicationLogEntryBody(
@@ -959,6 +960,7 @@ internal object HomeSnapshotCodec {
             importExternalId = readNullableString(),
             patchRemovedAt = readNullableLong()?.let(Instant::ofEpochMilli),
             isSubcutaneous = readNullableBoolean(),
+            patchEndImported = readNullableBoolean(),
         )
     }
 
@@ -1460,7 +1462,8 @@ private fun DataInputStream.readNullableBoolean(): Boolean? = when (readByte().t
 
 // v39 drops the oral food state from each record and plan item; development
 // builds wrote v38 with it.
-private const val SNAPSHOT_CODEC_VERSION = 39
+// v40 appends whose end a patch has, the import's or the user's, to each record.
+private const val SNAPSHOT_CODEC_VERSION = 40
 // The E2 inputs record's own version, separate from the snapshot's. A bump
 // drops the inputs part, fit included, so the next run re-solves.
 // v5 adds the metadata epoch after the generation.

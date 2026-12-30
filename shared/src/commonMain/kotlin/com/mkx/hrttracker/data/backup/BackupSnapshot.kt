@@ -10,6 +10,8 @@
 package com.mkx.hrttracker.data.backup
 
 import com.mkx.hrttracker.model.home.DEFAULT_HOME_CARD_ORDER
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 
@@ -242,6 +244,11 @@ data class BackupMedicationLogSnapshot(
     val patchRemovedAtEpochMillis: Long? = null,
     // Added in v9: the INJECTION SC flag (null or false = IM).
     val isSubcutaneous: Boolean? = null,
+    // Added in v10, an imported PATCH_ON only: whether its end is the imported file's or was set in
+    // the app. Absent = not known.
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val patchEndImported: Boolean? = null,
 )
 
 @Serializable
@@ -355,9 +362,10 @@ data class BackupNoteSnapshot(
 // The 8→9 bump adds the nullable isSubcutaneous modifier on plan
 // items and log entries for testosterone support.
 //
-// The 9→10 bump adds no field. It lets imported medicines be finasteride, dutasteride,
+// The 9→10 bump lets imported medicines be finasteride, dutasteride,
 // raloxifene, a GnRH agonist or a custom medication, and records come from Kira HRT Tracker;
 // a pre-v10 app refuses the whole backup over one of them, without saying it needs an update.
+// v10 also carries patchEndImported on records, left out where it is null.
 const val CURRENT_BACKUP_SNAPSHOT_VERSION = 10
 
 // The app language follows the phone's. Builds before it fall back to the phone's language

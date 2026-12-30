@@ -12,6 +12,7 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.toEntity
 import com.mkx.hrttracker.data.repository.toMedicineModelStrict
 import com.mkx.hrttracker.data.repository.toStorageFields
+import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
@@ -25,6 +26,7 @@ import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.removalsEndingPatches
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -79,6 +81,7 @@ class ExternalImportService @Inject constructor(
                 .mapValues { (_, medicine) -> medicine.uuid },
             sourceApp = sourceApp,
             pairedPatchRemovalExternalIds = parseResult.pairedPatchRemovalExternalIds,
+            patchRemovalExternalIds = parseResult.patchRemovalExternalIds,
             patchRecords = medicationDao.patchRecordsFor(
                 parseResult.pairedPatchRemovalExternalIds,
                 existingEntriesByExternalId,
@@ -86,9 +89,9 @@ class ExternalImportService @Inject constructor(
         )
 
         // Run the same reconciliation commit uses, as a read-only dry run that
-        // writes nothing, so the review summary's lab tally and skip warnings can
-        // never disagree with what the commit actually does (one algorithm, not
-        // two hand-synced count implementations).
+        // writes nothing, so the review summary's lab tally can never disagree
+        // with what the commit actually does (one algorithm, not two hand-synced
+        // count implementations).
         val labPlan = planLabReconciliation(
             bloodTestDao = bloodTestDao,
             sourceApp = sourceApp,
@@ -97,10 +100,9 @@ class ExternalImportService @Inject constructor(
             nowEpochMillis = now.toEpochMilli(),
         )
 
-        val warnings = parseResult.warnings + labPlan.warnings
         logPreviewWarnings(
             sourceApp = parseResult.sourceApp,
-            warnings = warnings,
+            warnings = parseResult.warnings,
         )
 
         return ExternalImportPreview(
@@ -116,7 +118,7 @@ class ExternalImportService @Inject constructor(
             labRowsToRemove = labPlan.resultUuidsToDelete.size,
             importedMedicinesToCreate = importedMedicinesToCreate,
             importedMedicinesToReuse = importedMedicinesToReuse,
-            warnings = warnings,
+            warnings = parseResult.warnings,
             overlap = overlapWithSiblingSource(
                 parseResult = parseResult,
                 ownDoseIds = existingEntriesByExternalId.keys,
@@ -278,6 +280,7 @@ class ExternalImportService @Inject constructor(
                 .mapValues { (_, medicine) -> medicine.uuid },
             sourceApp = sourceApp,
             pairedPatchRemovalExternalIds = parseResult.pairedPatchRemovalExternalIds,
+            patchRemovalExternalIds = parseResult.patchRemovalExternalIds,
             patchRecords = medicationDao.patchRecordsFor(
                 parseResult.pairedPatchRemovalExternalIds,
                 existingEntriesByExternalId,
@@ -311,15 +314,15 @@ class ExternalImportService @Inject constructor(
             labRowsRemoved = labCommitResult.removed,
             importedMedicinesCreated = importedMedicinesCreated,
             importedMedicinesReused = importedMedicinesReused,
-            warnings = parseResult.warnings + labCommitResult.warnings,
+            warnings = parseResult.warnings,
         )
     }
 
     /**
      * Pure classification pass shared by [buildPreview] and [commitInTransaction]:
      * builds the dose row each candidate would store and tallies it as created (no
-     * prior row for this external id), unchanged (byte-identical to the stored
-     * row), or updated (differs). Preview consumes only the counts; commit also
+     * prior row for this external id), unchanged (the same as the stored row), or
+     * updated (differs). Preview consumes only the counts; commit also
      * inserts [MedicationImportPlan.entriesToInsert]. One algorithm, so the review
      * summary can never disagree with the commit.
      *
@@ -333,6 +336,9 @@ class ExternalImportService @Inject constructor(
      * while it still ends a patch the import leaves in place (the first after it, before that
      * patch's own end): that one would stay on. A patch the import writes ends as the file says.
      * [patchRecords] are every patch and "Remove patch" stored.
+     *
+     * A dose stored under the id of one of the file's removal rows ([patchRemovalExternalIds]) is
+     * deleted: it was edited into that removal in the source, which keeps the id.
      */
     private fun planMedicationImport(
         doses: List<ExternalImportCandidate.MedicationDose>,
@@ -340,6 +346,7 @@ class ExternalImportService @Inject constructor(
         medicineUuidByIdentityKey: Map<String, String>,
         sourceApp: String,
         pairedPatchRemovalExternalIds: Set<String>,
+        patchRemovalExternalIds: Set<String>,
         patchRecords: List<MedicationLogEntryEntity>,
     ): MedicationImportPlan {
         var created = 0
@@ -354,30 +361,40 @@ class ExternalImportService @Inject constructor(
                 uuid = existing?.uuid ?: UUID.randomUUID().toString(),
                 medicineUuid = resolvedMedicineUuid,
                 sourceApp = sourceApp,
+                timeZoneId = dose.appliedAtTimeZoneId
+                    ?: existing?.appliedAtTimeZoneId?.takeIf { existing.appliedAtEpochMillis == dose.appliedAtEpochMillis }
+                    ?: ZoneId.systemDefault().id,
             ).keepingEndOf(existing)
             when {
                 existing == null -> created += 1
-                !referencesUnresolvedMedicine && candidate == existing -> unchanged += 1
+                // Learning whose end it is changes nothing the user has.
+                !referencesUnresolvedMedicine &&
+                    candidate.copy(patchEndImported = existing.patchEndImported) == existing -> unchanged += 1
                 else -> updated += 1
             }
             candidate
         }
         val pairedRemovalUuids = pairedRemovalsOf(pairedPatchRemovalExternalIds, existingEntriesByExternalId)
             .mapTo(linkedSetOf(), MedicationLogEntryEntity::uuid)
+        val turnedIntoRemovalUuids = patchRemovalExternalIds.mapNotNull(existingEntriesByExternalId::get)
+            .filter { it.applicationType != MedicationApplicationType.PATCH_OFF.name }
+            .mapTo(linkedSetOf(), MedicationLogEntryEntity::uuid)
         // As stored after the import: the rows written replace theirs.
         val afterImport = (patchRecords + entriesToInsert).associateBy(MedicationLogEntryEntity::uuid).values
         val writtenUuids = entriesToInsert.mapTo(hashSetOf(), MedicationLogEntryEntity::uuid)
         val stillEnding = removalsEndingPatches(
             patches = patchRecords
-                .filter { it.applicationType == MedicationApplicationType.PATCH_ON.name && it.uuid !in writtenUuids }
-                .map { patch -> patch.appliedAt() to patch.ownEnd() },
+                .filter { it.applicationType == MedicationApplicationType.PATCH_ON.name }
+                .filter { it.uuid !in writtenUuids && it.uuid !in turnedIntoRemovalUuids }
+                .filter { it.patchRemovedAtEpochMillis == null }
+                .map { patch -> patch.appliedAt() to patch.wearEnd() },
             removals = afterImport
                 .filter { it.applicationType == MedicationApplicationType.PATCH_OFF.name }
                 // The ones kept first: of two at one instant, a patch ends at a kept one.
                 .sortedBy { it.uuid in pairedRemovalUuids }
                 .associate { it.uuid to it.appliedAt() },
         )
-        val entryUuidsToDelete = pairedRemovalUuids.filterNot { it in stillEnding }
+        val entryUuidsToDelete = pairedRemovalUuids.filterNot { it in stillEnding } + turnedIntoRemovalUuids
         return MedicationImportPlan(
             created = created,
             updated = updated,
@@ -421,7 +438,7 @@ class ExternalImportService @Inject constructor(
             droppedExternalIds = droppedExternalIds,
             nowEpochMillis = nowEpochMillis,
         )
-        // First: a result written below can take a deleted one's analyte or place in its panel.
+        // First: a result written below can take a deleted one's place in its panel.
         if (plan.resultUuidsToDelete.isNotEmpty()) {
             bloodTestDao.deleteResultsByUuid(plan.resultUuidsToDelete)
         }
@@ -473,7 +490,6 @@ class ExternalImportService @Inject constructor(
             updated = plan.updated,
             unchanged = plan.unchanged,
             removed = plan.resultUuidsToDelete.size,
-            warnings = plan.warnings,
         )
     }
 
@@ -493,13 +509,17 @@ class ExternalImportService @Inject constructor(
     /**
      * Pure planning pass shared by [buildPreview] and [reconcileLabResults]:
      * replays the imported-panel reconciliation against an in-memory copy of the
-     * current imported state and returns the create/update tally, skip warnings,
-     * and the panel/result rows to upsert — writing nothing. Preview consumes only
-     * the counts and warnings; commit additionally applies the upserts. One
-     * algorithm, so the review summary can never disagree with the commit.
+     * current imported state and returns the create/update tally and the
+     * panel/result rows to upsert — writing nothing. Preview consumes only the
+     * counts; commit additionally applies the upserts. One algorithm, so the
+     * review summary can never disagree with the commit.
+     *
+     * Every row is written, matched by its id alone. A panel holds one result per analyte, so a
+     * row whose panel has another record's result of its analyte, one the file no longer has or
+     * another row at that time, goes to a panel of its own at the same time ([panelFor]).
      *
      * [droppedExternalIds] are tests their source record no longer holds. Results stored under
-     * them go before any row is placed, so a dropped one is never a conflict.
+     * them go before any row is placed.
      *
      * A panel the file writes to becomes the file's: results added to it in the app are deleted,
      * as an edit of an imported result is overwritten.
@@ -556,7 +576,6 @@ class ExternalImportService @Inject constructor(
         var updated = 0
         // The panel of each result that is itself unchanged.
         val unchangedPanelUuids = mutableListOf<String>()
-        val warnings = mutableListOf<ExternalImportWarning>()
         val affectedPanelUuids = linkedSetOf<String>()
         val targetPanelUuids = linkedSetOf<String>()
         val droppedResults = droppedExternalIds.mapNotNull(importedResultsByExternalId::get)
@@ -565,33 +584,38 @@ class ExternalImportService @Inject constructor(
             affectedPanelUuids += dropped.panelUuid
             panelStatesByUuid[dropped.panelUuid]?.results?.removeAll { it.uuid == dropped.uuid }
         }
-        labResults.forEach { labResult ->
-            val targetState = panelStateFor(
-                labResult = labResult,
-                sourceApp = sourceApp,
-                panelStatesByUuid = panelStatesByUuid,
-                panelUuidByKey = panelUuidByKey,
-                nowEpochMillis = nowEpochMillis,
-            )
+        // The rows' own stored results leave their panels first, so what is left there is other
+        // records'. Then the rows whose panel is still at their time go back to it, before one new
+        // at that time can take their place.
+        val homeByExternalId = labResults.mapNotNull { labResult ->
+            val stored = importedResultsByExternalId[labResult.provenance.externalId] ?: return@mapNotNull null
+            affectedPanelUuids += stored.panelUuid
+            val home = panelStatesByUuid[stored.panelUuid] ?: return@mapNotNull null
+            home.results.removeAll { it.uuid == stored.uuid }
+            home.takeIf { it.panel.importPanelKey in labResult.panelProvenance.sameTimeKeys() }
+                ?.let { labResult.provenance.externalId to it }
+        }.toMap()
+        val (atHome, others) = labResults.partition { it.provenance.externalId in homeByExternalId }
+        (atHome + others).forEach { labResult ->
+            val targetState = homeByExternalId[labResult.provenance.externalId]
+                ?.takeUnless { it.holdsImported(labResult.analyteKey) }
+                ?: panelFor(
+                    labResult = labResult,
+                    sourceApp = sourceApp,
+                    panelStatesByUuid = panelStatesByUuid,
+                    panelUuidByKey = panelUuidByKey,
+                    nowEpochMillis = nowEpochMillis,
+                )
 
-            // The schema holds one result per analyte per panel. If the target
-            // panel already holds a *different* imported reading (different
-            // external id) for this analyte, reject the incoming row rather than
-            // silently clobbering the existing reading — the user sees the skip
-            // in the review summary and can resolve it. A row updating its own
-            // prior reading (same external id) is not a conflict and proceeds.
-            if (targetState.conflictsWithDifferentImportedResult(labResult)) {
-                warnings += labResult.analyteConflictWarning()
-                return@forEach
-            }
-
-            // Only now: a skipped row changes nothing of the panel.
             val addedInApp = targetState.results.filter { it.isUserOwned() }
             addedInAppResults += addedInApp
             targetState.results.removeAll(addedInApp)
             targetState.panel = targetState.panel.copy(
                 collectedAtInstantEpochMillis = labResult.collectedAtEpochMillis,
-                collectedAtTimeZoneId = labResult.collectedAtTimeZoneId,
+                collectedAtTimeZoneId = labResult.collectedAtTimeZoneId
+                    ?: targetState.panel.collectedAtTimeZoneId
+                        .takeIf { targetState.panel.collectedAtInstantEpochMillis == labResult.collectedAtEpochMillis }
+                    ?: ZoneId.systemDefault().id,
                 updatedAtEpochMillis = nowEpochMillis,
             )
             targetPanelUuids += targetState.panel.uuid
@@ -614,14 +638,9 @@ class ExternalImportService @Inject constructor(
                 } else {
                     updated += 1
                 }
-                affectedPanelUuids += existingResult.panelUuid
-                panelStatesByUuid[existingResult.panelUuid]
-                    ?.results
-                    ?.removeAll { result -> result.uuid == existingResult.uuid }
             } else {
                 createdExternalIds += labResult.provenance.externalId
             }
-            targetState.results.removeAll { result -> result.uuid == resultEntity.uuid }
             targetState.results += resultEntity
         }
 
@@ -639,7 +658,8 @@ class ExternalImportService @Inject constructor(
         // Recompute the desired imported-result rows for every affected panel,
         // then keep only those that differ from the stored row (new, value-changed,
         // or displayOrder-shifted). Identical rows are dropped so an unchanged
-        // re-import writes nothing.
+        // re-import writes nothing. The file's rows are in its order, after other records'.
+        val fileOrder = labResults.withIndex().associate { (index, row) -> row.provenance.externalId to index }
         val resultsToUpsert = affectedPanelUuids.flatMap { panelUuid ->
             val state = panelStatesByUuid[panelUuid] ?: return@flatMap emptyList<BloodTestResultEntity>()
             val userOwnedMaxDisplayOrder = state.results
@@ -648,7 +668,7 @@ class ExternalImportService @Inject constructor(
             val firstImportedDisplayOrder = (userOwnedMaxDisplayOrder ?: -1) + 1
             state.results
                 .filterNot { result -> result.isUserOwned() }
-                .distinctBy(BloodTestResultEntity::uuid)
+                .sortedBy { result -> fileOrder[result.importExternalId] ?: -1 }
                 .mapIndexed { index, result ->
                     result.copy(
                         panelUuid = panelUuid,
@@ -676,30 +696,30 @@ class ExternalImportService @Inject constructor(
             createdExternalIds = createdExternalIds,
             updated = updated,
             unchanged = unchanged,
-            warnings = warnings,
             panelsToUpsert = panelsToUpsert,
             resultsToUpsert = resultsToUpsert,
             resultUuidsToDelete = (droppedResults + addedInAppResults).map(BloodTestResultEntity::uuid),
         )
     }
 
-    private fun panelStateFor(
+    /** The first panel at the row's time without an imported result of its analyte, a new one if need be. */
+    private fun panelFor(
         labResult: ExternalImportCandidate.LabResult,
         sourceApp: String,
         panelStatesByUuid: MutableMap<String, MutableImportedPanel>,
         panelUuidByKey: MutableMap<Long, String>,
         nowEpochMillis: Long,
     ): MutableImportedPanel {
-        val panelKey = labResult.panelProvenance.panelKey
-        val existingUuid = panelUuidByKey[panelKey]
-        if (existingUuid != null) {
-            return panelStatesByUuid.getValue(existingUuid)
+        val panelKey = labResult.panelProvenance.sameTimeKeys().first { key ->
+            val state = panelUuidByKey[key]?.let(panelStatesByUuid::getValue) ?: return@first true
+            if (!state.holdsImported(labResult.analyteKey)) return state
+            false
         }
 
         val panel = BloodTestPanelEntity(
             uuid = UUID.randomUUID().toString(),
             collectedAtInstantEpochMillis = labResult.collectedAtEpochMillis,
-            collectedAtTimeZoneId = labResult.collectedAtTimeZoneId,
+            collectedAtTimeZoneId = labResult.collectedAtTimeZoneId ?: ZoneId.systemDefault().id,
             notes = null,
             timeSinceLastEstradiolDoseMillis = null,
             timeSinceLastTestosteroneDoseMillis = null,
@@ -721,31 +741,15 @@ class ExternalImportService @Inject constructor(
         return importSourceApp == null && importExternalId == null
     }
 
-    // True when this panel already holds a *different* imported reading (a
-    // non-user-owned result with a different external id) for the same analyte.
-    // The schema allows one result per analyte per panel, so the incoming row
-    // would overwrite that reading — instead it is rejected to preserve it. A
-    // result with the same external id is the row's own prior reading, not a
-    // conflict.
-    private fun MutableImportedPanel.conflictsWithDifferentImportedResult(
-        labResult: ExternalImportCandidate.LabResult,
-    ): Boolean {
-        return results.any { result ->
-            !result.isUserOwned() &&
-                    result.builtinAnalyteKey == labResult.analyteKey.storageValue &&
-                    result.importExternalId != labResult.provenance.externalId
-        }
-    }
+    // The schema allows one result per analyte per panel. One added in the app does not count: it
+    // is deleted when the file writes to its panel.
+    private fun MutableImportedPanel.holdsImported(analyteKey: BloodAnalyteKey): Boolean =
+        results.any { result -> !result.isUserOwned() && result.builtinAnalyteKey == analyteKey.storageValue }
 
-    private fun ExternalImportCandidate.LabResult.analyteConflictWarning(): ExternalImportWarning {
-        return ExternalImportWarning(
-            reason = ExternalImportWarningReason.LAB_ANALYTE_CONFLICT,
-            externalId = provenance.externalId,
-            rowIndex = null,
-            message = "Skipped imported lab result because the target imported panel already holds a different imported result for the same analyte.",
-            messageKey = ExternalImportWarningMessageKey.LAB_ANALYTE_CONFLICT,
-        )
-    }
+    // ponytail: panels at one time are told apart by their keys, unique per source: the time in
+    // milliseconds, then the next free ones. The sources' labs are minutes apart; ones less than a
+    // second apart could share a panel.
+    private fun ExternalImportPanelProvenance.sameTimeKeys(): LongRange = panelKey until panelKey + 1_000
 
     private fun logPreviewWarnings(
         sourceApp: ExternalTrackerSourceApp,
@@ -777,6 +781,7 @@ class ExternalImportService @Inject constructor(
         uuid: String,
         medicineUuid: String?,
         sourceApp: String,
+        timeZoneId: String,
     ): MedicationLogEntryEntity {
         val doseInstructionFields = doseInstruction.toStorageFields()
         return MedicationLogEntryEntity(
@@ -793,7 +798,7 @@ class ExternalImportService @Inject constructor(
             sourceGroupUuid = null,
             scheduleTimeUuid = null,
             appliedAtEpochMillis = appliedAtEpochMillis,
-            appliedAtTimeZoneId = appliedAtTimeZoneId,
+            appliedAtTimeZoneId = timeZoneId,
             scheduledForIso = null,
             count = 1,
             gelApplicationArea = MedicationGelApplicationArea.DEFAULT.name,
@@ -856,14 +861,12 @@ class ExternalImportService @Inject constructor(
         val updated: Int,
         val unchanged: Int,
         val removed: Int,
-        val warnings: List<ExternalImportWarning>,
     )
 
     private data class LabReconciliationPlan(
         val createdExternalIds: List<String> = emptyList(),
         val updated: Int = 0,
         val unchanged: Int = 0,
-        val warnings: List<ExternalImportWarning> = emptyList(),
         val panelsToUpsert: List<BloodTestPanelEntity> = emptyList(),
         val resultsToUpsert: List<BloodTestResultEntity> = emptyList(),
         val resultUuidsToDelete: List<String> = emptyList(),
@@ -884,26 +887,33 @@ private val ExternalTrackerSourceApp.label: String
 private fun MedicationLogEntryEntity.appliedAt(): Instant = Instant.ofEpochMilli(appliedAtEpochMillis)
 
 /**
- * This imported patch with the end [existing], the record it replaces, holds, where the file
- * gives it none: a removal time or a wear time set in the app (Remove now, Remove automatically)
- * is not wiped by importing the file again. A removal time the file names wins, and so does its
- * wear time; a stored removal goes when the file now puts the patch on after it.
+ * This imported patch, keeping the end that was set in the app on [existing], the record it
+ * replaces (Remove now, Remove automatically, Still wearing it), unless the file gives it a
+ * removal time: a wear time planned in the file is no removal. An end an earlier import gave it is
+ * the file's to change or take away. Where it is not known which it was, an end is kept.
  */
 private fun MedicationLogEntryEntity.keepingEndOf(existing: MedicationLogEntryEntity?): MedicationLogEntryEntity {
-    if (existing == null || patchRemovedAtEpochMillis != null ||
-        applicationType != MedicationApplicationType.PATCH_ON.name
+    if (applicationType != MedicationApplicationType.PATCH_ON.name) return this
+    val asInFile = copy(patchEndImported = true)
+    if (existing == null || patchRemovedAtEpochMillis != null || existing.patchEndImported == true) return asInFile
+    val storedRemoval = existing.patchRemovedAtEpochMillis
+    // The file now puts the patch on after it was removed.
+    if (storedRemoval != null && storedRemoval < appliedAtEpochMillis) return asInFile
+    if (existing.patchEndImported == null && storedRemoval == null &&
+        (existing.patchWearHours == null || existing.patchWearHours == patchWearHours)
     ) {
-        return this
+        return asInFile
     }
     return copy(
-        patchRemovedAtEpochMillis = existing.patchRemovedAtEpochMillis?.takeIf { it >= appliedAtEpochMillis },
-        patchWearHours = patchWearHours ?: existing.patchWearHours,
+        patchRemovedAtEpochMillis = storedRemoval,
+        patchWearHours = existing.patchWearHours,
+        patchEndImported = existing.patchEndImported,
     )
 }
 
-/** A patch's own end, as patchEnd has it: its removal time, else its wear time's end; null with neither. */
-private fun MedicationLogEntryEntity.ownEnd(): Instant? = patchRemovedAtEpochMillis?.let(Instant::ofEpochMilli)
-    ?: patchWearHours?.takeIf { it.isFinite() && it > 0.0 }?.let { hours -> patchWearEndsAt(appliedAt(), hours) }
+/** When a patch's wear time runs out, as patchEnd has it; null without one. */
+private fun MedicationLogEntryEntity.wearEnd(): Instant? =
+    patchWearHours?.takeIf { it.isFinite() && it > 0.0 }?.let { hours -> patchWearEndsAt(appliedAt(), hours) }
 
 // The key's compound segment is not read back from the row, so a row can hold another drug than its
 // key names. The dose segment is checked by toMedicineModelStrict.

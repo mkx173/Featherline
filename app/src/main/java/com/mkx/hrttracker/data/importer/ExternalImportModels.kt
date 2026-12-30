@@ -34,7 +34,8 @@ sealed interface ExternalImportCandidate {
     data class MedicationDose(
         val provenance: ExternalImportProvenance,
         val appliedAtEpochMillis: Long,
-        val appliedAtTimeZoneId: String,
+        // The zone the file gives the row; null when it gives none.
+        val appliedAtTimeZoneId: String? = null,
         val category: MedicationCategory,
         val applicationType: MedicationApplicationType,
         val doseInstruction: DoseInstruction,
@@ -52,7 +53,8 @@ sealed interface ExternalImportCandidate {
         val provenance: ExternalImportProvenance,
         val panelProvenance: ExternalImportPanelProvenance,
         val collectedAtEpochMillis: Long,
-        val collectedAtTimeZoneId: String,
+        // The zone the file gives the row; null when it gives none.
+        val collectedAtTimeZoneId: String? = null,
         val analyteKey: BloodAnalyteKey,
         val unitKey: BloodUnitKey,
         val value: Double,
@@ -79,6 +81,9 @@ data class ExternalImportParseResult(
     // Removal rows that became a patch's removal time: rows of theirs imported before as
     // "Remove patch" records are deleted.
     val pairedPatchRemovalExternalIds: Set<String> = emptySet(),
+    // Every removal row, paired or not: a dose imported before under one of these ids was edited
+    // into the removal in the source, and is deleted.
+    val patchRemovalExternalIds: Set<String> = emptySet(),
     // Tests a lab row of the file no longer holds: results of theirs imported before are deleted.
     val droppedLabExternalIds: Set<String> = emptySet(),
 )
@@ -89,7 +94,8 @@ data class ExternalImportPreview(
     val medicationRowsToCreate: Int,
     val medicationRowsToUpdate: Int,
     val medicationRowsUnchanged: Int,
-    // "Remove patch" records imported before whose removal is now a patch's removal time.
+    // "Remove patch" records imported before whose removal is now a patch's removal time, and doses
+    // imported before that are now a removal.
     val medicationRowsToRemove: Int = 0,
     val labRowsToCreate: Int,
     val labRowsToUpdate: Int,
@@ -146,8 +152,6 @@ enum class ExternalImportWarningReason {
     UNSUPPORTED_ROUTE,
     AMBIGUOUS_LAB_UNIT,
     UNSUPPORTED_LAB_TEST,
-    DUPLICATE_LAB_RESULT,
-    LAB_ANALYTE_CONFLICT,
     SOURCE_FALLBACK,
     GEL_APPLICATION_SITE_IGNORED,
 }
@@ -164,7 +168,6 @@ enum class ExternalImportWarningMessageKey {
     ESTROGEN_UNSUPPORTED_COMPOUND,
     UNSUPPORTED_MEDICATION,
     TESTOSTERONE_MEDICATION_ROW,
-    RECORD_ONLY_ANTIANDROGEN_UNSUPPORTED,
     NOMTF_RECORD_ONLY_UNSUPPORTED,
     NOMTF_CATEGORY_UNSUPPORTED,
     ANTIANDROGEN_UNSUPPORTED_ROUTE,
@@ -178,8 +181,6 @@ enum class ExternalImportWarningMessageKey {
     LAB_MALFORMED,
     LAB_AMBIGUOUS_ANALYTE_UNIT,
     LAB_UNSUPPORTED_TEST,
-    LAB_DUPLICATE_ANALYTE_PANEL,
-    LAB_ANALYTE_CONFLICT,
     GEL_APPLICATION_SITE_IGNORED,
 }
 

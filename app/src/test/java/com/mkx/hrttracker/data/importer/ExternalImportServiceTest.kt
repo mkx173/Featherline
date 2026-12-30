@@ -20,6 +20,7 @@ import com.mkx.hrttracker.data.repository.toMedicineModelStrict
 import com.mkx.hrttracker.model.medication.DoseInstructionKind
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.firstRemovalAfter
+import com.mkx.hrttracker.model.medication.patchFacts
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicinePreparation
@@ -43,6 +44,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
 import java.time.ZoneId
+import java.util.TimeZone
 import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
@@ -727,21 +729,6 @@ class ExternalImportServiceTest {
         assertEquals(listOf(importedResult), panelAfter.results)
     }
 
-    @Test
-    fun aSkippedLabRowLeavesAResultAddedInTheApp() = runTest {
-        fun lab(id: String) = """{ "id": "$id", "timeH": 2, "unit": "pg/ml", "concValue": 120 }"""
-        service.commit(service.buildPreview(kiraLabJson(lab("lab-a")), NOW), NOW)
-        val panel = database.bloodTestDao().getPanels().single().panel
-        val added = addedInApp(panel.uuid, analyte = "t", displayOrder = 1)
-        database.bloodTestDao().insertResults(listOf(added))
-
-        // lab-b is skipped: the panel holds another estradiol. It writes nothing to the panel.
-        val preview = service.buildPreview(kiraLabJson(lab("lab-b")), NOW)
-        assertEquals(listOf(ExternalImportWarningReason.LAB_ANALYTE_CONFLICT), preview.warningReasons())
-        assertEquals(0, preview.labRowsToRemove)
-        service.commit(preview, NOW)
-        assertTrue(added in database.bloodTestDao().getPanels().single().results)
-    }
 
     private fun transmtfLab(id: String, timeH: Int, value: Int) = transmtfJson(
         events = "",
@@ -957,8 +944,7 @@ class ExternalImportServiceTest {
         service.commit(service.buildPreview(json, now = NOW), now = NOW)
         // Remove automatically, after 72 hours.
         val dao = database.medicationLogDao()
-        val timed = dao.getImportedEntry("transmtf", "patch-on")!!.copy(patchWearHours = 72.0)
-        dao.insertEntry(timed)
+        val timed = setEndInApp(dao.getImportedEntry("transmtf", "patch-on")!!, wearHours = 72.0)
 
         val same = service.buildPreview(json, now = NOW)
         assertEquals(1, same.medicationRowsUnchanged)
@@ -979,8 +965,7 @@ class ExternalImportServiceTest {
         service.commit(service.buildPreview(json(""), now = NOW), now = NOW)
         // Remove now, at 12:00.
         val dao = database.medicationLogDao()
-        val removed = dao.getImportedEntry("transmtf", "patch-on")!!.copy(patchRemovedAtEpochMillis = 12 * 3_600_000L)
-        dao.insertEntry(removed)
+        val removed = setEndInApp(dao.getImportedEntry("transmtf", "patch-on")!!, removedAtHour = 12)
 
         // The same file again: nothing to change, and the removal stays.
         val same = service.buildPreview(json(""), now = NOW)
@@ -998,6 +983,158 @@ class ExternalImportServiceTest {
         assertEquals(1, named.medicationRowsToUpdate)
         service.commit(named, now = NOW)
         assertEquals(14 * 3_600_000L, dao.getImportedEntry("transmtf", "patch-on")!!.patchRemovedAtEpochMillis)
+    }
+
+    @Test
+    fun reImportKeepsAnEndSetInTheAppOverAPlannedWearTime() = runTest {
+        fun json(extra: String = "") = oyamaJson(
+            events = """
+                { "id": "on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
+                  "extras": { "releaseRateUGPerDay": 50, "patchWearH": 168 } }$extra
+            """,
+            labs = "",
+        )
+        val dao = database.medicationLogDao()
+        suspend fun stored() = dao.getImportedEntry("oyama", "on")!!
+        service.commit(service.buildPreview(json(), now = NOW), now = NOW)
+        val planned = stored()
+        assertEquals(168.0, planned.patchWearHours!!, 0.0)
+
+        // Remove automatically after 48 hours; Remove now, which clears the wear time; Still wearing it.
+        for ((wearHours, removedAtHour) in listOf(48.0 to null, null to 30, null to null)) {
+            val edited = setEndInApp(planned, wearHours, removedAtHour)
+            val same = service.buildPreview(json(), now = NOW)
+            assertEquals(0 to 1, same.medicationRowsToUpdate to same.medicationRowsUnchanged)
+            service.commit(same, now = NOW)
+            assertEquals(edited, stored())
+        }
+
+        // A removal in the file wins over it.
+        val removal = """, { "id": "off", "timeH": 100, "route": "patchRemove", "ester": "E2", "doseMG": 0 }"""
+        service.commit(service.buildPreview(json(removal), now = NOW), now = NOW)
+        assertEquals(100 * 3_600_000L, stored().patchRemovedAtEpochMillis)
+    }
+
+    @Test
+    fun reImportTakesBackAnEndTheFileGaveAndNoLongerHas() = runTest {
+        fun json(wear: String, removal: String = "") = oyamaJson(
+            events = """
+                { "id": "on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
+                  "extras": { "releaseRateUGPerDay": 50$wear } }$removal
+            """,
+            labs = "",
+        )
+        val removal = """, { "id": "off", "timeH": 60, "route": "patchRemove", "ester": "E2", "doseMG": 0 }"""
+        val dao = database.medicationLogDao()
+        suspend fun import(json: String): Triple<Double?, Long?, Int> {
+            val updated = service.commit(service.buildPreview(json, now = NOW), now = NOW).medicationRowsUpdated
+            val stored = dao.getImportedEntry("oyama", "on")!!
+            return Triple(stored.patchWearHours, stored.patchRemovedAtEpochMillis?.div(3_600_000L), updated)
+        }
+        import(json("", removal))
+        // The removal is deleted in the source, a wear time planned there, changed and taken away.
+        assertEquals(Triple(null, null, 1), import(json("")))
+        assertEquals(Triple(84.0, null, 1), import(json(""", "patchWearH": 84""")))
+        assertEquals(Triple(168.0, null, 1), import(json(""", "patchWearH": 168""")))
+        assertEquals(Triple(null, null, 1), import(json("")))
+
+        // An edit of the application time alone leaves the end the file's.
+        import(json("", removal))
+        val patch = dao.getImportedEntry("oyama", "on")!!
+        dao.updatePatch(patch.uuid, 11 * 3_600_000L, "UTC", null, patch.patchRemovedAtEpochMillis)
+        assertEquals(Triple(null, null, 1), import(json("")))
+
+        // The user's, set over the file's, outlives the file's.
+        import(json("", removal))
+        setEndInApp(dao.getImportedEntry("oyama", "on")!!, removedAtHour = 70)
+        assertEquals(Triple(null, 70L, 0), import(json("")))
+        // Until the file has one again: then it is the file's once more.
+        assertEquals(Triple(null, 60L, 1), import(json("", removal)))
+        assertEquals(Triple(null, null, 1), import(json("")))
+
+        // Imported before whose end it is was recorded: kept, and the file's own end is no change.
+        import(json("", removal))
+        dao.insertEntry(dao.getImportedEntry("oyama", "on")!!.copy(patchEndImported = null))
+        assertEquals(Triple(null, 60L, 0), import(json("")))
+        assertEquals(Triple(null, 60L, 0), import(json("", removal)))
+        assertEquals(Triple(null, null, 1), import(json("")))
+    }
+
+    /** As the app writes a patch's end; the record then stored. */
+    private suspend fun setEndInApp(
+        patch: MedicationLogEntryEntity,
+        wearHours: Double? = null,
+        removedAtHour: Int? = null,
+    ): MedicationLogEntryEntity {
+        val dao = database.medicationLogDao()
+        val removedAt = removedAtHour?.times(3_600_000L)
+        assertEquals(
+            1,
+            dao.updatePatch(patch.uuid, patch.appliedAtEpochMillis, patch.appliedAtTimeZoneId, wearHours, removedAt),
+        )
+        return dao.getEntry(patch.uuid)!!.also {
+            assertEquals(Triple(wearHours, removedAt, false), Triple(it.patchWearHours, it.patchRemovedAtEpochMillis, it.patchEndImported))
+        }
+    }
+
+    @Test
+    fun aRemovalInTheFileWinsOverARemovePatchRecordLoggedBefore() = runTest {
+        fun json(removal: String = "") = transmtfJson(
+            events = """
+                { "id": "on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
+                  "extras": { "releaseRateUGPerDay": 100 } }$removal
+            """.trimIndent(),
+            labs = "",
+        )
+        service.commit(service.buildPreview(json(), now = NOW), now = NOW)
+        val dao = database.medicationLogDao()
+        val patch = dao.getEntries().single()
+        dao.insertEntry(
+            patch.copy(
+                uuid = "00000000-0000-0000-0000-000000000331",
+                medicineUuid = null,
+                applicationType = MedicationApplicationType.PATCH_OFF.name,
+                doseInstructionKind = DoseInstructionKind.NOOP.name,
+                equivalentE2Mg = null,
+                appliedAtEpochMillis = 40 * 3_600_000L,
+                importSourceApp = null,
+                importExternalId = null,
+            ),
+        )
+        suspend fun endsAt(): Instant? {
+            val medicines = database.medicineDao().getAll().map { it.toMedicineModelStrict() }
+                .associateBy { it.uuid.toString() }
+            return patchFacts(dao.getEntries().map { it.toMedicationLogEntryModel(medicines) }).single().endsAt
+        }
+        assertEquals(Instant.ofEpochMilli(40 * 3_600_000L), endsAt())
+
+        val off = """, { "id": "off", "timeH": 84, "route": "patchRemove", "ester": "E2", "doseMG": 0 }"""
+        service.commit(service.buildPreview(json(off), now = NOW), now = NOW)
+        assertEquals(Instant.ofEpochMilli(84 * 3_600_000L), endsAt())
+        assertEquals(2, dao.getEntries().size)
+    }
+
+    @Test
+    fun aPatchEditedIntoARemovalInTheSourceIsDeleted() = runTest {
+        fun apply(id: String, timeH: Int) =
+            """{ "id": "$id", "timeH": $timeH, "route": "patchApply", "ester": "E2", "doseMG": 0, "extras": { "releaseRateUGPerDay": 50 } }"""
+        val removal = """{ "id": "mistake", "timeH": 90, "route": "patchRemove", "ester": "E2", "doseMG": 0 }"""
+        val dao = database.medicationLogDao()
+        service.commit(service.buildPreview(oyamaJson("${apply("on", 10)}, ${apply("mistake", 90)}", ""), NOW), NOW)
+
+        val preview = service.buildPreview(oyamaJson("${apply("on", 10)}, $removal", ""), NOW)
+        assertEquals(1 to 1, preview.medicationRowsToUpdate to preview.medicationRowsToRemove)
+        assertEquals(1, service.commit(preview, NOW).medicationRowsRemoved)
+        assertEquals(
+            listOf("on" to 90 * 3_600_000L),
+            dao.getEntries().map { it.importExternalId to it.patchRemovedAtEpochMillis },
+        )
+
+        // Also one that ends no patch, and is skipped as a removal.
+        service.commit(service.buildPreview(oyamaJson(apply("mistake", 90), ""), NOW), NOW)
+        assertEquals(2, dao.getEntries().size)
+        service.commit(service.buildPreview(oyamaJson(removal, ""), NOW), NOW)
+        assertEquals(listOf<String?>("on"), dao.getEntries().map { it.importExternalId })
     }
 
     @Test
@@ -1315,104 +1452,74 @@ class ExternalImportServiceTest {
     }
 
     @Test
-    fun newLabExternalIdAtSameInstantAndAnalyteIsRejectedToPreservePriorImportedResult() = runTest {
-        service.commit(
-            service.buildPreview(
-                transmtfJson(
-                    events = "",
-                    labs = """
-                        { "id": "lab-a", "timeH": 2, "unit": "pg/ml", "value": 120 }
-                    """.trimIndent(),
-                )
-            ),
-            now = NOW,
-        )
-        val originalPanel = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
-        val originalResult = originalPanel.results.single()
+    fun aNewLabIdAtTheTimeOfAnotherOfItsAnalyteIsANewRecord() = runTest {
+        service.commit(service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 1200)), now = NOW)
+        val original = database.bloodTestDao().getPanels().single()
 
-        val preview = service.buildPreview(
-            transmtfJson(
-                events = "",
-                labs = """
-                    { "id": "lab-b", "timeH": 2, "unit": "pg/ml", "value": 140 }
-                """.trimIndent(),
-            ),
-            now = NOW.plusSeconds(60),
-        )
-
-        // A different external ID for the same panel/analyte would overwrite the
-        // existing imported reading, so the incoming row is rejected (skipped with
-        // a warning) instead — the prior reading is never silently destroyed.
-        assertEquals(0, preview.labRowsToCreate)
-        assertEquals(0, preview.labRowsToUpdate)
-        assertTrue(
-            preview.warnings.any { warning ->
-                warning.reason == ExternalImportWarningReason.LAB_ANALYTE_CONFLICT &&
-                        warning.externalId == "lab-b"
-            }
-        )
-
-        val result = service.commit(preview, now = NOW.plusSeconds(60))
-
-        assertEquals(0, result.labRowsCreated)
-        assertEquals(0, result.labRowsUpdated)
-        // The incoming row was not imported; the prior reading is untouched.
-        assertNull(database.bloodTestDao().getImportedResult("transmtf", "lab-b"))
-        val panelAfter = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
-        assertEquals(listOf(originalResult), panelAfter.results)
-    }
-
-    @Test
-    fun movedLabResultOntoAnotherImportedAnalyteSlotIsRejectedNotEvicted() = runTest {
-        // lab-a at timeH 1 (panel 3_600_000), lab-b at timeH 2 (panel 7_200_000),
-        // both E2.
-        service.commit(
-            service.buildPreview(
-                transmtfJson(
-                    events = "",
-                    labs = """
-                        { "id": "lab-a", "timeH": 1, "unit": "pg/ml", "value": 100 },
-                        { "id": "lab-b", "timeH": 2, "unit": "pg/ml", "value": 200 }
-                    """.trimIndent(),
-                )
-            ),
-            now = NOW,
-        )
-
-        // Re-export moves lab-a to timeH 2 — the panel slot already held by lab-b
-        // (a different reading) for the same analyte. The move is rejected so
-        // lab-b is not evicted and lab-a stays at its prior panel/value.
-        val preview = service.buildPreview(
-            transmtfJson(
-                events = "",
-                labs = """
-                    { "id": "lab-a", "timeH": 2, "unit": "pg/ml", "value": 110 }
-                """.trimIndent(),
-            ),
-            now = NOW.plusSeconds(60),
-        )
-
-        assertEquals(0, preview.labRowsToCreate)
-        assertEquals(0, preview.labRowsToUpdate)
-        assertTrue(
-            preview.warnings.any { warning ->
-                warning.reason == ExternalImportWarningReason.LAB_ANALYTE_CONFLICT &&
-                        warning.externalId == "lab-a"
-            }
-        )
-
+        // Deleted in the source and entered again at the same minute.
+        val again = transmtfLab("lab-b", timeH = 2, value = 120)
+        val preview = service.buildPreview(again, now = NOW.plusSeconds(60))
+        assertEquals(listOf(1, 0, 0), listOf(preview.labRowsToCreate, preview.labRowsToUpdate, preview.labRowsToRemove))
+        assertEquals(emptyList<ExternalImportWarningReason>(), preview.warningReasons())
         service.commit(preview, now = NOW.plusSeconds(60))
 
-        // Both readings survive, each on its original panel and value.
-        val preservedA = checkNotNull(database.bloodTestDao().getImportedResult("transmtf", "lab-a"))
-        assertEquals(100.0, preservedA.value, 1e-9)
-        val panelA = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 3_600_000L))
-        assertEquals(listOf(preservedA), panelA.results)
-        val preservedB = checkNotNull(database.bloodTestDao().getImportedResult("transmtf", "lab-b"))
-        assertEquals(200.0, preservedB.value, 1e-9)
-        val panelB = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
-        assertEquals(listOf(preservedB), panelB.results)
+        // The old one stays, as a dose deleted in the source does.
+        val panels = database.bloodTestDao().getPanels()
+        assertTrue(original in panels)
+        assertEquals(
+            setOf(Triple("lab-a", 1200.0, 7_200_000L), Triple("lab-b", 120.0, 7_200_000L)),
+            storedLabs(),
+        )
+
+        // The file once more changes nothing, also once the old one is deleted in the app.
+        fun unchanged(preview: ExternalImportPreview) =
+            assertEquals(listOf(0, 0, 1), listOf(preview.labRowsToCreate, preview.labRowsToUpdate, preview.labRowsUnchanged))
+        unchanged(service.buildPreview(again, now = NOW))
+        database.bloodTestDao().deletePanel(original.panel.uuid)
+        val left = database.bloodTestDao().getPanels()
+        val last = service.buildPreview(again, now = NOW)
+        unchanged(last)
+        service.commit(last, now = NOW)
+        assertEquals(left, database.bloodTestDao().getPanels())
     }
+
+
+    @Test
+    fun labsOfOneAnalyteCanShareATimeAndSwapTimes() = runTest {
+        fun labs(a: Int, b: Int) = transmtfJson(
+            events = "",
+            labs = """
+                { "id": "lab-a", "timeH": $a, "unit": "pg/ml", "value": 100 },
+                { "id": "lab-b", "timeH": $b, "unit": "pg/ml", "value": 200 }
+            """.trimIndent(),
+        )
+        suspend fun import(json: String): ExternalImportCommitResult {
+            val preview = service.buildPreview(json, now = NOW)
+            assertEquals(emptyList<ExternalImportWarningReason>(), preview.warningReasons())
+            val result = service.commit(preview, now = NOW)
+            assertEquals(
+                listOf(preview.labRowsToCreate, preview.labRowsToUpdate, preview.labRowsUnchanged),
+                listOf(result.labRowsCreated, result.labRowsUpdated, result.labRowsUnchanged),
+            )
+            return result
+        }
+        fun at(hour: Int) = hour * 3_600_000L
+
+        import(labs(a = 1, b = 2))
+        // Swapped, shifted onto the other's old time, then both at one time: ids say which is which.
+        for ((a, b) in listOf(2 to 1, 1 to 3, 3 to 3, 4 to 3)) {
+            import(labs(a, b))
+            assertEquals(setOf(Triple("lab-a", 100.0, at(a)), Triple("lab-b", 200.0, at(b))), storedLabs())
+            assertEquals(2, database.bloodTestDao().getPanels().size)
+            assertEquals(2, import(labs(a, b)).labRowsUnchanged)
+        }
+    }
+
+    private suspend fun storedLabs(): Set<Triple<String?, Double, Long>> = database.bloodTestDao().getPanels()
+        .flatMap { panel ->
+            panel.results.map { Triple(it.importExternalId, it.value, panel.panel.collectedAtInstantEpochMillis) }
+        }.toSet()
+
 
     @Test
     fun transactionFailureLeavesNoPartialImportedWrites() = runTest {
@@ -1600,6 +1707,7 @@ class ExternalImportServiceTest {
 
         val restored = requireNotNull(BackupSnapshotJsonCodec.decode(json)).toValidatedSnapshot("com.mkx.hrttracker")
         assertEquals(logs.toSet(), restored.medicationLogs.toSet())
+        assertEquals(true, restored.medicationLogs.single { it.importExternalId == "on" }.patchEndImported)
         assertEquals("Asia/Tokyo", restored.medicationLogs.single { it.importExternalId == "oral" }.appliedAtTimeZoneId)
         assertEquals("kira", restored.bloodTestPanels.single().importSourceApp)
         assertEquals("Asia/Tokyo", restored.bloodTestPanels.single().collectedAtTimeZoneId)
@@ -1652,18 +1760,6 @@ class ExternalImportServiceTest {
         assertEquals(0, service.buildPreview(kira, NOW).rowsAlreadyInApp)
     }
 
-    @Test
-    fun overlapLeavesOutALabAPanelConflictSkips() = runTest {
-        fun lab(id: String) = """{ "id": "$id", "timeH": 2, "unit": "pg/ml", "concValue": 120 }"""
-        service.commit(service.buildPreview(oyamaJson("", lab("lab-a")), NOW), NOW)
-        service.commit(service.buildPreview(kiraLabJson(lab("lab-b")), NOW), NOW)
-
-        // Kira's panel at that time holds lab-b, so lab-a is not created.
-        val preview = service.buildPreview(kiraLabJson(lab("lab-a")), NOW)
-        assertEquals(0, preview.labRowsToCreate)
-        assertEquals(listOf(ExternalImportWarningReason.LAB_ANALYTE_CONFLICT), preview.warningReasons())
-        assertNull(preview.overlap)
-    }
 
     @Test
     fun overlapComparesTheIdsTheTrackersGave() = runTest {
@@ -1716,15 +1812,46 @@ class ExternalImportServiceTest {
     }
 
     @Test
-    fun aSkippedLabLeavesItsPanelsTimeZone() = runTest {
-        importKiraLabs(kiraHormone("e2", "E2", "pg/ml"), kiraHormone("t", "T", "ng/dl"))
+    fun aResultDeletedInTheAppComesBackInItsPlace() = runTest {
+        val file = arrayOf(kiraHormone("e2", "E2", "pg/ml"), kiraHormone("t", "T", "ng/dl"))
+        suspend fun order() = database.bloodTestDao().getPanels().single().results
+            .sortedBy { it.displayOrder }.map { it.importExternalId }
+        importKiraLabs(*file)
+        val e2 = database.bloodTestDao().getPanels().single().results.single { it.importExternalId == "e2" }
+        database.bloodTestDao().deleteResultsByUuid(listOf(e2.uuid))
 
-        val result = importKiraLabs(
-            kiraHormone("t", "T", "ng/dl"), kiraHormone("another", "E2", "pg/ml", zone = "Pacific/Chatham"),
+        assertEquals(1 to 1, importKiraLabs(*file).let { it.labRowsCreated to it.labRowsUnchanged })
+        assertEquals(listOf<String?>("e2", "t"), order())
+        val stored = database.bloodTestDao().getPanels()
+        importKiraLabs(*file)
+        assertEquals(stored, database.bloodTestDao().getPanels())
+    }
+
+    @Test
+    fun aRecordWithoutAZoneKeepsTheStoredOneWhileItsTimeStands() = runTest {
+        fun json(timeH: Int) = transmtfJson(
+            events = """{ "id": "dose", "timeH": $timeH, "route": "oral", "ester": "E2", "doseMG": 2 }""",
+            labs = """{ "id": "lab", "timeH": $timeH, "unit": "pg/ml", "value": 120 }""",
         )
-        assertEquals(listOf(ExternalImportWarningReason.LAB_ANALYTE_CONFLICT), result.warningReasons())
-        assertEquals(1, result.labRowsUnchanged)
-        assertEquals("Asia/Tokyo", kiraPanel().collectedAtTimeZoneId)
+        val device = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
+            service.commit(service.buildPreview(json(2), now = NOW), now = NOW)
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/London"))
+
+            val same = service.buildPreview(json(2), now = NOW)
+            assertEquals(1 to 1, same.medicationRowsUnchanged to same.labRowsUnchanged)
+            suspend fun zones() = database.medicationLogDao().getEntries().single().appliedAtTimeZoneId to
+                database.bloodTestDao().getPanels().single().panel.collectedAtTimeZoneId
+            service.commit(same, now = NOW)
+            assertEquals("Asia/Tokyo" to "Asia/Tokyo", zones())
+
+            // Moved in the source: a new time, read where the phone is now.
+            service.commit(service.buildPreview(json(3), now = NOW), now = NOW)
+            assertEquals("Europe/London" to "Europe/London", zones())
+        } finally {
+            TimeZone.setDefault(device)
+        }
     }
 
     @Test

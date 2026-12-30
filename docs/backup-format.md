@@ -540,6 +540,9 @@ flattened into the parent's JSON.
   other route or before `appliedAtEpochMillis`; absent, the patch has none
   and ends at the next PATCH_OFF record or its wear time; see
   [`MedicationLogEntryEntity`](data-model.md#medicationlogentryentity)),
+  the nullable `patchEndImported` (v10, left out when null: whether an
+  imported patch's end is the file's or was set in the app; restore drops it
+  on any other record),
   plus nullable `importSourceApp` / `importExternalId`
   provenance for imported external rows. The pre-refactor denormalized
   identity fields (`selectionKind`, `medicationKey`,
@@ -1005,11 +1008,12 @@ nullable `isSubcutaneous` on plan items and records, with the
 testosterone medications an older app does not know. v9 also carries
 the settings' `homeTDisplayUnit` and `hrtMode`, added without a bump
 while v9 was unreleased: a file without them keeps the device's unit
-and mode. The v9 → v10 bump added no field: it widened what an imported
+and mode. The v9 → v10 bump widened what an imported
 medicine can be (finasteride, dutasteride, raloxifene, a GnRH agonist,
 or a custom medication) and added the import source `kira`. An older
 app refuses a whole backup that holds one; the bump makes it say the
-backup is from a newer version instead. The validator gates
+backup is from a newer version instead. v10 also carries the nullable
+`patchEndImported` on records. The validator gates
 on `snapshotVersion in MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION..CURRENT_BACKUP_SNAPSHOT_VERSION`,
 so bumping `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION` is how we drop
 support for a version when carrying its reader logic is no longer

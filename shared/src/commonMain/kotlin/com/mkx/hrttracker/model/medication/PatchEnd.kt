@@ -20,12 +20,13 @@ sealed interface PatchEnd<out R> {
 }
 
 /**
- * The one end rule, for the estimate and for a patch's status. A patch's own end is its removal
- * time, else its wear time; it ends then, or at the first "Remove patch" after it went on when
- * that comes sooner, else never. [removals] are the "Remove patch" events that can end it, at
+ * The one end rule, for the estimate and for a patch's status. A patch with a removal time of its
+ * own ends then, whatever else is recorded: that time names this patch, and a "Remove patch" names
+ * none. Any other ends at its wear time, or at the first "Remove patch" after it went on when that
+ * comes sooner, else never. [removals] are the "Remove patch" events that can end it, at
  * [removalAfterH] hours after it went on; one at the same instant as it went on ends the patch
- * before it, and one at the instant of its own end leaves that end its own. A patch with no wear
- * time and no removal time of its own ends at the next "Remove patch", as every patch did in
+ * before it, and one at the instant its wear time runs out leaves that its end. A patch with no
+ * wear time and no removal time of its own ends at the next "Remove patch", as every patch did in
  * v1.4.2.
  */
 fun <R> patchEnd(
@@ -34,14 +35,14 @@ fun <R> patchEnd(
     removals: Sequence<R>,
     removalAfterH: (R) -> Double,
 ): PatchEnd<R> {
+    if (ownRemovalAfterH != null) return PatchEnd.OwnRemoval(ownRemovalAfterH)
     val removal = removals
         .map { removal -> removal to removalAfterH(removal) }
         .filter { (_, afterH) -> afterH > 0.0 }
         .minByOrNull { (_, afterH) -> afterH }
-    val own = ownRemovalAfterH?.let { PatchEnd.OwnRemoval(it) }
-        ?: wearHours?.takeIf { it.isFinite() && it > 0.0 }?.let { PatchEnd.WearTime(it) }
-    // Its own end first: a tie stays its own.
-    return listOfNotNull(own, removal?.let { (record, afterH) -> PatchEnd.RemovalRecord(afterH, record) })
+    val worn = wearHours?.takeIf { it.isFinite() && it > 0.0 }?.let { PatchEnd.WearTime(it) }
+    // Its wear time first: a tie stays its own.
+    return listOfNotNull(worn, removal?.let { (record, afterH) -> PatchEnd.RemovalRecord(afterH, record) })
         .minByOrNull { end -> end.afterH }
         ?: PatchEnd.Never
 }

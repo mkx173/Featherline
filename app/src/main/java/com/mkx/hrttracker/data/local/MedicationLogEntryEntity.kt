@@ -40,6 +40,10 @@ data class MedicationLogEntryEntity(
     val patchRemovedAtEpochMillis: Long? = null,
     // Added in v16 (MIGRATION_15_16): null or false = intramuscular, true = subcutaneous.
     val isSubcutaneous: Boolean? = null,
+    // Added in v18, an imported PATCH_ON only: whether its wear time and removal time, or having
+    // neither, are the file's (true) or were set in the app since (false; the DAO's two updates of
+    // them say so). Null = not known: imported before this was recorded.
+    val patchEndImported: Boolean? = null,
 )
 
 data class ScheduledEntryEntity(

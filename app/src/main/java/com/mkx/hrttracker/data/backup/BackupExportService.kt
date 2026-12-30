@@ -555,6 +555,7 @@ class BackupExportService @Inject constructor(
             importExternalId = importExternalId,
             patchRemovedAtEpochMillis = patchRemovedAt?.toEpochMilli(),
             isSubcutaneous = isSubcutaneous,
+            patchEndImported = patchEndImported,
         )
     }
 

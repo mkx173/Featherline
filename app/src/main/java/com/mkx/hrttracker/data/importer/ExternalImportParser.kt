@@ -64,7 +64,6 @@ class ExternalImportParser @Inject constructor() {
         }
         val seenMedicationExternalIds = mutableSetOf<String>()
         val seenLabExternalIds = mutableSetOf<String>()
-        val seenLabPanelAnalytes = mutableSetOf<Pair<Long, BloodAnalyteKey>>()
 
         val rows = medicationRows(sourceApp, content)
         val parsedDoses = rows.mapNotNull { row ->
@@ -73,9 +72,7 @@ class ExternalImportParser @Inject constructor() {
                 row = row,
                 warnings = warnings,
                 seenExternalIds = seenMedicationExternalIds,
-            )?.let { dose ->
-                recordedTimeZoneId(sourceApp, row.row)?.let { dose.copy(appliedAtTimeZoneId = it) } ?: dose
-            }
+            )?.copy(appliedAtTimeZoneId = recordedTimeZoneId(sourceApp, row.row))
         }
         val pairedRemovalIds = mutableSetOf<String>()
         val medicationDoses = parsedDoses.withPatchRemovals(sourceApp, rows, warnings, pairedRemovalIds)
@@ -87,10 +84,7 @@ class ExternalImportParser @Inject constructor() {
                 row = row,
                 warnings = warnings,
                 seenExternalIds = seenLabExternalIds,
-                seenPanelAnalytes = seenLabPanelAnalytes,
-            )?.let { lab ->
-                recordedTimeZoneId(sourceApp, row.row)?.let { lab.copy(collectedAtTimeZoneId = it) } ?: lab
-            }
+            )?.copy(collectedAtTimeZoneId = recordedTimeZoneId(sourceApp, row.row))
         }
 
         return ExternalImportParseResult(
@@ -106,6 +100,9 @@ class ExternalImportParser @Inject constructor() {
             labResults = labResults,
             warnings = warnings,
             pairedPatchRemovalExternalIds = pairedRemovalIds,
+            patchRemovalExternalIds = parsedDoses
+                .filter { it.applicationType == MedicationApplicationType.PATCH_OFF }
+                .mapTo(mutableSetOf()) { it.provenance.externalId },
             // Two rows of one id can hold a test each; neither drops the other's.
             droppedLabExternalIds = droppedLabIds - labRows.mapNotNull { it.row?.let(::rowId) }.toSet(),
         )
@@ -398,7 +395,7 @@ class ExternalImportParser @Inject constructor() {
                     warnings = warnings,
                 )
             }
-            if (compoundText.isFinasterideOrDutasteride()) {
+            if (finasterideOrDutasteride(compoundText) != null) {
                 warnings.addWarning(
                     reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                     externalId = externalId,
@@ -596,15 +593,9 @@ class ExternalImportParser @Inject constructor() {
     ): NoMtfSpecialResult {
         val recordOnlyMedication = text(fields["recordOnlyMedication"])
         if (!recordOnlyMedication.isNullOrBlank()) {
-            if (recordOnlyMedication.isFinasterideOrDutasteride()) {
-                warnings.addWarning(
-                    reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-                    externalId = externalId,
-                    rowIndex = row.rowIndex,
-                    messageKey = ExternalImportWarningMessageKey.RECORD_ONLY_ANTIANDROGEN_UNSUPPORTED,
-                    message = "Skipped unsupported record-only antiandrogen.",
-                )
-                return NoMtfSpecialResult.Skip
+            finasterideOrDutasteride(recordOnlyMedication)?.let { drug ->
+                return parseOtherDrugDose(sourceApp, externalId, timeH, route, drug, row, fields, warnings)
+                    .toNoMtfResult()
             }
             val medicationKey = antiandrogenKey(recordOnlyMedication)
             if (medicationKey == null) {
@@ -651,15 +642,9 @@ class ExternalImportParser @Inject constructor() {
 
             "antiandrogen" -> {
                 val compound = compoundTextFor(sourceApp, fields)
-                if (compound.isFinasterideOrDutasteride()) {
-                    warnings.addWarning(
-                        reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-                        externalId = externalId,
-                        rowIndex = row.rowIndex,
-                        messageKey = ExternalImportWarningMessageKey.UNSUPPORTED_ANTIANDROGEN,
-                        message = "Skipped unsupported antiandrogen.",
-                    )
-                    return NoMtfSpecialResult.Skip
+                finasterideOrDutasteride(compound)?.let { drug ->
+                    return parseOtherDrugDose(sourceApp, externalId, timeH, route, drug, row, fields, warnings)
+                        .toNoMtfResult()
                 }
                 val medicationKey = antiandrogenKey(compound)
                 if (medicationKey == null) {
@@ -779,7 +764,6 @@ class ExternalImportParser @Inject constructor() {
         return ExternalImportCandidate.MedicationDose(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-            appliedAtTimeZoneId = ZoneId.systemDefault().id,
             category = MedicationCategory.ANTIANDROGEN,
             applicationType = applicationType,
             doseInstruction = doseInstruction,
@@ -867,7 +851,6 @@ class ExternalImportParser @Inject constructor() {
         return ExternalImportCandidate.MedicationDose(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-            appliedAtTimeZoneId = ZoneId.systemDefault().id,
             category = category,
             applicationType = applicationType,
             doseInstruction = doseInstruction,
@@ -1253,7 +1236,6 @@ class ExternalImportParser @Inject constructor() {
                 ExternalImportCandidate.MedicationDose(
                     provenance = ExternalImportProvenance(sourceApp, externalId),
                     appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-                    appliedAtTimeZoneId = ZoneId.systemDefault().id,
                     category = MedicationCategory.TESTOSTERONE,
                     applicationType = MedicationApplicationType.ORAL,
                     doseInstruction = doseInstruction,
@@ -1285,7 +1267,6 @@ class ExternalImportParser @Inject constructor() {
                 ExternalImportCandidate.MedicationDose(
                     provenance = ExternalImportProvenance(sourceApp, externalId),
                     appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-                    appliedAtTimeZoneId = ZoneId.systemDefault().id,
                     category = MedicationCategory.TESTOSTERONE,
                     applicationType = MedicationApplicationType.INJECTION,
                     doseInstruction = doseInstruction,
@@ -1322,7 +1303,6 @@ class ExternalImportParser @Inject constructor() {
                 ExternalImportCandidate.MedicationDose(
                     provenance = ExternalImportProvenance(sourceApp, externalId),
                     appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-                    appliedAtTimeZoneId = ZoneId.systemDefault().id,
                     category = MedicationCategory.TESTOSTERONE,
                     applicationType = MedicationApplicationType.GEL,
                     doseInstruction = doseInstruction,
@@ -1371,7 +1351,6 @@ class ExternalImportParser @Inject constructor() {
         return ExternalImportCandidate.MedicationDose(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-            appliedAtTimeZoneId = ZoneId.systemDefault().id,
             category = MedicationCategory.TESTOSTERONE,
             applicationType = MedicationApplicationType.PATCH_ON,
             doseInstruction = doseInstruction,
@@ -1423,7 +1402,6 @@ class ExternalImportParser @Inject constructor() {
         return ExternalImportCandidate.MedicationDose(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-            appliedAtTimeZoneId = ZoneId.systemDefault().id,
             category = category,
             applicationType = MedicationApplicationType.PATCH_OFF,
             doseInstruction = DoseInstruction.Noop,
@@ -1444,7 +1422,6 @@ class ExternalImportParser @Inject constructor() {
         return ExternalImportCandidate.MedicationDose(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-            appliedAtTimeZoneId = ZoneId.systemDefault().id,
             category = MedicationCategory.ESTRADIOL,
             applicationType = applicationType,
             doseInstruction = doseInstruction,
@@ -1458,7 +1435,6 @@ class ExternalImportParser @Inject constructor() {
         row: LabRow,
         warnings: MutableList<ExternalImportWarning>,
         seenExternalIds: MutableSet<String>,
-        seenPanelAnalytes: MutableSet<Pair<Long, BloodAnalyteKey>>,
     ): ExternalImportCandidate.LabResult? {
         val fields = row.row
         if (fields == null) {
@@ -1522,22 +1498,10 @@ class ExternalImportParser @Inject constructor() {
         }
 
         val panelKey = epochMillisFromTimeH(timeH)
-        if (!seenPanelAnalytes.add(panelKey to analyte)) {
-            warnings.addWarning(
-                reason = ExternalImportWarningReason.DUPLICATE_LAB_RESULT,
-                externalId = externalId,
-                rowIndex = row.rowIndex,
-                messageKey = ExternalImportWarningMessageKey.LAB_DUPLICATE_ANALYTE_PANEL,
-                message = "Skipped duplicate analyte result in the same panel.",
-            )
-            return null
-        }
-
         return ExternalImportCandidate.LabResult(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             panelProvenance = ExternalImportPanelProvenance(sourceApp, panelKey),
             collectedAtEpochMillis = panelKey,
-            collectedAtTimeZoneId = ZoneId.systemDefault().id,
             analyteKey = analyte,
             unitKey = unit,
             value = value,
@@ -1877,15 +1841,12 @@ class ExternalImportParser @Inject constructor() {
             .joinToString(" ") { part -> part.replaceFirstChar { char -> char.titlecase(Locale.ROOT) } }
     }
 
-    private fun String?.isFinasterideOrDutasteride(): Boolean {
-        return when (normalizedToken()) {
-            "finasteride",
-            "dutasteride",
-            -> true
-
-            else -> false
+    private fun finasterideOrDutasteride(name: String?): MedicineSelection.Catalog? =
+        when (name.normalizedToken()) {
+            "finasteride" -> MedicineSelection.Catalog(MedicationKey.FINASTERIDE)
+            "dutasteride" -> MedicineSelection.Catalog(MedicationKey.DUTASTERIDE)
+            else -> null
         }
-    }
 
     private fun Map<String, Any?>.hasAny(vararg keys: String): Boolean {
         return keys.any { key -> containsKey(key) }

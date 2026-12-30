@@ -276,11 +276,11 @@ private fun externalImportSampleWarnings(): List<ExternalImportWarning> = listOf
         messageKey = ExternalImportWarningMessageKey.MEDICATION_UNSUPPORTED_ROUTE,
     ),
     ExternalImportWarning(
-        reason = ExternalImportWarningReason.LAB_ANALYTE_CONFLICT,
+        reason = ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT,
         externalId = "lab-88",
         rowIndex = 7,
-        message = "Conflicts with an existing lab result.",
-        messageKey = ExternalImportWarningMessageKey.LAB_ANALYTE_CONFLICT,
+        message = "Lab unit names no analyte.",
+        messageKey = ExternalImportWarningMessageKey.LAB_AMBIGUOUS_ANALYTE_UNIT,
     ),
     ExternalImportWarning(
         reason = ExternalImportWarningReason.MALFORMED_ROW,

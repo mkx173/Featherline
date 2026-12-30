@@ -44,7 +44,7 @@ class PatchStatusTest {
     )
 
     @Test
-    fun `the end rule - its own removal, else its wear time, or the first later removal record when sooner`() {
+    fun `the end rule - its own removal, else its wear time or the first later removal record, the sooner`() {
         fun end(wear: Double?, own: Double?, vararg removals: Double) =
             patchEnd(wear, own, removals.asSequence()) { it }
         // No end of its own: the first "Remove patch" after it, else never, as in 1.4.2.
@@ -57,10 +57,10 @@ class PatchStatusTest {
         assertEquals(PatchEnd.WearTime(84.0), end(84.0, null))
         assertEquals(PatchEnd.WearTime(84.0), end(84.0, null, 100.0))
         assertEquals(PatchEnd.RemovalRecord(40.0, 40.0), end(84.0, null, 40.0))
-        // Its own removal time stands in for the wear time, earlier or later.
+        // Its own removal time, whatever its wear time and the records say.
         assertEquals(PatchEnd.OwnRemoval(100.0), end(84.0, 100.0))
         assertEquals(PatchEnd.OwnRemoval(30.0), end(84.0, 30.0, 40.0))
-        assertEquals(PatchEnd.RemovalRecord(40.0, 40.0), end(84.0, 100.0, 40.0))
+        assertEquals(PatchEnd.OwnRemoval(100.0), end(84.0, 100.0, 40.0))
         // A tie stays its own.
         assertEquals(PatchEnd.OwnRemoval(40.0), end(null, 40.0, 40.0))
         assertEquals(PatchEnd.WearTime(84.0), end(84.0, null, 84.0))
@@ -169,7 +169,7 @@ class PatchStatusTest {
         // At its own instant a removal is the previous patch's: the next one ends it.
         assertEquals(setOf("paired-30"), removalsEndingPatches(endless(h(20)), removals))
         assertEquals(emptySet<String>(), removalsEndingPatches(emptyList(), removals))
-        // A patch whose own end comes first, or at the same instant, needs none of them.
+        // A patch whose wear time ends first, or at the same instant, needs none of them.
         assertEquals(emptySet<String>(), removalsEndingPatches(listOf(h(10) to h(11), h(15) to h(20)), removals))
         assertEquals(setOf("paired-20"), removalsEndingPatches(listOf(h(15) to h(25)), removals))
     }

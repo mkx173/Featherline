@@ -522,18 +522,16 @@ class ExternalImportParserTest {
             """.trimIndent()
         )
 
-        assertEquals(1, result.medicationDoses.size)
-        val dose = result.medicationDoses.single()
-        assertEquals("cpa-dose", dose.provenance.externalId)
-        assertEquals(MedicationCategory.ANTIANDROGEN, dose.category)
-        assertEquals(MedicineSelection.Catalog(MedicationKey.CYPROTERONE_ACETATE), dose.medicineIdentity!!.selection)
         assertEquals(
             listOf(
-                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
+                "cpa-dose" to MedicineSelection.Catalog(MedicationKey.CYPROTERONE_ACETATE),
+                "finasteride" to MedicineSelection.Catalog(MedicationKey.FINASTERIDE),
+                "dutasteride" to MedicineSelection.Catalog(MedicationKey.DUTASTERIDE),
             ),
-            result.warningReasons(),
+            result.medicationDoses.map { it.provenance.externalId to it.medicineIdentity!!.selection },
         )
+        assertEquals(MedicationCategory.ANTIANDROGEN, result.medicationDoses.first().category)
+        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
     }
 
     @Test
@@ -676,7 +674,7 @@ class ExternalImportParserTest {
 
         assertEquals(1, result.medicationDoses.size)
         assertEquals(round(1.25 * 3_600_000.0).toLong(), result.medicationDoses.single().appliedAtEpochMillis)
-        assertEquals(ZoneId.systemDefault().id, result.medicationDoses.single().appliedAtTimeZoneId)
+        assertNull(result.medicationDoses.single().appliedAtTimeZoneId)
         assertEquals(1, result.labResults.size)
         assertEquals(round(2.5 * 3_600_000.0).toLong(), result.labResults.single().collectedAtEpochMillis)
         assertEquals(
@@ -765,7 +763,7 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun mapsLabUnitsAndSkipsAmbiguousNoMtfUnitsAndDuplicatePanelAnalytes() {
+    fun mapsLabUnitsAndSkipsAmbiguousNoMtfUnits() {
         val result = parser.parse(
             """
             {
@@ -782,18 +780,15 @@ class ExternalImportParserTest {
             """.trimIndent()
         )
 
-        assertEquals(1, result.labResults.size)
-        val lab = result.labResults.single()
-        assertEquals("e2-a", lab.provenance.externalId)
-        assertEquals(BloodAnalyteKey.E2, lab.analyteKey)
-        assertEquals(BloodUnitKey.PG_ML, lab.unitKey)
+        // Two estradiol results at one time are two records.
         assertEquals(
             listOf(
-                ExternalImportWarningReason.DUPLICATE_LAB_RESULT,
-                ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT,
+                Triple("e2-a", BloodAnalyteKey.E2, BloodUnitKey.PG_ML),
+                Triple("e2-b", BloodAnalyteKey.E2, BloodUnitKey.PMOL_L),
             ),
-            result.warningReasons(),
+            result.labResults.map { Triple(it.provenance.externalId, it.analyteKey, it.unitKey) },
         )
+        assertEquals(listOf(ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT), result.warningReasons())
     }
 
     @Test
@@ -993,7 +988,7 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun noMtfRecordOnlySupportedAntiandrogensImportAndFinasterideDutasterideSkip() {
+    fun noMtfRecordOnlyDrugsImport() {
         val result = parser.parse(
             """
             {
@@ -1009,23 +1004,26 @@ class ExternalImportParserTest {
             """.trimIndent()
         )
 
-        assertEquals(listOf("spiro", "bica", "cpa"), result.medicationDoses.map { dose -> dose.provenance.externalId })
+        assertEquals(
+            listOf("spiro", "bica", "cpa", "fin", "dut"),
+            result.medicationDoses.map { dose -> dose.provenance.externalId },
+        )
         assertEquals(
             listOf(
                 MedicineSelection.Catalog(MedicationKey.SPIRONOLACTONE),
                 MedicineSelection.Catalog(MedicationKey.BICALUTAMIDE),
                 MedicineSelection.Catalog(MedicationKey.CYPROTERONE_ACETATE),
+                MedicineSelection.Catalog(MedicationKey.FINASTERIDE),
+                MedicineSelection.Catalog(MedicationKey.DUTASTERIDE),
             ),
             result.medicationDoses.map { dose -> dose.medicineIdentity!!.selection },
         )
-        assertTrue(result.medicationDoses.all { dose -> dose.category == MedicationCategory.ANTIANDROGEN })
+        // As the same drugs from Oyama come in.
         assertEquals(
-            listOf(
-                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-            ),
-            result.warningReasons(),
+            listOf(MedicinePreparation.Pill(1.0), MedicinePreparation.Capsule(0.5)),
+            result.medicationDoses.takeLast(2).map { dose -> dose.medicineIdentity!!.preparation },
         )
+        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
     }
 
     @Test
@@ -1709,8 +1707,7 @@ class ExternalImportParserTest {
         val labs = """{ "id": "draw", "timeH": 2, "concValue": 100, "unit": "pg/ml", "analyte": "E2", "lh": 1, "recorded_tz": "$zone" }"""
         val result = parser.parse(kiraJson(events, labs), ImportSource.KIRA)
 
-        val device = ZoneId.systemDefault().id
-        assertEquals(listOf(zone, device, device), result.medicationDoses.map { it.appliedAtTimeZoneId })
+        assertEquals(listOf(zone, null, null), result.medicationDoses.map { it.appliedAtTimeZoneId })
         assertEquals(listOf(zone, zone), result.labResults.map { it.collectedAtTimeZoneId })
     }
 

@@ -133,6 +133,7 @@ internal fun MedicationLogEntryEntity.toMedicationLogEntryModel(
         patchRemovedAt = patchRemovedAtEpochMillis?.let(Instant::ofEpochMilli)
             ?.takeIf { removedAt -> isValidPatchRemoval(applicationType, appliedAt, removedAt) },
         isSubcutaneous = isSubcutaneous,
+        patchEndImported = patchEndImported,
     )
 }
 

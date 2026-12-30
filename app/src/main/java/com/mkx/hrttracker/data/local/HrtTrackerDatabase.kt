@@ -24,7 +24,7 @@ import com.mkx.hrttracker.shared.toNfc
         TrackedDateEntity::class,
         NoteEntity::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = true,
 )
 abstract class HrtTrackerDatabase : RoomDatabase() {
@@ -388,5 +388,13 @@ internal val MIGRATION_16_17: Migration = object : Migration(16, 17) {
                 )
             }
         }
+    }
+}
+
+// v17 -> v18: whether an imported patch's end is the file's or was set in the app. Not known for
+// the patches already there.
+internal val MIGRATION_17_18: Migration = object : Migration(17, 18) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN patchEndImported INTEGER")
     }
 }
