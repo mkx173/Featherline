@@ -79,6 +79,8 @@ data class ExternalImportParseResult(
     // Removal rows that became a patch's removal time: rows of theirs imported before as
     // "Remove patch" records are deleted.
     val pairedPatchRemovalExternalIds: Set<String> = emptySet(),
+    // Tests a lab row of the file no longer holds: results of theirs imported before are deleted.
+    val droppedLabExternalIds: Set<String> = emptySet(),
 )
 
 data class ExternalImportPreview(
@@ -92,6 +94,8 @@ data class ExternalImportPreview(
     val labRowsToCreate: Int,
     val labRowsToUpdate: Int,
     val labRowsUnchanged: Int,
+    // Results imported before of tests their record no longer holds.
+    val labRowsToRemove: Int = 0,
     val importedMedicinesToCreate: List<ImportedMedicineIdentity>,
     val importedMedicinesToReuse: List<ImportedMedicineIdentity>,
     val warnings: List<ExternalImportWarning>,
@@ -116,6 +120,7 @@ data class ExternalImportCommitResult(
     val labRowsCreated: Int,
     val labRowsUpdated: Int,
     val labRowsUnchanged: Int,
+    val labRowsRemoved: Int = 0,
     val importedMedicinesCreated: Int,
     val importedMedicinesReused: Int,
     val warnings: List<ExternalImportWarning>,

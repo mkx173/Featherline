@@ -174,7 +174,15 @@ if none exists. The result itself is keyed by `(sourceApp,
 importExternalId)`, so reimport updates the existing imported result
 even if it moves to a different imported panel key. Imported results
 are appended after any user-owned results in the same panel and their
-display order is renormalized within the imported suffix.
+display order is renormalized within the imported suffix. A panel's
+collection time and time zone come from the accepted rows only, and a
+change of them alone counts the panel's rows as updated.
+
+Kira keeps a record's ID when an edit turns one test into another (LH
+into FSH), so a result imported before is deleted when its record is in
+the file and no longer holds that test. This happens before the conflict
+checks below, and the review counts it as removed. A record that is not
+in the file at all keeps its results.
 
 The schema allows only one builtin/custom analyte result per panel. If
 the target imported panel already holds a *different* imported reading

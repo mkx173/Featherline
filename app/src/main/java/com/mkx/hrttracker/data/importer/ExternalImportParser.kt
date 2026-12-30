@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.data.importer
 
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
+import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.DoseInstructionCalculator
@@ -78,7 +79,9 @@ class ExternalImportParser @Inject constructor() {
         }
         val pairedRemovalIds = mutableSetOf<String>()
         val medicationDoses = parsedDoses.withPatchRemovals(sourceApp, rows, warnings, pairedRemovalIds)
-        val labResults = labRows(sourceApp, content, warnings).mapNotNull { row ->
+        val droppedLabIds = mutableSetOf<String>()
+        val labRows = labRows(sourceApp, content, warnings, droppedLabIds)
+        val labResults = labRows.mapNotNull { row ->
             parseLabResult(
                 sourceApp = sourceApp,
                 row = row,
@@ -103,6 +106,8 @@ class ExternalImportParser @Inject constructor() {
             labResults = labResults,
             warnings = warnings,
             pairedPatchRemovalExternalIds = pairedRemovalIds,
+            // Two rows of one id can hold a test each; neither drops the other's.
+            droppedLabExternalIds = droppedLabIds - labRows.mapNotNull { it.row?.let(::rowId) }.toSet(),
         )
     }
 
@@ -235,6 +240,7 @@ class ExternalImportParser @Inject constructor() {
         sourceApp: ExternalTrackerSourceApp,
         content: Map<String, Any?>,
         warnings: MutableList<ExternalImportWarning>,
+        droppedIds: MutableSet<String>,
     ): List<LabRow> {
         val modes = content["modes"].asMap().takeIf { sourceApp.hasModes }
         val lists = if (modes != null) {
@@ -245,16 +251,27 @@ class ExternalImportParser @Inject constructor() {
         return lists.flatMap { list ->
             list.asList().orEmpty().mapIndexed { index, rawRow -> LabRow(row = rawRow.asMap(), rowIndex = index) }
         }.flatMap { row ->
-            if (sourceApp == ExternalTrackerSourceApp.KIRA) kiraLabRows(row, warnings) else listOf(row)
+            if (sourceApp == ExternalTrackerSourceApp.KIRA) kiraLabRows(row, warnings, droppedIds) else listOf(row)
         }
     }
 
     // One Kira row holds a blood draw: a hormone, unless monitoringOnly (its value is then a
     // placeholder 0), and other tests in their own fields. Each test the app has becomes a row,
     // "<id>#lh". A # in an id of Kira's own is doubled, so no id of the file can equal one of these.
-    private fun kiraLabRows(row: LabRow, warnings: MutableList<ExternalImportWarning>): List<LabRow> {
+    // Kira keeps the id when an edit turns one test into another, so the ids of the tests the row
+    // does not hold go in [droppedIds]; not those of a row whose time cannot be read.
+    private fun kiraLabRows(
+        row: LabRow,
+        warnings: MutableList<ExternalImportWarning>,
+        droppedIds: MutableSet<String>,
+    ): List<LabRow> {
         val fields = row.row ?: return listOf(row)
         val id = rowId(fields)?.let(::kiraLabId)
+        val monitoringOnly = fields["monitoringOnly"] == true
+        if (id != null && number(fields["timeH"])?.isImportableTimeH() == true) {
+            KIRA_TESTS.forEach { (key, _) -> if (fields[key] == null) droppedIds += "$id#$key" }
+            if (monitoringOnly) droppedIds += id
+        }
         if (KIRA_UNSUPPORTED_TESTS.any { number(fields[it]) != null }) {
             warnings.addWarning(
                 reason = ExternalImportWarningReason.UNSUPPORTED_LAB_TEST,
@@ -278,7 +295,7 @@ class ExternalImportParser @Inject constructor() {
                 rowIndex = row.rowIndex,
             )
         }
-        return if (fields["monitoringOnly"] == true) tests else listOf(row.copy(row = fields + ("id" to id))) + tests
+        return if (monitoringOnly) tests else listOf(row.copy(row = fields + ("id" to id))) + tests
     }
 
     private fun parseMedicationDose(
@@ -1540,7 +1557,7 @@ class ExternalImportParser @Inject constructor() {
             "lh" -> BloodAnalyteKey.LH
             "fsh" -> BloodAnalyteKey.FSH
             else -> null
-        }
+        }?.takeIf { BloodTestCatalog.isUnitAllowed(it, unit) }
     }
 
     private fun analyteForLab(

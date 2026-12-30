@@ -89,6 +89,8 @@ private fun ExternalImportReviewSheetContent(preview: ExternalImportPreview) {
                     updatedCount = preview.labRowsToUpdate,
                     existingText = stringResource(R.string.external_import_summary_existing, preview.labRowsUnchanged),
                     existingCount = preview.labRowsUnchanged,
+                    removedText = stringResource(R.string.external_import_summary_removed, preview.labRowsToRemove),
+                    removedCount = preview.labRowsToRemove,
                 ),
             )
         }

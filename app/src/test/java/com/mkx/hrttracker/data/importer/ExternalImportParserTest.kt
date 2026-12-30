@@ -1664,6 +1664,40 @@ class ExternalImportParserTest {
     }
 
     @Test
+    fun kiraLabNamingATestInAnotherTestsUnitIsSkipped() {
+        val labs = listOf("E2", "lh", "fsh", "prolactin").mapIndexed { i, name ->
+            """{ "id": "$name", "timeH": $i, "concValue": 5, "unit": "pg/ml", "analyte": "$name" }"""
+        }.joinToString()
+        val result = parser.parse(kiraJson(events = "", labs = labs), ImportSource.KIRA)
+
+        assertEquals(listOf("E2"), result.labResults.map { it.provenance.externalId })
+        assertEquals(
+            listOf("lh", "fsh", "prolactin").map { it to ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT },
+            result.warnings.map { it.externalId to it.reason },
+        )
+    }
+
+    @Test
+    fun kiraLabRowsNameTheTestsTheyNoLongerHold() {
+        fun mon(id: String, timeH: String, test: String) =
+            """{ "id": "$id", "timeH": $timeH, "concValue": 0, "unit": "pg/ml", "monitoringOnly": true, $test }"""
+        val labs = listOf(
+            """{ "id": "e2", "timeH": 1, "concValue": 100, "unit": "pg/ml", "analyte": "E2", "lh": 1, "fsh": 1 }""",
+            mon("mon", "2", """"alt": 20, "lh": "unreadable" """),
+            // One id twice, a test each.
+            mon("twice", "3", """"lh": 1 """),
+            mon("twice", "3", """"fsh": 1 """),
+            mon("no-time", "null", """"lh": 1 """),
+        ).joinToString()
+        val result = parser.parse(kiraJson(events = "", labs = labs), ImportSource.KIRA)
+
+        assertEquals(
+            setOf("e2#prolactin", "mon", "mon#prolactin", "mon#fsh", "twice", "twice#prolactin"),
+            result.droppedLabExternalIds,
+        )
+    }
+
+    @Test
     fun kiraRecordsKeepTheTimeZoneTheyWereMadeIn() {
         // A zone neither test host is in, so the device's cannot pass for it.
         val zone = "Pacific/Chatham"

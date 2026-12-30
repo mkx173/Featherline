@@ -93,6 +93,7 @@ class ExternalImportService @Inject constructor(
             bloodTestDao = bloodTestDao,
             sourceApp = sourceApp,
             labResults = parseResult.labResults,
+            droppedExternalIds = parseResult.droppedLabExternalIds,
             nowEpochMillis = now.toEpochMilli(),
         )
 
@@ -112,6 +113,7 @@ class ExternalImportService @Inject constructor(
             labRowsToCreate = labPlan.created,
             labRowsToUpdate = labPlan.updated,
             labRowsUnchanged = labPlan.unchanged,
+            labRowsToRemove = labPlan.resultUuidsToDelete.size,
             importedMedicinesToCreate = importedMedicinesToCreate,
             importedMedicinesToReuse = importedMedicinesToReuse,
             warnings = warnings,
@@ -261,6 +263,7 @@ class ExternalImportService @Inject constructor(
             database = database,
             sourceApp = sourceApp,
             labResults = parseResult.labResults,
+            droppedExternalIds = parseResult.droppedLabExternalIds,
             medicationRowsChanged = medicationPlan.created > 0 ||
                 medicationPlan.updated > 0 ||
                 medicationPlan.entryUuidsToDelete.isNotEmpty(),
@@ -276,6 +279,7 @@ class ExternalImportService @Inject constructor(
             labRowsCreated = labCommitResult.created,
             labRowsUpdated = labCommitResult.updated,
             labRowsUnchanged = labCommitResult.unchanged,
+            labRowsRemoved = labCommitResult.removed,
             importedMedicinesCreated = importedMedicinesCreated,
             importedMedicinesReused = importedMedicinesReused,
             warnings = parseResult.warnings + labCommitResult.warnings,
@@ -376,6 +380,7 @@ class ExternalImportService @Inject constructor(
         database: HrtTrackerDatabase,
         sourceApp: String,
         labResults: List<ExternalImportCandidate.LabResult>,
+        droppedExternalIds: Set<String>,
         medicationRowsChanged: Boolean,
         nowEpochMillis: Long,
     ): LabCommitResult {
@@ -384,8 +389,13 @@ class ExternalImportService @Inject constructor(
             bloodTestDao = bloodTestDao,
             sourceApp = sourceApp,
             labResults = labResults,
+            droppedExternalIds = droppedExternalIds,
             nowEpochMillis = nowEpochMillis,
         )
+        // First: a result written below can take a deleted one's analyte or place in its panel.
+        if (plan.resultUuidsToDelete.isNotEmpty()) {
+            bloodTestDao.deleteResultsByUuid(plan.resultUuidsToDelete)
+        }
         val upsertedPanelUuids = mutableSetOf<String>()
         // Upsert (not REPLACE) existing panels: an INSERT OR REPLACE on a panel
         // cascade-deletes its results (blood_test_results ON DELETE CASCADE),
@@ -434,6 +444,7 @@ class ExternalImportService @Inject constructor(
             created = plan.created,
             updated = plan.updated,
             unchanged = plan.unchanged,
+            removed = plan.resultUuidsToDelete.size,
             warnings = plan.warnings,
         )
     }
@@ -458,14 +469,18 @@ class ExternalImportService @Inject constructor(
      * and the panel/result rows to upsert — writing nothing. Preview consumes only
      * the counts and warnings; commit additionally applies the upserts. One
      * algorithm, so the review summary can never disagree with the commit.
+     *
+     * [droppedExternalIds] are tests their source record no longer holds. Results stored under
+     * them go before any row is placed, so a dropped one is never a conflict.
      */
     private suspend fun planLabReconciliation(
         bloodTestDao: BloodTestDao,
         sourceApp: String,
         labResults: List<ExternalImportCandidate.LabResult>,
+        droppedExternalIds: Set<String>,
         nowEpochMillis: Long,
     ): LabReconciliationPlan {
-        if (labResults.isEmpty()) {
+        if (labResults.isEmpty() && droppedExternalIds.isEmpty()) {
             return LabReconciliationPlan()
         }
 
@@ -508,10 +523,16 @@ class ExternalImportService @Inject constructor(
 
         val createdExternalIds = mutableListOf<String>()
         var updated = 0
-        var unchanged = 0
+        // The panel of each result that is itself unchanged.
+        val unchangedPanelUuids = mutableListOf<String>()
         val warnings = mutableListOf<ExternalImportWarning>()
         val affectedPanelUuids = linkedSetOf<String>()
         val targetPanelUuids = linkedSetOf<String>()
+        val droppedResults = droppedExternalIds.mapNotNull(importedResultsByExternalId::get)
+        droppedResults.forEach { dropped ->
+            affectedPanelUuids += dropped.panelUuid
+            panelStatesByUuid[dropped.panelUuid]?.results?.removeAll { it.uuid == dropped.uuid }
+        }
         labResults.forEach { labResult ->
             val targetState = panelStateFor(
                 labResult = labResult,
@@ -537,6 +558,12 @@ class ExternalImportService @Inject constructor(
                 return@forEach
             }
 
+            // Only now: a skipped row changes nothing of the panel.
+            targetState.panel = targetState.panel.copy(
+                collectedAtInstantEpochMillis = labResult.collectedAtEpochMillis,
+                collectedAtTimeZoneId = labResult.collectedAtTimeZoneId,
+                updatedAtEpochMillis = nowEpochMillis,
+            )
             targetPanelUuids += targetState.panel.uuid
             affectedPanelUuids += targetState.panel.uuid
 
@@ -553,7 +580,7 @@ class ExternalImportService @Inject constructor(
                 // target panel all match the stored row counts as unchanged even if
                 // its position within the panel shifts.
                 if (existingResult.copy(displayOrder = resultEntity.displayOrder) == resultEntity) {
-                    unchanged += 1
+                    unchangedPanelUuids += targetState.panel.uuid
                 } else {
                     updated += 1
                 }
@@ -567,6 +594,17 @@ class ExternalImportService @Inject constructor(
             targetState.results.removeAll { result -> result.uuid == resultEntity.uuid }
             targetState.results += resultEntity
         }
+
+        // The collection time and its zone are the panel's, so a change of them alone updates each
+        // of the file's results there. Judged once all are placed: a panel's last row sets the zone.
+        val (sameTime, newTime) = unchangedPanelUuids.partition { panelUuid ->
+            val panel = panelStatesByUuid.getValue(panelUuid).panel
+            val original = originalPanelsByUuid[panelUuid]
+            panel.collectedAtInstantEpochMillis == original?.collectedAtInstantEpochMillis &&
+                panel.collectedAtTimeZoneId == original.collectedAtTimeZoneId
+        }
+        val unchanged = sameTime.size
+        updated += newTime.size
 
         // Recompute the desired imported-result rows for every affected panel,
         // then keep only those that differ from the stored row (new, value-changed,
@@ -611,6 +649,7 @@ class ExternalImportService @Inject constructor(
             warnings = warnings,
             panelsToUpsert = panelsToUpsert,
             resultsToUpsert = resultsToUpsert,
+            resultUuidsToDelete = droppedResults.map(BloodTestResultEntity::uuid),
         )
     }
 
@@ -624,15 +663,7 @@ class ExternalImportService @Inject constructor(
         val panelKey = labResult.panelProvenance.panelKey
         val existingUuid = panelUuidByKey[panelKey]
         if (existingUuid != null) {
-            val state = panelStatesByUuid.getValue(existingUuid)
-            state.panel = state.panel.copy(
-                collectedAtInstantEpochMillis = labResult.collectedAtEpochMillis,
-                collectedAtTimeZoneId = labResult.collectedAtTimeZoneId,
-                updatedAtEpochMillis = nowEpochMillis,
-                importSourceApp = sourceApp,
-                importPanelKey = panelKey,
-            )
-            return state
+            return panelStatesByUuid.getValue(existingUuid)
         }
 
         val panel = BloodTestPanelEntity(
@@ -818,6 +849,7 @@ class ExternalImportService @Inject constructor(
         val created: Int,
         val updated: Int,
         val unchanged: Int,
+        val removed: Int,
         val warnings: List<ExternalImportWarning>,
     )
 
@@ -828,6 +860,7 @@ class ExternalImportService @Inject constructor(
         val warnings: List<ExternalImportWarning> = emptyList(),
         val panelsToUpsert: List<BloodTestPanelEntity> = emptyList(),
         val resultsToUpsert: List<BloodTestResultEntity> = emptyList(),
+        val resultUuidsToDelete: List<String> = emptyList(),
     ) {
         val created: Int get() = createdExternalIds.size
     }

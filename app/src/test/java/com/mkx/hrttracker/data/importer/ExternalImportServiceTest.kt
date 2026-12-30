@@ -1729,6 +1729,91 @@ class ExternalImportServiceTest {
         assertNull(service.buildPreview(oyamaJson("", lab.replace("draw#lh", "draw##lh#lh")), NOW).overlap)
     }
 
+    @Test
+    fun aKiraTestEditedIntoAnotherLeavesNoOldReading() = runTest {
+        importKiraLabs(kiraMonitoring("draw", """"lh": 5"""), kiraMonitoring("other", """"prolactin": 9""", timeH = 9))
+
+        val toFsh = importKiraLabs(kiraMonitoring("draw", """"fsh": 6"""))
+        assertEquals(listOf(1, 0, 1), listOf(toFsh.labRowsCreated, toFsh.labRowsUpdated, toFsh.labRowsRemoved))
+        // "other" is not in the file, so it stays.
+        assertEquals(setOf("fsh" to 6.0, "prl" to 9.0), storedKiraLabs())
+
+        // The time moves with the edit: the emptied panel goes too.
+        importKiraLabs(kiraMonitoring("draw", """"lh": 7""", timeH = 3))
+        assertEquals(setOf("lh" to 7.0, "prl" to 9.0), storedKiraLabs())
+        assertEquals(2, database.bloodTestDao().getImportedPanels("kira").size)
+
+        // ALT is not imported, and the file then has no lab of ours.
+        val toAlt = importKiraLabs(kiraMonitoring("draw", """"alt": 20""", timeH = 3))
+        assertEquals(1, toAlt.labRowsRemoved)
+        assertEquals(setOf("prl" to 9.0), storedKiraLabs())
+    }
+
+    @Test
+    fun aKiraTestMovedToANewRecordIsNoConflictWithItsOldReading() = runTest {
+        importKiraLabs(kiraMonitoring("draw", """"prolactin": 9"""))
+
+        // Adding LH in Kira's form: LH takes the record, prolactin gets one of its own.
+        val result = importKiraLabs(
+            kiraMonitoring("draw", """"lh": 5"""), kiraMonitoring("new", """"prolactin": 10"""),
+        )
+        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
+        assertEquals(setOf("lh" to 5.0, "prl" to 10.0), storedKiraLabs())
+    }
+
+    @Test
+    fun aSkippedLabLeavesItsPanelsTimeZone() = runTest {
+        importKiraLabs(kiraHormone("e2", "E2", "pg/ml"), kiraHormone("t", "T", "ng/dl"))
+
+        val result = importKiraLabs(
+            kiraHormone("t", "T", "ng/dl"), kiraHormone("another", "E2", "pg/ml", zone = "Pacific/Chatham"),
+        )
+        assertEquals(listOf(ExternalImportWarningReason.LAB_ANALYTE_CONFLICT), result.warningReasons())
+        assertEquals(1, result.labRowsUnchanged)
+        assertEquals("Asia/Tokyo", kiraPanel().collectedAtTimeZoneId)
+    }
+
+    @Test
+    fun aChangeOfThePanelsTimeAloneCountsAsAnUpdate() = runTest {
+        importKiraLabs(kiraHormone("e2", "E2", "pg/ml"))
+
+        val moved = kiraHormone("e2", "E2", "pg/ml", zone = "Pacific/Chatham")
+        val result = importKiraLabs(moved)
+        assertEquals(1 to 0, result.labRowsUpdated to result.labRowsUnchanged)
+        assertEquals("Pacific/Chatham", kiraPanel().collectedAtTimeZoneId)
+
+        val again = importKiraLabs(moved)
+        assertEquals(0 to 1, again.labRowsUpdated to again.labRowsUnchanged)
+
+        // A date edited in the app keeps the panel's import key, and goes back to the file's.
+        val panel = kiraPanel()
+        database.bloodTestDao().upsertPanel(panel.copy(collectedAtInstantEpochMillis = 1))
+        assertEquals(1, importKiraLabs(moved).labRowsUpdated)
+        assertEquals(panel.collectedAtInstantEpochMillis, kiraPanel().collectedAtInstantEpochMillis)
+    }
+
+    /** Imports, and checks the review said what the import did. */
+    private suspend fun importKiraLabs(vararg labs: String): ExternalImportCommitResult {
+        val preview = service.buildPreview(kiraLabJson(labs.joinToString()), NOW, ImportSource.KIRA)
+        val result = service.commit(preview, NOW)
+        assertEquals(
+            listOf(preview.labRowsToCreate, preview.labRowsToUpdate, preview.labRowsUnchanged, preview.labRowsToRemove),
+            listOf(result.labRowsCreated, result.labRowsUpdated, result.labRowsUnchanged, result.labRowsRemoved),
+        )
+        return result
+    }
+
+    private fun kiraMonitoring(id: String, test: String, timeH: Int = 2) =
+        """{ "id": "$id", "timeH": $timeH, "unit": "pmol/l", "concValue": 0, "monitoringOnly": true, $test }"""
+
+    private fun kiraHormone(id: String, analyte: String, unit: String, zone: String = "Asia/Tokyo") =
+        """{ "id": "$id", "timeH": 2, "unit": "$unit", "concValue": 100, "analyte": "$analyte", "recorded_tz": "$zone" }"""
+
+    private suspend fun storedKiraLabs() =
+        database.bloodTestDao().getImportedResults("kira").map { it.builtinAnalyteKey to it.value }.toSet()
+
+    private suspend fun kiraPanel() = database.bloodTestDao().getImportedPanels("kira").single().panel
+
     private fun kiraLabJson(labs: String) = """{ "format": "kira-hrt", "version": 1, "labResults": [$labs] }"""
 
     private fun transmtfJson(
