@@ -172,9 +172,7 @@ Preview and commit use the same rules. A source lab row targets the
 imported panel with matching `(sourceApp, importPanelKey)`, creating it
 if none exists. The result itself is keyed by `(sourceApp,
 importExternalId)`, so reimport updates the existing imported result
-even if it moves to a different imported panel key. Imported results
-are appended after any user-owned results in the same panel and their
-display order is renormalized within the imported suffix. A panel's
+even if it moves to a different imported panel key. A panel's
 collection time and time zone come from the accepted rows only, and a
 change of them alone counts the panel's rows as updated.
 
@@ -195,12 +193,20 @@ key. The one exception is that move itself: if the destination panel
 already holds a different imported reading for the same analyte, the move
 is rejected too and the existing reading is kept.
 
-User-owned rows are deliberately not overwritten. If the target imported
-panel contains a user-created result for the same builtin analyte, that
-source lab row is skipped with a warning. Existing user-created panels
-with the same collection time are ignored because they have null import
-provenance. Empty imported panels left behind after a moved result are
-deleted by the importer cleanup helper.
+An imported panel is the file's. Importing the file again overwrites an
+imported result that was edited in the app, and when it writes a row to
+a panel, every result the user added to that panel is deleted, of any
+analyte; the review counts those as removed. A row that is skipped
+changes nothing of its panel. Existing user-created panels with the same
+collection time are ignored because they have null import provenance.
+Empty imported panels left behind after a moved result are deleted by
+the importer cleanup helper.
+
+Kira reads a Featherline backup and keeps each record's uuid as its ID
+(a panel's uuid for its first hormone, `<uuid>-t` or `<uuid>-e2` for a
+second). Its own file then brings those records back as new ones, so the
+review says how many new rows have the ID of a record already in the
+app.
 
 ## E2 and T results and estimate calibration
 

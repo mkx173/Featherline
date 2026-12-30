@@ -18,7 +18,7 @@ class ExternalImportWarningClassificationTest {
     @Test
     fun otherReasonsAreSkips() {
         assertTrue(warning(ExternalImportWarningReason.UNSUPPORTED_ROUTE).isSkip())
-        assertTrue(warning(ExternalImportWarningReason.LAB_USER_CONFLICT).isSkip())
+        assertTrue(warning(ExternalImportWarningReason.LAB_ANALYTE_CONFLICT).isSkip())
     }
 
     @Test

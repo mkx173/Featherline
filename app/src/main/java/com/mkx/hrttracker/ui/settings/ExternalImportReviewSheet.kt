@@ -110,6 +110,21 @@ private fun ExternalImportReviewSheetContent(preview: ExternalImportPreview) {
                 )
             }
         }
+        if (preview.rowsAlreadyInApp > 0) {
+            item {
+                PreferenceSegmentedListItem(
+                    title = pluralStringResource(
+                        R.plurals.external_import_overlap_in_app,
+                        preview.rowsAlreadyInApp,
+                        preview.rowsAlreadyInApp,
+                    ),
+                    supportingText = stringResource(R.string.external_import_overlap_detail),
+                    leadingContent = {
+                        SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_info_filled), iconSize = 22.dp)
+                    },
+                )
+            }
+        }
         if (hasIgnoredGelSites) {
             item {
                 PreferenceSegmentedListItem(
@@ -261,11 +276,11 @@ private fun externalImportSampleWarnings(): List<ExternalImportWarning> = listOf
         messageKey = ExternalImportWarningMessageKey.MEDICATION_UNSUPPORTED_ROUTE,
     ),
     ExternalImportWarning(
-        reason = ExternalImportWarningReason.LAB_USER_CONFLICT,
+        reason = ExternalImportWarningReason.LAB_ANALYTE_CONFLICT,
         externalId = "lab-88",
         rowIndex = 7,
         message = "Conflicts with an existing lab result.",
-        messageKey = ExternalImportWarningMessageKey.LAB_USER_CONFLICT,
+        messageKey = ExternalImportWarningMessageKey.LAB_ANALYTE_CONFLICT,
     ),
     ExternalImportWarning(
         reason = ExternalImportWarningReason.MALFORMED_ROW,

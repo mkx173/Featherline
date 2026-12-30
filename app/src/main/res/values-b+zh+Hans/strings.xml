@@ -1024,6 +1024,9 @@
     <plurals name="external_import_overlap">
         <item quantity="other">%1$d 条记录已从 %2$s 导入</item>
     </plurals>
+    <plurals name="external_import_overlap_in_app">
+        <item quantity="other">%1$d 条记录已存在于 Featherline</item>
+    </plurals>
     <string name="external_import_overlap_detail">导入此文件会产生重复记录</string>
     <string name="external_import_skipped_rows_title">已跳过的记录</string>
     <string name="external_import_skipped_rows_copy">复制已跳过的记录</string>

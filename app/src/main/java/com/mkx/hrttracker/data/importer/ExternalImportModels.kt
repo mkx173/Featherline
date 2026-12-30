@@ -94,12 +94,15 @@ data class ExternalImportPreview(
     val labRowsToCreate: Int,
     val labRowsToUpdate: Int,
     val labRowsUnchanged: Int,
-    // Results imported before of tests their record no longer holds.
+    // Results imported before of tests their record no longer holds, and results added in the
+    // app to a panel the file writes to.
     val labRowsToRemove: Int = 0,
     val importedMedicinesToCreate: List<ImportedMedicineIdentity>,
     val importedMedicinesToReuse: List<ImportedMedicineIdentity>,
     val warnings: List<ExternalImportWarning>,
     val overlap: ExternalImportOverlap? = null,
+    // New rows of a Kira file whose ids are those of records in the app.
+    val rowsAlreadyInApp: Int = 0,
 )
 
 /**
@@ -144,7 +147,6 @@ enum class ExternalImportWarningReason {
     AMBIGUOUS_LAB_UNIT,
     UNSUPPORTED_LAB_TEST,
     DUPLICATE_LAB_RESULT,
-    LAB_USER_CONFLICT,
     LAB_ANALYTE_CONFLICT,
     SOURCE_FALLBACK,
     GEL_APPLICATION_SITE_IGNORED,
@@ -177,7 +179,6 @@ enum class ExternalImportWarningMessageKey {
     LAB_AMBIGUOUS_ANALYTE_UNIT,
     LAB_UNSUPPORTED_TEST,
     LAB_DUPLICATE_ANALYTE_PANEL,
-    LAB_USER_CONFLICT,
     LAB_ANALYTE_CONFLICT,
     GEL_APPLICATION_SITE_IGNORED,
 }

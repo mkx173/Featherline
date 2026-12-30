@@ -648,64 +648,30 @@ class ExternalImportServiceTest {
     }
 
     @Test
-    fun reimportPreservesUserOwnedResultInImportedPanelWhenAnalyteConflicts() = runTest {
-        service.commit(
-            service.buildPreview(
-                transmtfJson(
-                    events = "",
-                    labs = """
-                        { "id": "lab-a", "timeH": 2, "unit": "pg/ml", "value": 120 }
-                    """.trimIndent(),
-                )
-            ),
-            now = NOW,
-        )
+    fun reimportReplacesAResultAddedInTheAppOfTheSameAnalyte() = runTest {
+        service.commit(service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 120)), now = NOW)
         val importedPanel = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
-        val userOwnedResult = BloodTestResultEntity(
-            uuid = "00000000-0000-0000-0000-000000000150",
-            panelUuid = importedPanel.panel.uuid,
-            createdAtEpochMillis = NOW.plusSeconds(30).toEpochMilli(),
-            displayOrder = 0,
-            builtinAnalyteKey = "e2",
-            customAnalyteUuid = null,
-            value = 999.0,
-            unitSnapshot = "pg_ml",
-            canonicalValue = 999.0,
-            importSourceApp = null,
-            importExternalId = null,
-        )
+        // The user deletes the imported estradiol and enters their own.
         database.bloodTestDao().deleteResultsForPanel(importedPanel.panel.uuid)
-        database.bloodTestDao().insertResults(listOf(userOwnedResult))
+        database.bloodTestDao().insertResults(listOf(addedInApp(importedPanel.panel.uuid, analyte = "e2")))
 
-        val preview = service.buildPreview(
-            transmtfJson(
-                events = "",
-                labs = """
-                    { "id": "lab-a", "timeH": 2, "unit": "pg/ml", "value": 125 }
-                """.trimIndent(),
-            ),
-            now = NOW.plusSeconds(60),
-        )
+        val preview = service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 125), now = NOW.plusSeconds(60))
 
-        assertEquals(0, preview.labRowsToCreate)
-        assertEquals(0, preview.labRowsToUpdate)
-        assertEquals(listOf(ExternalImportWarningReason.LAB_USER_CONFLICT), preview.warningReasons())
-        assertEquals(listOf("lab-a"), preview.warnings.map { warning -> warning.externalId })
+        assertEquals(1, preview.labRowsToCreate)
+        assertEquals(1, preview.labRowsToRemove)
+        assertEquals(emptyList<ExternalImportWarningReason>(), preview.warningReasons())
 
         val result = service.commit(preview, now = NOW.plusSeconds(60))
 
-        assertEquals(0, result.labRowsCreated)
-        assertEquals(0, result.labRowsUpdated)
-        assertEquals(listOf(ExternalImportWarningReason.LAB_USER_CONFLICT), result.warningReasons())
-        val panels = database.bloodTestDao().getPanels()
-        assertEquals(1, panels.size)
-        assertEquals(importedPanel.panel.uuid, panels.single().panel.uuid)
-        assertEquals(listOf(userOwnedResult), panels.single().results)
-        assertNull(database.bloodTestDao().getImportedResult("transmtf", "lab-a"))
+        assertEquals(1, result.labRowsCreated)
+        assertEquals(1, result.labRowsRemoved)
+        val panel = database.bloodTestDao().getPanels().single()
+        assertEquals(importedPanel.panel.uuid, panel.panel.uuid)
+        assertEquals(listOf("lab-a" to 125.0), panel.results.map { it.importExternalId to it.value })
     }
 
     @Test
-    fun changedLabTimeIntoConflictingImportedPanelLeavesOldImportedResultAndWarns() = runTest {
+    fun changedLabTimeMovesIntoAPanelWithAResultAddedInTheApp() = runTest {
         service.commit(
             service.buildPreview(
                 transmtfJson(
@@ -721,119 +687,80 @@ class ExternalImportServiceTest {
         val oldPanel = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 3_600_000L))
         val oldImportedResult = oldPanel.results.single()
         val targetPanel = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
-        val userOwnedResult = BloodTestResultEntity(
-            uuid = "00000000-0000-0000-0000-000000000151",
-            panelUuid = targetPanel.panel.uuid,
-            createdAtEpochMillis = NOW.plusSeconds(30).toEpochMilli(),
-            displayOrder = 0,
-            builtinAnalyteKey = "e2",
-            customAnalyteUuid = null,
-            value = 999.0,
-            unitSnapshot = "pg_ml",
-            canonicalValue = 999.0,
-            importSourceApp = null,
-            importExternalId = null,
-        )
         database.bloodTestDao().deleteResultsForPanel(targetPanel.panel.uuid)
-        database.bloodTestDao().insertResults(listOf(userOwnedResult))
+        database.bloodTestDao().insertResults(listOf(addedInApp(targetPanel.panel.uuid, analyte = "e2")))
 
-        val preview = service.buildPreview(
-            transmtfJson(
-                events = "",
-                labs = """
-                    { "id": "lab-a", "timeH": 2, "unit": "pg/ml", "value": 125 }
-                """.trimIndent(),
-            ),
-            now = NOW.plusSeconds(60),
-        )
-
-        assertEquals(0, preview.labRowsToCreate)
-        assertEquals(0, preview.labRowsToUpdate)
-        assertEquals(listOf(ExternalImportWarningReason.LAB_USER_CONFLICT), preview.warningReasons())
-        assertEquals(listOf("lab-a"), preview.warnings.map { warning -> warning.externalId })
-
-        val result = service.commit(preview, now = NOW.plusSeconds(60))
-
-        assertEquals(0, result.labRowsCreated)
-        assertEquals(0, result.labRowsUpdated)
-        assertEquals(listOf(ExternalImportWarningReason.LAB_USER_CONFLICT), result.warningReasons())
-
-        val unchangedImportedResult = checkNotNull(database.bloodTestDao().getImportedResult("transmtf", "lab-a"))
-        assertEquals(oldImportedResult.uuid, unchangedImportedResult.uuid)
-        assertEquals(oldPanel.panel.uuid, unchangedImportedResult.panelUuid)
-        assertEquals(120.0, unchangedImportedResult.value, 1e-9)
-
-        val targetPanelAfterImport = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
-        assertEquals(listOf(userOwnedResult), targetPanelAfterImport.results)
-        assertNull(database.bloodTestDao().getImportedResult("transmtf", "lab-b"))
-        val allResults = database.bloodTestDao().getPanels().flatMap { panel -> panel.results }
-        assertEquals(setOf(oldImportedResult.uuid, userOwnedResult.uuid), allResults.map { result -> result.uuid }.toSet())
-    }
-
-    @Test
-    fun reimportUpdatingImportedPanelPreservesUserOwnedResultForDifferentAnalyte() = runTest {
-        service.commit(
-            service.buildPreview(
-                transmtfJson(
-                    events = "",
-                    labs = """
-                        { "id": "lab-a", "timeH": 2, "unit": "pg/ml", "value": 120 }
-                    """.trimIndent(),
-                )
-            ),
-            now = NOW,
-        )
-        val importedPanel = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
-        val importedResult = importedPanel.results.single()
-        // The user adds a result for a *different* analyte (testosterone) to the
-        // imported panel, keeping the imported e2 result alongside it.
-        val userOwnedResult = BloodTestResultEntity(
-            uuid = "00000000-0000-0000-0000-000000000152",
-            panelUuid = importedPanel.panel.uuid,
-            createdAtEpochMillis = NOW.plusSeconds(30).toEpochMilli(),
-            displayOrder = 1,
-            builtinAnalyteKey = "t",
-            customAnalyteUuid = null,
-            value = 5.0,
-            unitSnapshot = "ng_ml",
-            canonicalValue = 5.0,
-            importSourceApp = null,
-            importExternalId = null,
-        )
-        database.bloodTestDao().insertResults(listOf(userOwnedResult))
-
-        // Re-importing lab-a updates the e2 result. It is not a user conflict
-        // (different analyte), so the panel is upserted — the panel REPLACE must
-        // not cascade-delete the user's testosterone result.
-        val preview = service.buildPreview(
-            transmtfJson(
-                events = "",
-                labs = """
-                    { "id": "lab-a", "timeH": 2, "unit": "pg/ml", "value": 125 }
-                """.trimIndent(),
-            ),
-            now = NOW.plusSeconds(60),
-        )
+        val preview = service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 125), now = NOW.plusSeconds(60))
 
         assertEquals(0, preview.labRowsToCreate)
         assertEquals(1, preview.labRowsToUpdate)
+        assertEquals(1, preview.labRowsToRemove)
         assertEquals(emptyList<ExternalImportWarningReason>(), preview.warningReasons())
 
-        val result = service.commit(preview, now = NOW.plusSeconds(60))
+        service.commit(preview, now = NOW.plusSeconds(60))
 
-        assertEquals(0, result.labRowsCreated)
-        assertEquals(1, result.labRowsUpdated)
-
-        val panelAfter = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
-        assertEquals(2, panelAfter.results.size)
-        // The user-owned testosterone result survives untouched.
-        assertEquals(userOwnedResult, panelAfter.results.single { row -> row.importSourceApp == null })
-        // The imported e2 result is updated in place (same row, new value).
-        val updatedImported = panelAfter.results.single { row -> row.importExternalId == "lab-a" }
-        assertEquals(importedResult.uuid, updatedImported.uuid)
-        assertEquals(125.0, updatedImported.value, 1e-9)
+        // The same row, in the panel of its new time; the one it left is empty and gone.
+        val moved = database.bloodTestDao().getPanels().single()
+        assertEquals(targetPanel.panel.uuid, moved.panel.uuid)
+        assertEquals(listOf(oldImportedResult.uuid to 125.0), moved.results.map { it.uuid to it.value })
     }
 
+    @Test
+    fun reimportDeletesAResultAddedInTheAppOfAnotherAnalyte() = runTest {
+        service.commit(service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 120)), now = NOW)
+        val importedPanel = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
+        val importedResult = importedPanel.results.single()
+        database.bloodTestDao().insertResults(
+            listOf(addedInApp(importedPanel.panel.uuid, analyte = "t", displayOrder = 1)),
+        )
+
+        // The file again, unchanged: the panel still becomes the file's.
+        val preview = service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 120), now = NOW.plusSeconds(60))
+
+        assertEquals(0, preview.labRowsToUpdate)
+        assertEquals(1, preview.labRowsUnchanged)
+        assertEquals(1, preview.labRowsToRemove)
+
+        service.commit(preview, now = NOW.plusSeconds(60))
+
+        val panelAfter = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
+        assertEquals(listOf(importedResult), panelAfter.results)
+    }
+
+    @Test
+    fun aSkippedLabRowLeavesAResultAddedInTheApp() = runTest {
+        fun lab(id: String) = """{ "id": "$id", "timeH": 2, "unit": "pg/ml", "concValue": 120 }"""
+        service.commit(service.buildPreview(kiraLabJson(lab("lab-a")), NOW), NOW)
+        val panel = database.bloodTestDao().getPanels().single().panel
+        val added = addedInApp(panel.uuid, analyte = "t", displayOrder = 1)
+        database.bloodTestDao().insertResults(listOf(added))
+
+        // lab-b is skipped: the panel holds another estradiol. It writes nothing to the panel.
+        val preview = service.buildPreview(kiraLabJson(lab("lab-b")), NOW)
+        assertEquals(listOf(ExternalImportWarningReason.LAB_ANALYTE_CONFLICT), preview.warningReasons())
+        assertEquals(0, preview.labRowsToRemove)
+        service.commit(preview, NOW)
+        assertTrue(added in database.bloodTestDao().getPanels().single().results)
+    }
+
+    private fun transmtfLab(id: String, timeH: Int, value: Int) = transmtfJson(
+        events = "",
+        labs = """{ "id": "$id", "timeH": $timeH, "unit": "pg/ml", "value": $value }""",
+    )
+
+    private fun addedInApp(panelUuid: String, analyte: String, displayOrder: Int = 0) = BloodTestResultEntity(
+        uuid = "00000000-0000-0000-0000-000000000150",
+        panelUuid = panelUuid,
+        createdAtEpochMillis = NOW.plusSeconds(30).toEpochMilli(),
+        displayOrder = displayOrder,
+        builtinAnalyteKey = analyte,
+        customAnalyteUuid = null,
+        value = 5.0,
+        unitSnapshot = if (analyte == "t") "ng_ml" else "pg_ml",
+        canonicalValue = 5.0,
+        importSourceApp = null,
+        importExternalId = null,
+    )
     @Test
     fun patchRemovalBecomesThePatchsRemovalTimeAndNoRecord() = runTest {
         val preview = service.buildPreview(
@@ -1696,6 +1623,33 @@ class ExternalImportServiceTest {
         // Both are in now: importing either again adds nothing.
         assertNull(service.buildPreview(kira, NOW).overlap)
         assertNull(service.buildPreview(oyama, NOW).overlap)
+    }
+
+    @Test
+    fun previewCountsNewKiraRecordsWithTheIdOfARecordInTheApp() = runTest {
+        val dose = """{ "id": "dose-a", "timeH": 1, "route": "oral", "ester": "E2", "doseMG": 2 }"""
+        val lab = """{ "id": "lab-a", "timeH": 2, "unit": "pg/ml", "concValue": 120 }"""
+        service.commit(service.buildPreview(oyamaJson(dose, lab), NOW), NOW)
+        // Kira reads a Featherline backup and keeps each record's uuid as its id.
+        val entry = database.medicationLogDao().getEntries().single().uuid
+        val panel = database.bloodTestDao().getPanels().single().panel.uuid
+        val kira = """
+            { "format": "kira-hrt", "version": 1,
+              "events": [${dose.replace("dose-a", entry)}],
+              "labResults": [
+                { "id": "$panel", "timeH": 2, "unit": "pg/ml", "concValue": 120, "analyte": "E2", "prolactin": 9 },
+                { "id": "$panel-t", "timeH": 2, "unit": "ng/dl", "concValue": 40, "analyte": "T" },
+                { "id": "kiras-own", "timeH": 5, "unit": "pg/ml", "concValue": 90, "analyte": "E2" }
+              ] }
+        """.trimIndent()
+
+        val preview = service.buildPreview(kira, NOW)
+        // The dose, the panel's estradiol and prolactin, and its testosterone.
+        assertEquals(4, preview.rowsAlreadyInApp)
+        assertNull(preview.overlap)
+        service.commit(preview, NOW)
+        // They are Kira's records now: importing it again adds nothing.
+        assertEquals(0, service.buildPreview(kira, NOW).rowsAlreadyInApp)
     }
 
     @Test

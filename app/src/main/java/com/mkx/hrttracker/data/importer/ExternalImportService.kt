@@ -123,7 +123,36 @@ class ExternalImportService @Inject constructor(
                 createdLabIds = labPlan.createdExternalIds,
                 database = database,
             ),
+            rowsAlreadyInApp = rowsAlreadyInApp(
+                parseResult = parseResult,
+                ownDoseIds = existingEntriesByExternalId.keys,
+                createdLabIds = labPlan.createdExternalIds,
+                database = database,
+            ),
         )
+    }
+
+    /**
+     * New rows of a Kira file whose ids are those of records in the app. Kira reads a Featherline
+     * backup and keeps each record's uuid as its id: a dose's, and a panel's for its first hormone
+     * ("<uuid>-t" or "<uuid>-e2" for a second, featherlineBackup.ts, 2.6.4). Its own file then
+     * brings the same records back as new ones.
+     */
+    private suspend fun rowsAlreadyInApp(
+        parseResult: ExternalImportParseResult,
+        ownDoseIds: Set<String>,
+        createdLabIds: List<String>,
+        database: HrtTrackerDatabase,
+    ): Int {
+        if (parseResult.sourceApp != ExternalTrackerSourceApp.KIRA) return 0
+        val doseIds = parseResult.medicationDoses.map { it.provenance.externalId }.filter { it !in ownDoseIds }
+        // Kira's id of the row, also for one of its other tests, "<id>#lh".
+        val panelIds = createdLabIds.mapNotNull { kiraSourceLabId(it) ?: kiraSourceLabId(it.substringBeforeLast('#')) }
+            .map { it.removeSuffix("-t").removeSuffix("-e2") }
+        if (doseIds.isEmpty() && panelIds.isEmpty()) return 0
+        val entryUuids = database.medicationLogDao().getEntries().mapTo(hashSetOf()) { it.uuid }
+        val panelUuids = database.bloodTestDao().getPanels().mapTo(hashSetOf()) { it.panel.uuid }
+        return doseIds.count { it in entryUuids } + panelIds.count { it in panelUuids }
     }
 
     private suspend fun overlapWithSiblingSource(
@@ -399,9 +428,8 @@ class ExternalImportService @Inject constructor(
         val upsertedPanelUuids = mutableSetOf<String>()
         // Upsert (not REPLACE) existing panels: an INSERT OR REPLACE on a panel
         // cascade-deletes its results (blood_test_results ON DELETE CASCADE),
-        // which would silently drop any user-owned result the user added to an
-        // imported panel for a different analyte. upsertPanel updates in place
-        // and leaves child results untouched.
+        // those of rows the file skips too. upsertPanel updates in place and
+        // leaves child results untouched.
         plan.panelsToUpsert.forEach { panel ->
             val resolvedDelta = resolveTimeSinceLastTestosteroneDoseMillis(
                 database = database,
@@ -472,6 +500,9 @@ class ExternalImportService @Inject constructor(
      *
      * [droppedExternalIds] are tests their source record no longer holds. Results stored under
      * them go before any row is placed, so a dropped one is never a conflict.
+     *
+     * A panel the file writes to becomes the file's: results added to it in the app are deleted,
+     * as an edit of an imported result is overwritten.
      */
     private suspend fun planLabReconciliation(
         bloodTestDao: BloodTestDao,
@@ -529,6 +560,7 @@ class ExternalImportService @Inject constructor(
         val affectedPanelUuids = linkedSetOf<String>()
         val targetPanelUuids = linkedSetOf<String>()
         val droppedResults = droppedExternalIds.mapNotNull(importedResultsByExternalId::get)
+        val addedInAppResults = mutableListOf<BloodTestResultEntity>()
         droppedResults.forEach { dropped ->
             affectedPanelUuids += dropped.panelUuid
             panelStatesByUuid[dropped.panelUuid]?.results?.removeAll { it.uuid == dropped.uuid }
@@ -542,11 +574,6 @@ class ExternalImportService @Inject constructor(
                 nowEpochMillis = nowEpochMillis,
             )
 
-            if (targetState.hasUserOwnedConflict(labResult)) {
-                warnings += labResult.userConflictWarning()
-                return@forEach
-            }
-
             // The schema holds one result per analyte per panel. If the target
             // panel already holds a *different* imported reading (different
             // external id) for this analyte, reject the incoming row rather than
@@ -559,6 +586,9 @@ class ExternalImportService @Inject constructor(
             }
 
             // Only now: a skipped row changes nothing of the panel.
+            val addedInApp = targetState.results.filter { it.isUserOwned() }
+            addedInAppResults += addedInApp
+            targetState.results.removeAll(addedInApp)
             targetState.panel = targetState.panel.copy(
                 collectedAtInstantEpochMillis = labResult.collectedAtEpochMillis,
                 collectedAtTimeZoneId = labResult.collectedAtTimeZoneId,
@@ -649,7 +679,7 @@ class ExternalImportService @Inject constructor(
             warnings = warnings,
             panelsToUpsert = panelsToUpsert,
             resultsToUpsert = resultsToUpsert,
-            resultUuidsToDelete = droppedResults.map(BloodTestResultEntity::uuid),
+            resultUuidsToDelete = (droppedResults + addedInAppResults).map(BloodTestResultEntity::uuid),
         )
     }
 
@@ -691,20 +721,6 @@ class ExternalImportService @Inject constructor(
         return importSourceApp == null && importExternalId == null
     }
 
-    private fun List<BloodTestResultEntity>.hasUserOwnedConflict(
-        labResult: ExternalImportCandidate.LabResult,
-    ): Boolean {
-        return any { result ->
-            result.isUserOwned() && result.builtinAnalyteKey == labResult.analyteKey.storageValue
-        }
-    }
-
-    private fun MutableImportedPanel.hasUserOwnedConflict(
-        labResult: ExternalImportCandidate.LabResult,
-    ): Boolean {
-        return results.hasUserOwnedConflict(labResult)
-    }
-
     // True when this panel already holds a *different* imported reading (a
     // non-user-owned result with a different external id) for the same analyte.
     // The schema allows one result per analyte per panel, so the incoming row
@@ -719,16 +735,6 @@ class ExternalImportService @Inject constructor(
                     result.builtinAnalyteKey == labResult.analyteKey.storageValue &&
                     result.importExternalId != labResult.provenance.externalId
         }
-    }
-
-    private fun ExternalImportCandidate.LabResult.userConflictWarning(): ExternalImportWarning {
-        return ExternalImportWarning(
-            reason = ExternalImportWarningReason.LAB_USER_CONFLICT,
-            externalId = provenance.externalId,
-            rowIndex = null,
-            message = "Skipped imported lab result because the target imported panel contains a user-created result for the same analyte.",
-            messageKey = ExternalImportWarningMessageKey.LAB_USER_CONFLICT,
-        )
     }
 
     private fun ExternalImportCandidate.LabResult.analyteConflictWarning(): ExternalImportWarning {
