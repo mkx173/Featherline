@@ -7,8 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Import external data can take a file from Kira HRT Tracker: doses, patches with their removals, and estradiol, testosterone, prolactin, LH and FSH results. A result whose hormone Kira marks as unknown is skipped, and so are ALT, AST and potassium, and GnRH records, which have no dose. Before, such a file was taken as one from Oyama Tracker and partly misread; it is now refused there. If records in the file were already imported from the other of the two trackers, the review says how many, as importing them again creates duplicates.
+- Importing from Oyama Tracker brings in the drugs that were skipped before: raloxifene, leuprorelin, triptorelin, medroxyprogesterone, progesterone, anastrozole, letrozole, exemestane and custom medications. Those not in the app’s own list become custom medications. An injected custom medication is still skipped.
+
+### Changed
+
+- Backups made with this version can only be restored by this version or later.
+- A patch with a removal time of its own ends at that time, also when a “Remove patch” record comes before it.
+- Importing a file again replaces a result you added to an imported blood test when the file has a result of the same analyte for it. Before, the file’s result was skipped. Other results you added stay, and move along when the test’s time was changed in the other tracker.
+- Importing from HRT Recorder skips injections of plain estradiol, rather than of an ester such as estradiol valerate. The app has no such medication, and its estimate counted those doses as nothing.
+
 ### Fixed
 
+- Importing a file no longer skips a blood test result because another one of the same hormone was taken at the same time, such as a result deleted in the other tracker and entered again. Both are kept, and results whose times were swapped are updated.
+- Finasteride and dutasteride from HRT Recorder are imported.
+- A removal deleted in the other tracker, or moved to another patch there, no longer stays on the patch when its file is imported again. For patches imported with an earlier version, the old removal time stays until you change it.
+- A patch changed into a removal in the other tracker is deleted when its file is imported again. It used to stay on.
+- Importing a file again after the phone’s time zone changed no longer counts every record as updated.
 - A medication or custom analyte whose name looks the same as an existing one is recognized as the same, also when its accents, kana marks, or Hangul are encoded differently, as in some pasted text. If you already have two such entries, one of them gets “(1)” after its name.
 - Adding an archived custom analyte again with its unit in another case, such as ng/dl for ng/dL, no longer makes later backups impossible to restore. Backups that already have this problem can now be restored.
 

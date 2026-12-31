@@ -176,131 +176,32 @@ class ExternalImportParserTest {
             val nested = parser.parse(
                 """{ "mode": "$mode", "modes": { "$mode": { "events": [], "labResults": [$panel] } } }""",
             )
-            val flat = parser.parse(
-                """{ "mode": "$mode", "doseTemplates": [], "events": [], "labResults": [$panel] }""",
+            assertEquals(ExternalTrackerSourceApp.OYAMA, nested.sourceApp)
+            assertEquals(
+                mode,
+                listOf(BloodAnalyteKey.E2 to 98.0, BloodAnalyteKey.T to 450.0),
+                nested.labResults.map { lab -> lab.analyteKey to lab.value },
             )
-            for (result in listOf(nested, flat)) {
-                assertEquals(ExternalTrackerSourceApp.OYAMA, result.sourceApp)
-                assertEquals(
-                    mode,
-                    listOf(BloodAnalyteKey.E2 to 98.0, BloodAnalyteKey.T to 450.0),
-                    result.labResults.map { lab -> lab.analyteKey to lab.value },
-                )
-                assertTrue(mode, result.warnings.isEmpty())
-            }
+            assertTrue(mode, nested.warnings.isEmpty())
         }
     }
 
     @Test
-    fun positivelyIdentifiesLegacyFlatOyamaViaDoseTemplates() {
-        val result = parser.parse(
-            """
-            {
-              "doseTemplates": [{ "name": "2mg EV" }],
-              "events": [
-                { "id": "legacy-dose", "timeH": 5, "route": "sublingual", "ester": "EV", "doseMG": 1 }
-              ],
-              "labResults": [
-                { "id": "legacy-e2", "timeH": 6, "unit": "pg/ml", "value": 101 }
-              ]
-            }
-            """.trimIndent()
-        )
-
-        assertEquals(ExternalTrackerSourceApp.OYAMA, result.sourceApp)
-        assertEquals(1, result.medicationDoses.size)
-        assertEquals(1, result.labResults.size)
-        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
-    }
-
-    @Test
-    fun detectsNoMtfAtRootAndUnderData() {
-        val rootResult = parser.parse(
-            """
-            {
-              "hrtRecorder": true,
-              "events": [
-                { "id": "n-root", "timeH": 1, "route": "oral", "compound": "E2", "doseMG": 2 }
-              ]
-            }
-            """.trimIndent()
-        )
-        val dataResult = parser.parse(
-            """
-            {
-              "data": {
-                "hrtRecorder": { "version": 3 },
-                "events": [
-                  { "id": "n-data", "timeH": 2, "route": "oral", "compound": "E2", "doseMG": 1 }
-                ]
-              }
-            }
-            """.trimIndent()
-        )
-
-        assertEquals(ExternalTrackerSourceApp.NOMTF, rootResult.sourceApp)
-        assertEquals(ExternalTrackerSourceApp.NOMTF, dataResult.sourceApp)
-        assertEquals(1, rootResult.medicationDoses.size)
-        assertEquals(1, dataResult.medicationDoses.size)
-        assertEquals("n-root", rootResult.medicationDoses.single().provenance.externalId)
-        assertEquals("n-data", dataResult.medicationDoses.single().provenance.externalId)
-    }
-
-    @Test
-    fun noMtfDiscriminatorsWinBeforeTransmtfSignals() {
-        val result = parser.parse(
-            """
-            {
-              "hrtRecorder": true,
-              "gelProducts": [{ "id": "looks-transmtf" }],
-              "events": [
-                {
-                  "id": "aa",
-                  "timeH": 8,
-                  "route": "oral",
-                  "category": "antiAndrogen",
-                  "compound": "cpa",
-                  "doseMG": 12.5
-                }
-              ]
-            }
-            """.trimIndent()
-        )
-
-        assertEquals(ExternalTrackerSourceApp.NOMTF, result.sourceApp)
-        assertEquals(MedicationCategory.ANTIANDROGEN, result.medicationDoses.single().category)
-        assertNull(result.medicationDoses.single().equivalentE2Mg)
-    }
-
-    @Test
-    fun assignsTransmtfCompatibleSentinelForAmbiguousFlatEsterEvents() {
-        val result = parser.parse(
-            """
-            {
-              "events": [
-                { "id": "flat-ev", "timeH": 3, "route": "injection", "ester": "EV", "doseMG": 5 }
-              ]
-            }
-            """.trimIndent()
-        )
-
-        assertEquals(ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE, result.sourceApp)
-        assertEquals(1, result.medicationDoses.size)
-        assertEquals(
-            "E|transmtf-compatible|INJECTION|ESTRADIOL_VALERATE|mg:5",
-            result.medicationDoses.single().medicineIdentity!!.identityKey,
-        )
+    fun conflictingDoseUnitsCannotBeMistakenForTransmtf() {
+        val row = """{"id":"a","route":"oral","timeH":1,"category":"antiAndrogen","compound":"E2","ester":"E2","doseMG":50}"""
+        assertFatal("""{"gelProducts":[],"events":[$row]}""", "invalid")
+        assertFatal("""{"hrtRecorder":{"platform":"android-native"},"gelProducts":[],"events":[$row]}""", "invalid")
     }
 
     @Test
     fun aPickedSource_readsItsOwnShape_andRefusesAnyOther() {
-        val noMtf = """{ "hrtRecorder": true, "events": [] }"""
+        val noMtf = """{ "hrtRecorder": { "platform": "android-native" }, "events": [] }"""
         val flatEster = """{ "events": [{ "id": "f", "timeH": 3, "route": "injection", "ester": "EV", "doseMG": 5 }] }"""
         assertEquals(ExternalTrackerSourceApp.NOMTF, parser.parse(noMtf, ImportSource.HRT_RECORDER).sourceApp)
-        // The fallback shape counts as hrt.transmtf.com's.
-        assertEquals(ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE, parser.parse(flatEster, ImportSource.TRANSMTF).sourceApp)
-
         for ((json, source) in listOf(
+            flatEster to ImportSource.TRANSMTF,
+            """{ "doseTemplates": [], "events": [] }""" to ImportSource.OYAMA,
+            """{ "data": $noMtf }""" to ImportSource.HRT_RECORDER,
             noMtf to ImportSource.TRANSMTF,
             flatEster to ImportSource.OYAMA,
             // A shape no source has.
@@ -319,19 +220,19 @@ class ExternalImportParserTest {
         val oyamaE2 = """{ "id": "o-ev", "route": "injection", "timeH": 491000, "doseMG": 5, "ester": "EV", "extras": { "concentrationMGmL": 10 }, "updatedAt": 1765500000000 }"""
         val oyamaLab = """{ "id": "o-e2", "timeH": 491100, "concValue": 180, "unit": "pg/ml", "assay": "lcms", "updatedAt": 1765500000000 }"""
         val oyamaT = """{ "id": "o-t", "route": "injection", "timeH": 491000, "doseMG": 100, "ester": "TC", "extras": {} }"""
-        // Oyama's subcutaneous route, its own Route member rather than an extras key.
-        val oyamaTSc = """{ "id": "o-t-sc", "route": "sc", "timeH": 491200, "doseMG": 50, "ester": "TE", "extras": {} }"""
+        // The transmasc plan editor can log patches even though the dose menu omits them.
+        val oyamaPatch = """{ "id": "o-patch", "route": "patchApply", "timeH": 491200, "doseMG": 0, "ester": "T", "extras": { "releaseRateUGPerDay": 100, "patchWearH": 84 } }"""
         val deletions = """{ "events": {}, "labResults": {}, "doseTemplates": {} }"""
-        // Active mode transmasc: the flat v1 mirror holds the T dose, and modes.transfem is what imports.
+        // Active mode transmasc: the flat v1 mirror holds the T dose, and the importer reads both modes once.
         val oyamaRecords = """
             {
               "meta": { "version": 2, "exportedAt": "2026-12-12T03:00:00.000Z" },
               "mode": "transmasc", "weight": 60, "weightUpdatedAt": 1765500000000, "birthYear": 1999,
               "modes": {
                 "transfem": { "events": [$oyamaE2], "labResults": [$oyamaLab], "doseTemplates": [], "deletions": $deletions },
-                "transmasc": { "events": [$oyamaT, $oyamaTSc], "labResults": [], "doseTemplates": [], "deletions": $deletions }
+                "transmasc": { "events": [$oyamaT, $oyamaPatch], "labResults": [], "doseTemplates": [], "deletions": $deletions }
               },
-              "events": [$oyamaT, $oyamaTSc], "labResults": [], "doseTemplates": [], "pkParams": null
+              "events": [$oyamaT, $oyamaPatch], "labResults": [], "doseTemplates": [], "pkParams": null
             }
         """.trimIndent()
         val oyamaComplete = """
@@ -362,14 +263,37 @@ class ExternalImportParserTest {
               "events": [{ "id": "n-ev", "category": "estradiol", "route": "injection", "timeH": 491000.0, "doseMG": 5.0, "ester": "EV", "compound": "EV", "extras": { "concentrationMGmL": 10.0 } }],
               "labResults": [{ "id": "n-e2", "timeH": 491100.0, "concValue": 180.0, "unit": "pg/ml" }],
               "medicationPlans": [], "planDoseRecords": [], "pillBottles": [], "doseTemplates": [],
-              "hrtRecorder": { "platform": "android-native", "author": "南盺", "version": "2.1.24", "versionCode": 124 }
+              "hrtRecorder": { "platform": "android-native", "author": "南盺", "version": "2.1.22", "versionCode": 122 }
             }
         """.trimIndent()
 
-        val externalPicks = listOf(ImportSource.TRANSMTF, ImportSource.OYAMA, ImportSource.HRT_RECORDER)
+        // Kira 2.7.3: Oyama's shape, its own format name and appState; labs name their hormone.
+        val kiraLab = """{ "id": "k-e2", "timeH": 491100, "concValue": 180, "unit": "pg/ml", "analyte": "E2" }"""
+        val kiraEvents = """{ "id": "k-ev", "route": "oral", "timeH": 491000, "doseMG": 2, "ester": "EV", "extras": {} }"""
+        val kira = """
+            {
+              "format": "kira-hrt", "meta": { "version": 3, "exportedAt": "2026-12-29T03:00:00.000Z" },
+              "mode": "transfem", "weight": 60,
+              "modes": {
+                "transfem": { "events": [$kiraEvents], "labResults": [$kiraLab], "doseTemplates": [], "quickDoses": [], "journal": [], "deletions": $deletions },
+                "transmasc": { "events": [], "labResults": [], "doseTemplates": [], "quickDoses": [], "journal": [], "deletions": $deletions }
+              },
+              "events": [$kiraEvents], "labResults": [$kiraLab], "doseTemplates": [], "pkParams": null,
+              "appState": { "modes": {}, "settings": {} }
+            }
+        """.trimIndent()
+        val kiraBeforeFormat = kira.replace(""""format": "kira-hrt",""", "")
+        assertFatal(kiraBeforeFormat, "unknown")
+        // Kira reads flat transfers, but only exports full backups.
+        val kiraFlat = """{ "format": "kira-hrt", "version": 1, "events": [$kiraEvents], "labResults": [$kiraLab], "weight": 62 }"""
+
+        assertFatal(kiraFlat, "Kira")
+        val externalPicks =
+            listOf(ImportSource.TRANSMTF, ImportSource.OYAMA, ImportSource.KIRA, ImportSource.HRT_RECORDER)
         for ((json, pick, expectedDoses) in listOf(
             Triple(oyamaRecords, ImportSource.OYAMA, 3),
             Triple(oyamaComplete, ImportSource.OYAMA, 1),
+            Triple(kira, ImportSource.KIRA, 1),
             Triple(transmtfFile, ImportSource.TRANSMTF, 1),
             Triple(transmtfCopy, ImportSource.TRANSMTF, 1),
             Triple(hrtRecorder, ImportSource.HRT_RECORDER, 1),
@@ -468,7 +392,7 @@ class ExternalImportParserTest {
         val result = parser.parse(
             """
             {
-              "hrtRecorder": true,
+              "hrtRecorder": { "platform": "android-native" },
               "events": [
                 {
                   "id": "cpa-dose",
@@ -499,18 +423,16 @@ class ExternalImportParserTest {
             """.trimIndent()
         )
 
-        assertEquals(1, result.medicationDoses.size)
-        val dose = result.medicationDoses.single()
-        assertEquals("cpa-dose", dose.provenance.externalId)
-        assertEquals(MedicationCategory.ANTIANDROGEN, dose.category)
-        assertEquals(MedicineSelection.Catalog(MedicationKey.CYPROTERONE_ACETATE), dose.medicineIdentity!!.selection)
         assertEquals(
             listOf(
-                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
+                "cpa-dose" to MedicineSelection.Catalog(MedicationKey.CYPROTERONE_ACETATE),
+                "finasteride" to MedicineSelection.Catalog(MedicationKey.FINASTERIDE),
+                "dutasteride" to MedicineSelection.Catalog(MedicationKey.DUTASTERIDE),
             ),
-            result.warningReasons(),
+            result.medicationDoses.map { it.provenance.externalId to it.medicineIdentity!!.selection },
         )
+        assertEquals(MedicationCategory.ANTIANDROGEN, result.medicationDoses.first().category)
+        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
     }
 
     @Test
@@ -608,13 +530,75 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun noMtfInjectionReconstructsAdministeredMgFromActiveEquivalentDose() {
+    fun noMtfSkipsValerateGelAndBothPatchFormsWithoutSubstitutingEstradiol() {
+        val active = 2.0 * 272.38 / 356.50
+        val parsed = parser.parse(
+            """
+            { "meta": {"version":2}, "hrtRecorder":{"platform":"android-native"}, "events":[
+              {"id":"gel","category":"estradiol","route":"gel","timeH":1,"compound":"EV","doseMG":$active},
+              {"id":"total","category":"estradiol","route":"patchApply","timeH":2,"compound":"EV","doseMG":$active},
+              {"id":"rate","category":"estradiol","route":"patchApply","timeH":3,"compound":"EV","doseMG":0.0764,
+               "extras":{"releaseRateUGPerDay":100}},
+              {"id":"off","category":"estradiol","route":"patchRemove","timeH":10,"compound":"EV","doseMG":0}
+            ], "labResults":[] }
+            """.trimIndent(),
+            ImportSource.HRT_RECORDER,
+        )
+        assertTrue(parsed.medicationDoses.isEmpty())
+        assertEquals(
+            listOf("gel", "total", "rate", "off"),
+            parsed.warnings.skippedRows().map { it.externalId },
+        )
+        assertEquals(
+            List(3) { ExternalImportWarningMessageKey.ESTROGEN_UNSUPPORTED_ROUTE_COMPOUND } +
+                ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED,
+            parsed.warnings.map { it.messageKey },
+        )
+    }
+
+    @Test
+    fun noMtfReconstructsEachEsterDoseAndSkipsInjectionsTheAppDoesNotHave() {
+        val masses = mapOf("EV" to 356.50, "EB" to 376.50, "EC" to 396.58, "EN" to 384.56, "EU" to 440.66,
+            "TC" to 412.61, "TE" to 400.59, "TU" to 456.70, "EPP" to 404.55, "E2" to 272.38)
+        val rows = masses.entries.joinToString { (ester, mass) ->
+            val testosterone = ester.startsWith("T")
+            val category = if (testosterone) "testosterone" else "estradiol"
+            val active = 5.0 * (if (testosterone) 288.42 else 272.38) / mass
+            """{"id":"$ester","route":"injection","timeH":1,"doseMG":$active,"category":"$category","compound":"$ester"}"""
+        }
+        val parsed = parser.parse("""{"hrtRecorder":{"platform":"android-native"},"events":[$rows]}""")
+        assertEquals(listOf("EPP", "E2"), parsed.warnings.skippedRows().map { it.externalId })
+        assertEquals(masses.keys - setOf("EPP", "E2"), parsed.medicationDoses.map { it.provenance.externalId }.toSet())
+        parsed.medicationDoses.forEach {
+            val dose = assertIs<MedicinePreparation.ImportedInjection>(it.medicineIdentity!!.preparation)
+            assertEquals(5.0, dose.administeredMg, 1e-9)
+        }
+    }
+
+    @Test
+    fun kiraOralTuKeepsCompoundMgAndUnsupportedRoutesAreSkipped() {
+        val parsed = parser.parse(
+            kiraJson(
+                events = """{"id":"e","timeH":1,"route":"pellet","ester":"E2","doseMG":50}""",
+                transmascEvents = """
+                    {"id":"tu","timeH":1,"route":"oral","ester":"TU","doseMG":80},
+                    {"id":"t","timeH":2,"route":"pellet","ester":"T","doseMG":450},
+                    {"id":"nasal","timeH":3,"route":"nasal","ester":"T","doseMG":11}
+                """,
+            ),
+        )
+        assertEquals(MedicinePreparation.Capsule(80.0), parsed.medicationDoses.single().medicineIdentity!!.preparation)
+        assertEquals(listOf("e", "t", "nasal"), parsed.warnings.map { it.externalId })
+    }
+
+    @Test
+    fun noMtfInjectionComesBackAsTheTypedMgOfEster() {
         val result = parser.parse(
             """
             {
-              "hrtRecorder": true,
+              "hrtRecorder": { "platform": "android-native" },
               "events": [
-                { "id": "n-inj", "timeH": 1, "route": "injection", "compound": "EV", "doseMG": 5 }
+                { "id": "n-inj", "timeH": 1, "route": "injection", "compound": "EV", "doseMG": 3.820196353436185 }
               ]
             }
             """.trimIndent()
@@ -622,11 +606,10 @@ class ExternalImportParserTest {
 
         val dose = result.medicationDoses.single()
         val injection = assertIs<MedicinePreparation.ImportedInjection>(dose.medicineIdentity!!.preparation)
-        val ratio = requireNotNull(
-            DoseInstructionCalculator.e2EquivalenceRatio(MedicationKey.ESTRADIOL_VALERATE)
-        )
-        assertEquals(5.0 / ratio, injection.administeredMg, 1e-9)
-        assertEquals(5.0, dose.equivalentE2Mg!!, 1e-9)
+        // What it writes for "EV 5 mg": 5 × 272.38 / 356.50, by its own molar masses.
+        assertEquals(5.0, injection.administeredMg, 1e-9)
+        assertEquals(3.820196353436185, dose.equivalentE2Mg!!, 1e-9)
+        assertTrue(dose.medicineIdentity!!.identityKey.endsWith("|mg:5"))
     }
 
     @Test
@@ -653,7 +636,7 @@ class ExternalImportParserTest {
 
         assertEquals(1, result.medicationDoses.size)
         assertEquals(round(1.25 * 3_600_000.0).toLong(), result.medicationDoses.single().appliedAtEpochMillis)
-        assertEquals(ZoneId.systemDefault().id, result.medicationDoses.single().appliedAtTimeZoneId)
+        assertNull(result.medicationDoses.single().appliedAtTimeZoneId)
         assertEquals(1, result.labResults.size)
         assertEquals(round(2.5 * 3_600_000.0).toLong(), result.labResults.single().collectedAtEpochMillis)
         assertEquals(
@@ -718,11 +701,10 @@ class ExternalImportParserTest {
             """.trimIndent()
         )
 
-        assertEquals(1, result.medicationDoses.size)
-        assertEquals("te", result.medicationDoses.single().provenance.externalId)
-        assertEquals(MedicationCategory.TESTOSTERONE, result.medicationDoses.single().category)
+        assertTrue(result.medicationDoses.isEmpty())
         assertEquals(
             listOf(
+                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                 ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                 ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                 ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
@@ -735,6 +717,7 @@ class ExternalImportParserTest {
                 ExternalImportWarningMessageKey.ESTROGEN_UNSUPPORTED_ROUTE_COMPOUND,
                 ExternalImportWarningMessageKey.ESTROGEN_UNSUPPORTED_COMPOUND,
                 ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
+                ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
                 ExternalImportWarningMessageKey.UNSUPPORTED_MEDICATION,
             ),
             result.warnings.map { warning -> warning.messageKey },
@@ -742,11 +725,11 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun mapsLabUnitsAndSkipsAmbiguousNoMtfUnitsAndDuplicatePanelAnalytes() {
+    fun mapsLabUnitsAndSkipsAmbiguousNoMtfUnits() {
         val result = parser.parse(
             """
             {
-              "hrtRecorder": true,
+              "hrtRecorder": { "platform": "android-native" },
               "labResults": [
                 { "id": "e2-a", "timeH": 10, "unit": "pg/ml", "value": 125 },
                 { "id": "e2-b", "timeH": 10, "unit": "pmol/l", "value": 450 },
@@ -759,18 +742,15 @@ class ExternalImportParserTest {
             """.trimIndent()
         )
 
-        assertEquals(1, result.labResults.size)
-        val lab = result.labResults.single()
-        assertEquals("e2-a", lab.provenance.externalId)
-        assertEquals(BloodAnalyteKey.E2, lab.analyteKey)
-        assertEquals(BloodUnitKey.PG_ML, lab.unitKey)
+        // Two estradiol results at one time are two records.
         assertEquals(
             listOf(
-                ExternalImportWarningReason.DUPLICATE_LAB_RESULT,
-                ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT,
+                Triple("e2-a", BloodAnalyteKey.E2, BloodUnitKey.PG_ML),
+                Triple("e2-b", BloodAnalyteKey.E2, BloodUnitKey.PMOL_L),
             ),
-            result.warningReasons(),
+            result.labResults.map { Triple(it.provenance.externalId, it.analyteKey, it.unitKey) },
         )
+        assertEquals(listOf(ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT), result.warningReasons())
     }
 
     @Test
@@ -818,18 +798,17 @@ class ExternalImportParserTest {
         ).medicationDoses.single()
         val oyama = parser.parse(
             """
-            {
-              "doseTemplates": [],
+            { "modes": { "transfem": {
               "events": [
                 { "id": "o-inj", "timeH": 1, "route": "injection", "ester": "EV", "doseMG": 5 }
               ]
-            }
+            } } }
             """.trimIndent()
         ).medicationDoses.single()
         val noMtf = parser.parse(
             """
             {
-              "hrtRecorder": true,
+              "hrtRecorder": { "platform": "android-native" },
               "events": [
                 { "id": "n-inj", "timeH": 1, "route": "injection", "compound": "EV", "doseMG": 5 }
               ]
@@ -844,7 +823,7 @@ class ExternalImportParserTest {
         assertEquals(5.0 * ratio, transmtf.equivalentE2Mg!!, 1e-9)
         assertEquals(5.0, assertIs<MedicinePreparation.ImportedInjection>(oyama.medicineIdentity!!.preparation).administeredMg, 1e-9)
         assertEquals(5.0 * ratio, oyama.equivalentE2Mg!!, 1e-9)
-        assertEquals(5.0 / ratio, assertIs<MedicinePreparation.ImportedInjection>(noMtf.medicineIdentity!!.preparation).administeredMg, 1e-9)
+        assertEquals(5.0 * 356.50 / 272.38, assertIs<MedicinePreparation.ImportedInjection>(noMtf.medicineIdentity!!.preparation).administeredMg, 1e-9)
         assertEquals(5.0, noMtf.equivalentE2Mg!!, 1e-9)
     }
 
@@ -860,12 +839,11 @@ class ExternalImportParserTest {
             }
             """.trimIndent(),
             """
-            {
-              "doseTemplates": [],
+            { "modes": { "transfem": {
               "events": [
                 { "id": "o-eu", "timeH": 1, "route": "injection", "ester": "EU", "doseMG": 100 }
               ]
-            }
+            } } }
             """.trimIndent(),
         )
         val ratio = requireNotNull(
@@ -909,7 +887,7 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun oyamaNestedModesImportsOnlyTransfemDoses() {
+    fun oyamaNestedModesImportsBothModesOnce() {
         val result = parser.parse(
             """
             {
@@ -936,7 +914,7 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun oyamaNestedLabsUseOnlyTransfemE2AndTransmascT() {
+    fun oyamaNestedLabsUseTheHormoneUnits() {
         val result = parser.parse(
             """
             {
@@ -949,11 +927,6 @@ class ExternalImportParserTest {
                 "transmasc": {
                   "labResults": [
                     { "id": "tm-t", "timeH": 2, "unit": "ng/dl", "value": 450 }
-                  ]
-                },
-                "maintenance": {
-                  "labResults": [
-                    { "id": "unknown-e2", "timeH": 3, "unit": "pg/ml", "value": 99 }
                   ]
                 }
               }
@@ -970,11 +943,11 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun noMtfRecordOnlySupportedAntiandrogensImportAndFinasterideDutasterideSkip() {
+    fun noMtfRecordOnlyDrugsImport() {
         val result = parser.parse(
             """
             {
-              "hrtRecorder": true,
+              "hrtRecorder": { "platform": "android-native" },
               "events": [
                 { "id": "spiro", "timeH": 1, "route": "oral", "recordOnlyMedication": "spironolactone", "doseMG": 100 },
                 { "id": "bica", "timeH": 2, "route": "oral", "recordOnlyMedication": "bicalutamide", "doseMG": 50 },
@@ -986,23 +959,26 @@ class ExternalImportParserTest {
             """.trimIndent()
         )
 
-        assertEquals(listOf("spiro", "bica", "cpa"), result.medicationDoses.map { dose -> dose.provenance.externalId })
+        assertEquals(
+            listOf("spiro", "bica", "cpa", "fin", "dut"),
+            result.medicationDoses.map { dose -> dose.provenance.externalId },
+        )
         assertEquals(
             listOf(
                 MedicineSelection.Catalog(MedicationKey.SPIRONOLACTONE),
                 MedicineSelection.Catalog(MedicationKey.BICALUTAMIDE),
                 MedicineSelection.Catalog(MedicationKey.CYPROTERONE_ACETATE),
+                MedicineSelection.Catalog(MedicationKey.FINASTERIDE),
+                MedicineSelection.Catalog(MedicationKey.DUTASTERIDE),
             ),
             result.medicationDoses.map { dose -> dose.medicineIdentity!!.selection },
         )
-        assertTrue(result.medicationDoses.all { dose -> dose.category == MedicationCategory.ANTIANDROGEN })
+        // As the same drugs from Oyama come in.
         assertEquals(
-            listOf(
-                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-            ),
-            result.warningReasons(),
+            listOf(MedicinePreparation.Pill(1.0), MedicinePreparation.Capsule(0.5)),
+            result.medicationDoses.takeLast(2).map { dose -> dose.medicineIdentity!!.preparation },
         )
+        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
     }
 
     @Test
@@ -1010,7 +986,7 @@ class ExternalImportParserTest {
         val result = parser.parse(
             """
             {
-              "hrtRecorder": true,
+              "hrtRecorder": { "platform": "android-native" },
               "events": [
                 {
                   "id": "unknown-aa",
@@ -1054,7 +1030,7 @@ class ExternalImportParserTest {
             """
             {
               "meta": {
-                "version": "root-meta-v1",
+                "version": 2,
                 "exportedAt": "2026-06-10T00:00:00Z"
               },
               "gelProducts": [],
@@ -1064,27 +1040,8 @@ class ExternalImportParserTest {
             }
             """.trimIndent()
         )
-        val contentMetaResult = parser.parse(
-            """
-            {
-              "data": {
-                "meta": {
-                  "version": "content-meta-v1",
-                  "exportedAt": "2026-06-11T00:00:00Z"
-                },
-                "hrtRecorder": true,
-                "events": [
-                  { "id": "dose", "timeH": 1, "route": "oral", "compound": "E2", "doseMG": 1 }
-                ]
-              }
-            }
-            """.trimIndent()
-        )
-
-        assertEquals("root-meta-v1", rootMetaResult.exportVersion)
+        assertEquals("2", rootMetaResult.exportVersion)
         assertEquals("2026-06-10T00:00:00Z", rootMetaResult.exportedAt)
-        assertEquals("content-meta-v1", contentMetaResult.exportVersion)
-        assertEquals("2026-06-11T00:00:00Z", contentMetaResult.exportedAt)
     }
 
     @Test
@@ -1122,7 +1079,7 @@ class ExternalImportParserTest {
         val testosterone = parser.parse(
             """
             {
-              "hrtRecorder": true,
+              "hrtRecorder": { "platform": "android-native" },
               "events": [
                 {
                   "id": "t-row",
@@ -1139,7 +1096,7 @@ class ExternalImportParserTest {
         val unknown = parser.parse(
             """
             {
-              "hrtRecorder": true,
+              "hrtRecorder": { "platform": "android-native" },
               "events": [
                 {
                   "id": "unknown-category",
@@ -1176,14 +1133,13 @@ class ExternalImportParserTest {
         )
         val oyama = parser.parse(
             """
-            {
-              "doseTemplates": [],
+            { "modes": { "transfem": {
               "events": [
                 { "id": "oyama-cpa", "timeH": 1, "route": "oral", "ester": "CPA", "doseMG": 10 },
                 { "id": "oyama-bica", "timeH": 2, "route": "oral", "ester": "BICA", "doseMG": 50 },
                 { "id": "oyama-spiro", "timeH": 3, "route": "oral", "ester": "SPIRO", "doseMG": 100 }
               ]
-            }
+            } } }
             """.trimIndent()
         )
 
@@ -1288,54 +1244,22 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun transmtfCompatibleFallbackEmitsSourceWarning() {
-        val result = parser.parse(
-            """
-            {
-              "events": [
-                { "id": "flat-ev", "timeH": 3, "route": "injection", "ester": "EV", "doseMG": 5 }
-              ]
-            }
-            """.trimIndent()
-        )
-
-        assertEquals(ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE, result.sourceApp)
-        assertTrue(
-            result.warnings.any { warning ->
-                warning.message.contains("fallback", ignoreCase = true) ||
-                        warning.message.contains("not positively identified", ignoreCase = true)
-            }
-        )
-    }
-
-    @Test
-    fun modeAndModesKeysIdentifyOyamaRegardlessOfValue() {
-        val modeResult = parser.parse(
-            """
-            {
-              "mode": "maintenance",
-              "events": []
-            }
-            """.trimIndent()
-        )
-        val modesResult = parser.parse(
-            """
-            {
-              "modes": {
-                "maintenance": {
-                  "events": []
-                }
-              }
-            }
-            """.trimIndent()
-        )
-
-        assertEquals(ExternalTrackerSourceApp.OYAMA, modeResult.sourceApp)
-        assertEquals(emptyList<ExternalImportCandidate.MedicationDose>(), modeResult.medicationDoses)
-        assertEquals(emptyList<ExternalImportCandidate.LabResult>(), modeResult.labResults)
-        assertEquals(ExternalTrackerSourceApp.OYAMA, modesResult.sourceApp)
-        assertEquals(emptyList<ExternalImportCandidate.MedicationDose>(), modesResult.medicationDoses)
-        assertEquals(emptyList<ExternalImportCandidate.LabResult>(), modesResult.labResults)
+    fun rejectsBrokenSectionsAndUnsupportedVersionsBeforeReadingAnyRows() {
+        for (json in listOf(
+            """{"gelProducts":[],"events":{},"labResults":[]}""",
+            """{"gelProducts":[],"meta":{"version":1},"events":[]}""",
+            """{"hrtRecorder":true,"events":[]}""",
+            """{"hrtRecorder":{"platform":"android-native"},"meta":{"version":1},"events":[]}""",
+            """{"modes":null,"events":[]}""",
+            """{"modes":{"maintenance":{"events":[]}}}""",
+            """{"modes":{"transfem":{"events":[]},"transmasc":{"labResults":false}},"events":[]}""",
+            """{"mode":"transmasc","modes":{"transfem":{"events":[]}}}""",
+            """{"format":"kira-hrt","version":"1","events":[]}""",
+            """{"format":"kira-hrt","meta":{"version":2},"modes":{"transfem":{"events":[]}}}""",
+            """{"format":"kira-hrt","meta":{"version":3},"modes":[],"events":[]}""",
+        )) {
+            assertThrows(json, ExternalImportFatalException::class.java) { parser.parse(json) }
+        }
     }
 
     private fun ExternalImportParseResult.warningReasons(): List<ExternalImportWarningReason> {
@@ -1451,6 +1375,28 @@ class ExternalImportParserTest {
     }
 
     @Test
+    fun oyamaPatchBoundariesMatchTheOneHourMinimumAndGraceAndOverwearLimits() {
+        fun paired(at: Double, newer: Boolean = false): String? {
+            val second = if (newer) """,{"id":"b","route":"patchApply","timeH":80,"ester":"E2","doseMG":1}""" else ""
+            val file = """
+                {"meta":{"version":2},"modes":{"transfem":{"events":[
+                  {"id":"off","route":"patchRemove","timeH":$at,"ester":"E2","doseMG":0},
+                  {"id":"a","route":"patchApply","timeH":0,"ester":"E2","doseMG":1,"extras":{"patchWearH":84}}
+                  $second
+                ]},"transmasc":{"events":[]}}}
+            """.trimIndent()
+            return parser.parse(file, ImportSource.OYAMA).medicationDoses
+                .singleOrNull { it.patchRemovedAtEpochMillis != null }?.provenance?.externalId
+        }
+        assertNull(paired(0.99))
+        assertEquals("a", paired(1.0))
+        assertEquals("a", paired(108.0, newer = true))
+        assertEquals("b", paired(108.01, newer = true))
+        assertEquals("a", paired(324.0))
+        assertNull(paired(324.01))
+    }
+
+    @Test
     fun oyamaTestosteronePatchPairsWithItsRemoval() {
         val result = parser.parse(
             """
@@ -1470,7 +1416,7 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun importsTestosteroneInjectionsGelPatchOralTuAndSkipsNasalAndPellet() {
+    fun oyamaImportsTestosteroneInjectionsGelAndPlanPatchesOnly() {
         val result = parser.parse(
             """
             {
@@ -1497,31 +1443,302 @@ class ExternalImportParserTest {
         )
 
         val byId = result.medicationDoses.associateBy { it.provenance.externalId }
-        assertEquals(setOf("tc-im", "tc-sc", "tu-im", "t-gel", "t-on", "tu-oral"), byId.keys)
+        assertEquals(setOf("tc-im", "tu-im", "t-gel", "t-on"), byId.keys)
         assertEquals(false, byId.getValue("tc-im").isSubcutaneous)
-        assertEquals(true, byId.getValue("tc-sc").isSubcutaneous)
         assertEquals(MedicationCategory.TESTOSTERONE, byId.getValue("t-gel").category)
         assertEquals(84 * HOUR_MS, byId.getValue("t-on").patchRemovedAtEpochMillis)
-        assertEquals(MedicationCategory.TESTOSTERONE, byId.getValue("tu-oral").category)
         assertEquals(setOf("t-off"), result.pairedPatchRemovalExternalIds)
-        // "t-sc" is the only SC row Oyama's form writes: its ester is always "T", which no
-        // injection is, so the row is skipped.
         assertEquals(
-            listOf("t-sc", "t-nasal", "t-pellet"),
+            listOf("tc-sc", "t-sc", "tu-oral", "t-nasal", "t-pellet"),
             result.warnings.map { it.externalId },
-        )
-        assertEquals(
-            ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
-            result.warnings.first().messageKey,
         )
     }
 
     @Test
-    fun flatOyamaTransmascExportImportsTLabsAndFlagsScrotalGelOnly() {
-        val withMode = parser.parse(
+    fun oyamaOtherDrugsImportAsCatalogOrCustomMedications() {
+        fun row(id: String, route: String, ester: String, dose: Double, more: String = "") =
+            """{ "id": "$id", "route": "$route", "timeH": 491000, "doseMG": $dose, "ester": "$ester", "extras": {}$more }"""
+        val transfem = listOf(
+            row("rlx", "oral", "RLX", 60.0), row("leup", "injection", "LEUP", 3.75),
+            row("trip", "injection", "TRIP", 11.25), row("mpa", "oral", "MPA", 5.0), row("p4", "oral", "P4", 100.0),
+            // "e" and a combining acute, stored as one character.
+            row("custom", "oral", "CUSTOM", 2.0, """, "customName": " Die\u0301no\ngest " """),
+            row("custom-inj", "injection", "CUSTOM", 2.0, """, "customName": "Dienogest" """),
+            row("custom-unnamed", "oral", "CUSTOM", 2.0),
+            row("mpa-zero", "oral", "MPA", 0.0),
+        )
+        val transmasc = listOf(row("ana", "oral", "ANA", 1.0), row("let", "oral", "LET", 2.5), row("exe", "oral", "EXE", 25.0))
+        val result = parser.parse(
             """
             {
-              "mode": "transmasc",
+              "format": "oyama-hrt-complete-backup", "formatVersion": 1, "mode": "transfem",
+              "modes": {
+                "transfem": { "events": [${transfem.joinToString()}], "labResults": [] },
+                "transmasc": { "events": [${transmasc.joinToString()}], "labResults": [] }
+              }
+            }
+            """.trimIndent(),
+            ImportSource.OYAMA,
+        )
+
+        val byId = result.medicationDoses.associate { it.provenance.externalId to it.medicineIdentity!! }
+        fun custom(name: String, mg: Double) = MedicineSelection.Custom(name) to MedicinePreparation.Pill(mg)
+        assertEquals(
+            mapOf(
+                "rlx" to (MedicineSelection.Catalog(MedicationKey.RALOXIFENE) to MedicinePreparation.Pill(60.0)),
+                "leup" to (MedicineSelection.Catalog(MedicationKey.LEUPRORELIN) to MedicinePreparation.InjectionSingleUseVial(3.75)),
+                "trip" to (MedicineSelection.Catalog(MedicationKey.TRIPTORELIN) to MedicinePreparation.InjectionSingleUseVial(11.25)),
+                "mpa" to custom("Medroxyprogesterone acetate", 5.0),
+                "p4" to custom("Progesterone", 100.0),
+                "custom" to custom("Di\u00e9no gest", 2.0),
+                "ana" to custom("Anastrozole", 1.0),
+                "let" to custom("Letrozole", 2.5),
+                "exe" to custom("Exemestane", 25.0),
+            ),
+            byId.mapValues { (_, identity) -> identity.selection to identity.preparation },
+        )
+        assertEquals("E|oyama|INJECTION|LEUPRORELIN|vial:3.75", byId.getValue("leup").identityKey)
+        assertEquals("E|oyama|ORAL|CUSTOM:di\u00e9no gest|mg:2", byId.getValue("custom").identityKey)
+        assertTrue(result.medicationDoses.all { it.equivalentE2Mg == null })
+        assertEquals(
+            listOf(
+                "custom-inj" to ExternalImportWarningMessageKey.MEDICATION_UNSUPPORTED_ROUTE,
+                "custom-unnamed" to ExternalImportWarningMessageKey.UNSUPPORTED_MEDICATION,
+                "mpa-zero" to ExternalImportWarningMessageKey.MEDICATION_INVALID_DOSE,
+            ),
+            result.warnings.map { it.externalId to it.messageKey },
+        )
+    }
+
+    @Test
+    fun kiraDrugsAndGelSites() {
+        fun row(id: String, route: String, ester: String, dose: Double, extras: String = "{}") =
+            """{ "id": "$id", "route": "$route", "timeH": 491000, "doseMG": $dose, "ester": "$ester", "extras": $extras }"""
+        val result = parser.parse(
+            kiraJson(
+                listOf(
+                    row("bical", "oral", "BICAL", 25.0), row("fin", "oral", "FIN", 1.0), row("dut", "oral", "DUT", 0.5),
+                    row("ralox", "oral", "RALOX", 60.0), row("net", "oral", "NET", 5.0),
+                    row("abdomen", "gel", "E2", 1.5, """{ "gelSite": 3 }"""),
+                    row("scrotal", "gel", "E2", 1.5, """{ "gelSite": 2 }"""),
+                    // Kira's GnRH record names neither the drug nor a dose.
+                    row("gnrh", "injection", "GNRH", 0.0),
+                ).joinToString(),
+            ),
+            ImportSource.KIRA,
+        )
+
+        val byId = result.medicationDoses.associate { it.provenance.externalId to it.medicineIdentity!! }
+        assertEquals(setOf("bical", "fin", "dut", "ralox", "net", "abdomen", "scrotal"), byId.keys)
+        assertEquals(MedicineSelection.Catalog(MedicationKey.BICALUTAMIDE), byId.getValue("bical").selection)
+        assertEquals(MedicineSelection.Catalog(MedicationKey.FINASTERIDE), byId.getValue("fin").selection)
+        assertEquals(MedicineSelection.Catalog(MedicationKey.DUTASTERIDE), byId.getValue("dut").selection)
+        assertEquals(MedicinePreparation.Capsule(0.5), byId.getValue("dut").preparation)
+        assertEquals(MedicineSelection.Custom("Norethisterone"), byId.getValue("net").selection)
+        assertEquals(
+            listOf(
+                "scrotal" to ExternalImportWarningMessageKey.GEL_APPLICATION_SITE_IGNORED,
+                "gnrh" to ExternalImportWarningMessageKey.UNSUPPORTED_MEDICATION,
+            ),
+            result.warnings.map { it.externalId to it.messageKey },
+        )
+    }
+
+    @Test
+    fun kiraLabsGoByTheNamedHormoneAndBringTheOtherTests() {
+        val labs = """
+            { "id": "t", "timeH": 1, "concValue": 500, "unit": "ng/dl", "analyte": "T" },
+            { "id": "t-as-e2-unit", "timeH": 2, "concValue": 300, "unit": "pg/ml", "analyte": "T" },
+            { "id": "unknown", "timeH": 3, "concValue": 90, "unit": "pg/ml", "analyte": "unknown" },
+            { "id": "legacy", "timeH": 4, "concValue": 400, "unit": "pmol/l" },
+            { "id": "mon", "timeH": 5, "concValue": 0, "unit": "pg/ml", "monitoringOnly": true, "prolactin": 14, "lh": 0.3, "fsh": 0.5 },
+            { "id": "both", "timeH": 6, "concValue": 120, "unit": "pg/ml", "analyte": "E2", "prolactin": 9, "alt": 20 }
+        """.trimIndent()
+        val result = parser.parse(kiraJson(events = "", labs = labs), ImportSource.KIRA)
+
+        assertEquals(
+            listOf(
+                Triple("t", BloodAnalyteKey.T, 500.0),
+                Triple("legacy", BloodAnalyteKey.E2, 400.0),
+                Triple("mon#prolactin", BloodAnalyteKey.PRL, 14.0),
+                Triple("mon#lh", BloodAnalyteKey.LH, 0.3),
+                Triple("mon#fsh", BloodAnalyteKey.FSH, 0.5),
+                Triple("both", BloodAnalyteKey.E2, 120.0),
+                Triple("both#prolactin", BloodAnalyteKey.PRL, 9.0),
+            ),
+            result.labResults.map { Triple(it.provenance.externalId, it.analyteKey, it.value) },
+        )
+        assertEquals(
+            listOf(
+                "both" to ExternalImportWarningMessageKey.LAB_UNSUPPORTED_TEST,
+                "t-as-e2-unit" to ExternalImportWarningMessageKey.LAB_AMBIGUOUS_ANALYTE_UNIT,
+                "unknown" to ExternalImportWarningMessageKey.LAB_AMBIGUOUS_ANALYTE_UNIT,
+            ),
+            result.warnings.map { it.externalId to it.messageKey },
+        )
+    }
+
+    @Test
+    fun kiraLabNamingATestInAnotherTestsUnitIsSkipped() {
+        val labs = listOf("E2", "lh", "fsh", "prolactin").mapIndexed { i, name ->
+            """{ "id": "$name", "timeH": $i, "concValue": 5, "unit": "pg/ml", "analyte": "$name" }"""
+        }.joinToString()
+        val result = parser.parse(kiraJson(events = "", labs = labs), ImportSource.KIRA)
+
+        assertEquals(listOf("E2"), result.labResults.map { it.provenance.externalId })
+        assertEquals(
+            listOf("lh", "fsh", "prolactin").map { it to ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT },
+            result.warnings.map { it.externalId to it.reason },
+        )
+    }
+
+    @Test
+    fun kiraLabRowsNameTheTestsTheyNoLongerHold() {
+        fun mon(id: String, timeH: String, test: String) =
+            """{ "id": "$id", "timeH": $timeH, "concValue": 0, "unit": "pg/ml", "monitoringOnly": true, $test }"""
+        val labs = listOf(
+            """{ "id": "e2", "timeH": 1, "concValue": 100, "unit": "pg/ml", "analyte": "E2", "lh": 1, "fsh": 1 }""",
+            mon("mon", "2", """"alt": 20, "lh": "unreadable" """),
+            // One id twice, a test each.
+            mon("twice", "3", """"lh": 1 """),
+            mon("twice", "3", """"fsh": 1 """),
+            mon("no-time", "null", """"lh": 1 """),
+        ).joinToString()
+        val result = parser.parse(kiraJson(events = "", labs = labs), ImportSource.KIRA)
+
+        assertEquals(
+            setOf("e2#prolactin", "mon", "mon#prolactin", "mon#fsh", "twice", "twice#prolactin"),
+            result.droppedLabExternalIds,
+        )
+    }
+
+    @Test
+    fun kiraRecordsKeepTheTimeZoneTheyWereMadeIn() {
+        // A zone neither test host is in, so the device's cannot pass for it.
+        val zone = "Pacific/Chatham"
+        fun dose(id: String, more: String) =
+            """{ "id": "$id", "route": "oral", "timeH": 1, "doseMG": 2, "ester": "E2", "extras": {}$more }"""
+        val events = listOf(
+            dose("zoned", """, "recorded_tz": "$zone" """), dose("bad", """, "recorded_tz": "Not/AZone" """), dose("none", ""),
+        ).joinToString()
+        val labs = """{ "id": "draw", "timeH": 2, "concValue": 100, "unit": "pg/ml", "analyte": "E2", "lh": 1, "recorded_tz": "$zone" }"""
+        val result = parser.parse(kiraJson(events, labs), ImportSource.KIRA)
+
+        assertEquals(listOf(zone, null, null), result.medicationDoses.map { it.appliedAtTimeZoneId })
+        assertEquals(listOf(zone, zone), result.labResults.map { it.collectedAtTimeZoneId })
+    }
+
+    @Test
+    fun kiraTestIdsNeverEqualAnIdOfTheFile() {
+        val labs = """
+            { "id": "draw", "timeH": 1, "concValue": 100, "unit": "pg/ml", "analyte": "E2", "lh": 1 },
+            { "id": "draw#lh", "timeH": 2, "concValue": 200, "unit": "pg/ml", "analyte": "E2", "lh": 2 },
+            { "id": "draw##lh", "timeH": 3, "concValue": 300, "unit": "pg/ml", "analyte": "E2" }
+        """.trimIndent()
+        val result = parser.parse(kiraJson(events = "", labs = labs), ImportSource.KIRA)
+
+        assertTrue(result.warnings.isEmpty())
+        assertEquals(listOf(100.0, 1.0, 200.0, 2.0, 300.0), result.labResults.map { it.value })
+        assertEquals(5, result.labResults.map { it.provenance.externalId }.toSet().size)
+    }
+
+    @Test
+    fun kiraRemovalEndsThePatchItNames_elseTheOldestStillWithinItsWearTime() {
+        fun on(id: String, timeH: Int, extras: String = """"releaseRateUGPerDay": 100, "patchWearH": 84""") =
+            """{ "id": "$id", "route": "patchApply", "timeH": $timeH, "doseMG": 0, "ester": "E2", "extras": { $extras } }"""
+        fun off(id: String, timeH: Int, extras: String = "") =
+            """{ "id": "$id", "route": "patchRemove", "timeH": $timeH, "doseMG": 0, "ester": "E2", "extras": { $extras } }"""
+        val rows = listOf(
+            on("a", 100), on("b", 110), on("c", 120), on("d", 130),
+            off("off-b", 150, """"patchRemovalFor": "b""""),
+            // One naming none ends the oldest still on: a, then c. An empty name is none.
+            off("off-1", 160), off("off-2", 170, """"patchRemovalFor": """""),
+            off("off-gone", 180, """"patchRemovalFor": "deleted""""),
+        )
+        // The other mode's removal must not end a patch here.
+        val result = parser.parse(kiraJson(rows.joinToString(), transmascEvents = off("off-t", 140)), ImportSource.KIRA)
+
+        assertEquals(
+            mapOf("a" to 160 * HOUR_MS, "b" to 150 * HOUR_MS, "c" to 170 * HOUR_MS, "d" to null),
+            result.medicationDoses.associate { it.provenance.externalId to it.patchRemovedAtEpochMillis },
+        )
+        assertTrue(result.medicationDoses.all { it.patchWearHours == 84.0 })
+        assertEquals(setOf("off-gone", "off-t"), result.warnings.map { it.externalId }.toSet())
+    }
+
+    // hrt.mahiro.uk simulates each mode on its own.
+    @Test
+    fun oyamaRemovalInOneModeDoesNotEndAPatchOfTheOther() {
+        val result = parser.parse(
+            """
+            {
+              "meta": { "version": 2 }, "mode": "transfem",
+              "modes": {
+                "transfem": { "events": [
+                  { "id": "on", "route": "patchApply", "timeH": 1000, "doseMG": 0, "ester": "E2", "extras": { "releaseRateUGPerDay": 100 } }
+                ], "labResults": [] },
+                "transmasc": { "events": [
+                  { "id": "off", "route": "patchRemove", "timeH": 1050, "doseMG": 0, "ester": "E2", "extras": {} }
+                ], "labResults": [] }
+              }
+            }
+            """.trimIndent(),
+            ImportSource.OYAMA,
+        )
+
+        assertNull(result.medicationDoses.single().patchRemovedAtEpochMillis)
+        assertEquals(listOf("off"), result.warnings.map { it.externalId })
+    }
+
+    // Kira 2.6.5: a removal naming no patch skips a patch whose wear time ended over 24 h before.
+    @Test
+    fun kiraRemovalNamingNoPatch_followsThePlannedWearTimes() {
+        fun on(id: String, timeH: Int, wearH: Int? = 84, ester: String = "E2") =
+            """{ "id": "$id", "route": "patchApply", "timeH": $timeH, "doseMG": 0, "ester": "$ester",
+                 "extras": { "releaseRateUGPerDay": 100${wearH?.let { """, "patchWearH": $it""" }.orEmpty()} } }"""
+        fun off(id: String, timeH: Int, ester: String = "E2") =
+            """{ "id": "$id", "route": "patchRemove", "timeH": $timeH, "doseMG": 0, "ester": "$ester", "extras": {} }"""
+        fun removals(vararg rows: String) =
+            parser.parse(kiraJson(rows.joinToString()), ImportSource.KIRA).medicationDoses
+                .associate { it.provenance.externalId to it.patchRemovedAtEpochMillis?.div(HOUR_MS) }
+
+        // a's wear time ended 72 h before: the removal is b's, and a ends by its plan.
+        assertEquals(mapOf("a" to null, "b" to 1156L), removals(on("a", 1000), on("b", 1084), off("off", 1156)))
+        // Within 24 h after a's wear time it is still a's, the oldest.
+        assertEquals(mapOf("a" to 1100L, "b" to null), removals(on("a", 1000), on("b", 1084), off("off", 1100)))
+        // Past every plan: the newest, up to 240 h after its wear time, and then none.
+        assertEquals(mapOf("a" to null, "b" to 1400L), removals(on("a", 1000), on("b", 1084), off("off", 1400)))
+        assertEquals(mapOf("a" to null, "b" to null), removals(on("a", 1000), on("b", 1084), off("off", 1409)))
+        // A patch with no wear time is on until removed.
+        assertEquals(mapOf("a" to 1900L, "b" to null), removals(on("a", 1000, wearH = null), on("b", 1084), off("off", 1900)))
+        // A patch of the other hormone is not this removal's.
+        assertEquals(
+            mapOf("t" to null, "e" to 1050L),
+            removals(on("t", 1000, wearH = null, ester = "T"), on("e", 1010, wearH = null), off("off", 1050)),
+        )
+    }
+
+    @Test
+    fun kiraFileOfANewerVersionIsRefused() {
+        assertFatal("""{ "format": "kira-hrt", "version": 2, "events": [] }""", "Kira")
+        assertFatal("""{ "format": "kira-hrt", "meta": { "version": 4 }, "modes": {} }""", "Kira")
+    }
+
+    private fun kiraJson(events: String, labs: String = "", transmascEvents: String = "") = """
+        {
+          "format": "kira-hrt", "meta": { "version": 3 }, "mode": "transfem",
+          "modes": {
+            "transfem": { "events": [$events], "labResults": [$labs] },
+            "transmasc": { "events": [$transmascEvents], "labResults": [] }
+          }
+        }
+    """.trimIndent()
+
+    @Test
+    fun oyamaTransmascExportImportsTLabsAndFlagsScrotalGelOnly() {
+        val withMode = parser.parse(
+            """
+            { "modes": { "transmasc": {
               "events": [
                 {"id": "t-gel-arm", "route": "gel", "timeH": 8, "ester": "T", "doseMG": 40.5, "extras": {"gelSite": 0}},
                 {"id": "t-gel-thigh", "route": "gel", "timeH": 9, "ester": "T", "doseMG": 40.5, "extras": {"gelSite": 1}},
@@ -1531,7 +1748,7 @@ class ExternalImportParserTest {
                 {"id": "t-lab-ngdl", "timeH": 20, "unit": "ng/dl", "concValue": 550},
                 {"id": "t-lab-nmol", "timeH": 30, "unit": "nmol/l", "concValue": 19.1}
               ]
-            }
+            } } }
             """.trimIndent(),
             ImportSource.OYAMA,
         )
@@ -1547,8 +1764,7 @@ class ExternalImportParserTest {
 
         val withoutMode = parser.parse(
             """
-            {
-              "doseTemplates": [],
+            { "modes": { "transmasc": {
               "events": [
                 {"id": "tc-1", "route": "injection", "timeH": 10, "ester": "TC", "doseMG": 100, "extras": {}}
               ],
@@ -1556,7 +1772,7 @@ class ExternalImportParserTest {
                 {"id": "t-lab", "timeH": 20, "unit": "ng/dl", "concValue": 600},
                 {"id": "e2-lab", "timeH": 20, "unit": "pg/ml", "concValue": 30}
               ]
-            }
+            } } }
             """.trimIndent(),
             ImportSource.OYAMA,
         )
@@ -1608,11 +1824,11 @@ class ExternalImportParserTest {
     fun oyamaUsesOnlyNumericWearForPairingAndAutomaticRemoval() {
         val result = parser.parse(
             """
-            {"mode": "transfem", "events": [
+            {"modes": {"transfem": {"events": [
               {"id": "first", "route": "patchApply", "timeH": 10, "ester": "E2", "doseMG": 1, "extras": {"patchWearH": "12"}},
               {"id": "second", "route": "patchApply", "timeH": 50, "ester": "E2", "doseMG": 1, "extras": {"patchWearH": 84}},
               {"id": "off", "route": "patchRemove", "timeH": 60, "ester": "E2", "doseMG": 0}
-            ]}
+            ]}}}
             """.trimIndent(),
             ImportSource.OYAMA,
         )
@@ -1669,7 +1885,7 @@ class ExternalImportParserTest {
     fun noMtfRemovalEndsEveryPatchOfItsHormoneOnBeforeIt() {
         val result = parser.parse(
             """
-            {"hrtRecorder": {}, "events": [
+            {"hrtRecorder": {"platform":"android-native"}, "events": [
               {"id": "on-1", "category": "estradiol", "route": "patchApply", "timeH": 10, "compound": "E2",
                "doseMG": 0, "extras": {"releaseRateUGPerDay": 50}},
               {"id": "on-2", "category": "estradiol", "route": "patchApply", "timeH": 20, "compound": "E2",

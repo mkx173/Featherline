@@ -11,6 +11,7 @@ import com.mkx.hrttracker.model.medication.MedicineSelection
 enum class ExternalTrackerSourceApp(val storageValue: String) {
     TRANSMTF("transmtf"),
     OYAMA("oyama"),
+    KIRA("kira"),
     NOMTF("nomtf"),
     TRANSMTF_COMPATIBLE("transmtf-compatible");
 
@@ -33,7 +34,8 @@ sealed interface ExternalImportCandidate {
     data class MedicationDose(
         val provenance: ExternalImportProvenance,
         val appliedAtEpochMillis: Long,
-        val appliedAtTimeZoneId: String,
+        // The zone the file gives the row; null when it gives none.
+        val appliedAtTimeZoneId: String? = null,
         val category: MedicationCategory,
         val applicationType: MedicationApplicationType,
         val doseInstruction: DoseInstruction,
@@ -51,7 +53,8 @@ sealed interface ExternalImportCandidate {
         val provenance: ExternalImportProvenance,
         val panelProvenance: ExternalImportPanelProvenance,
         val collectedAtEpochMillis: Long,
-        val collectedAtTimeZoneId: String,
+        // The zone the file gives the row; null when it gives none.
+        val collectedAtTimeZoneId: String? = null,
         val analyteKey: BloodAnalyteKey,
         val unitKey: BloodUnitKey,
         val value: Double,
@@ -78,6 +81,11 @@ data class ExternalImportParseResult(
     // Removal rows that became a patch's removal time: rows of theirs imported before as
     // "Remove patch" records are deleted.
     val pairedPatchRemovalExternalIds: Set<String> = emptySet(),
+    // Every removal row, paired or not: a dose imported before under one of these ids was edited
+    // into the removal in the source, and is deleted.
+    val patchRemovalExternalIds: Set<String> = emptySet(),
+    // Tests a lab row of the file no longer holds: results of theirs imported before are deleted.
+    val droppedLabExternalIds: Set<String> = emptySet(),
 )
 
 data class ExternalImportPreview(
@@ -86,14 +94,30 @@ data class ExternalImportPreview(
     val medicationRowsToCreate: Int,
     val medicationRowsToUpdate: Int,
     val medicationRowsUnchanged: Int,
-    // "Remove patch" records imported before whose removal is now a patch's removal time.
+    // "Remove patch" records imported before whose removal is now a patch's removal time, and doses
+    // imported before that are now a removal.
     val medicationRowsToRemove: Int = 0,
     val labRowsToCreate: Int,
     val labRowsToUpdate: Int,
     val labRowsUnchanged: Int,
+    // Results imported before of tests their record no longer holds, and results added in the
+    // app of an analyte the file has for their panel.
+    val labRowsToRemove: Int = 0,
     val importedMedicinesToCreate: List<ImportedMedicineIdentity>,
     val importedMedicinesToReuse: List<ImportedMedicineIdentity>,
     val warnings: List<ExternalImportWarning>,
+    val overlap: ExternalImportOverlap? = null,
+    // New rows of a Kira file whose ids are those of records in the app.
+    val rowsAlreadyInApp: Int = 0,
+)
+
+/**
+ * New rows of the file whose ids were already imported from [sourceAppLabel]. Kira HRT Tracker and
+ * Oyama Tracker read each other's files and keep the ids, so one record can come in from both.
+ */
+data class ExternalImportOverlap(
+    val sourceAppLabel: String,
+    val rows: Int,
 )
 
 data class ExternalImportCommitResult(
@@ -105,6 +129,7 @@ data class ExternalImportCommitResult(
     val labRowsCreated: Int,
     val labRowsUpdated: Int,
     val labRowsUnchanged: Int,
+    val labRowsRemoved: Int = 0,
     val importedMedicinesCreated: Int,
     val importedMedicinesReused: Int,
     val warnings: List<ExternalImportWarning>,
@@ -126,9 +151,7 @@ enum class ExternalImportWarningReason {
     UNSUPPORTED_CATEGORY,
     UNSUPPORTED_ROUTE,
     AMBIGUOUS_LAB_UNIT,
-    DUPLICATE_LAB_RESULT,
-    LAB_USER_CONFLICT,
-    LAB_ANALYTE_CONFLICT,
+    UNSUPPORTED_LAB_TEST,
     SOURCE_FALLBACK,
     GEL_APPLICATION_SITE_IGNORED,
 }
@@ -140,11 +163,11 @@ enum class ExternalImportWarningMessageKey {
     MEDICATION_DUPLICATE_ID,
     MEDICATION_INVALID_TIME,
     MEDICATION_UNSUPPORTED_ROUTE,
+    MEDICATION_INVALID_DOSE,
     UNSUPPORTED_ANTIANDROGEN,
     ESTROGEN_UNSUPPORTED_COMPOUND,
     UNSUPPORTED_MEDICATION,
     TESTOSTERONE_MEDICATION_ROW,
-    RECORD_ONLY_ANTIANDROGEN_UNSUPPORTED,
     NOMTF_RECORD_ONLY_UNSUPPORTED,
     NOMTF_CATEGORY_UNSUPPORTED,
     ANTIANDROGEN_UNSUPPORTED_ROUTE,
@@ -157,9 +180,7 @@ enum class ExternalImportWarningMessageKey {
     LAB_DUPLICATE_ID,
     LAB_MALFORMED,
     LAB_AMBIGUOUS_ANALYTE_UNIT,
-    LAB_DUPLICATE_ANALYTE_PANEL,
-    LAB_USER_CONFLICT,
-    LAB_ANALYTE_CONFLICT,
+    LAB_UNSUPPORTED_TEST,
     GEL_APPLICATION_SITE_IGNORED,
 }
 

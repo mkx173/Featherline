@@ -16,9 +16,12 @@ internal data class ImportPatchEvent(
     val doseMg: Double = 0.0,
     val releaseRate: Double = 0.0,
     val ester: String = "",
-    // hrt.transmtf.com: extras.patchInstanceId of an application, extras.patchRemovalFor of a removal.
+    // hrt.transmtf.com and Kira: extras.patchInstanceId of an application, extras.patchRemovalFor
+    // of a removal.
     val instanceId: String? = null,
     val removalFor: String? = null,
+    // Kira: the HRT mode the row is in. Each mode is simulated on its own.
+    val mode: String? = null,
 )
 
 private const val PATCH_MIN_WEAR_H = 1.0
@@ -28,9 +31,12 @@ private const val PATCH_MAX_OVERWEAR_H = 240.0
 /**
  * hrt.mahiro.uk's pairing (patchRemovalTimes in src/domain/shared/patch.ts, 1.6.0): a removal
  * ends one patch, by plan within 24 h after its wear time, or else the newest patch up to 240 h
- * past it. The removal ending each application, by application id.
+ * past it. Each mode is paired on its own. The removal ending each application, by application id.
  */
-internal fun oyamaPatchRemovals(events: List<ImportPatchEvent>): Map<String, ImportPatchEvent> {
+internal fun oyamaPatchRemovals(events: List<ImportPatchEvent>): Map<String, ImportPatchEvent> =
+    events.groupBy { it.mode }.values.fold(emptyMap()) { pairs, inMode -> pairs + oyamaModePatchRemovals(inMode) }
+
+private fun oyamaModePatchRemovals(events: List<ImportPatchEvent>): Map<String, ImportPatchEvent> {
     val applies = events.filter { !it.isRemoval }.sortedWith(
         compareBy<ImportPatchEvent>(
             { it.timeH },
@@ -93,6 +99,41 @@ internal fun transmtfPatchRemovals(events: List<ImportPatchEvent>): Map<String, 
             ?: removals.earliest { it.removalFor == null && it.timeH > apply.timeH }
         removal?.let { apply.id to it }
     }.toMap()
+}
+
+/**
+ * Kira HRT Tracker's pairing (patchRemovalTimes in logic.ts, 2.7.0): a removal naming a patch ends
+ * that one. Then each removal naming none ends a patch of its hormone that went on before it: the
+ * oldest with no wear time or within 24 h after it, or else the newest with a wear time, up to
+ * 240 h past it. A row of neither hormone fits any. One removal ends one patch.
+ */
+internal fun kiraPatchRemovals(events: List<ImportPatchEvent>): Map<String, ImportPatchEvent> = buildMap {
+    events.groupBy { it.mode }.values.forEach { inMode ->
+        val sorted = inMode.sortedBy { it.timeH }
+        sorted.filter { it.isRemoval && it.removalFor != null }.forEach { removal ->
+            sorted.firstOrNull { apply ->
+                !apply.isRemoval && apply.timeH <= removal.timeH && apply.id !in this &&
+                    (apply.instanceId ?: apply.id) == removal.removalFor
+            }?.let { apply -> put(apply.id, removal) }
+        }
+        val onSkin = mutableListOf<ImportPatchEvent>()
+        sorted.forEach { event ->
+            if (!event.isRemoval) {
+                if (event.id !in this) onSkin += event
+                return@forEach
+            }
+            if (event.removalFor != null) return@forEach
+            // Whether the removal comes no more than [pastPlan] hours after the patch's wear time.
+            fun ImportPatchEvent.within(pastPlan: Double) =
+                plannedWearH?.let { event.timeH <= timeH + it + pastPlan }
+            fun fits(apply: ImportPatchEvent) = apply.timeH < event.timeH &&
+                (event.hormone == null || apply.hormone == null || apply.hormone == event.hormone)
+            val index = onSkin.indexOfFirst { fits(it) && it.within(PATCH_REMOVAL_GRACE_H) != false }
+                .takeIf { it >= 0 }
+                ?: onSkin.indexOfLast { fits(it) && it.within(PATCH_MAX_OVERWEAR_H) == true }
+            if (index >= 0) put(onSkin.removeAt(index).id, event)
+        }
+    }
 }
 
 /**

@@ -42,7 +42,7 @@ Featherline 支持注射、贴剂、凝胶、口服、舌下五种给药途径�
 - 化验项目目录，支持单位自动换算（pg/mL ↔ pmol/L，ng/dL ↔ nmol/L）
 - Google Play 版可用设备上的模型（Gemini Nano，限支持的手机）扫描血检报告单
 - 加密、压缩的备份，使用密码保护，恢复过程带完整校验
-- 导出为 JSON（未加密，需验证屏幕锁），以及从 Featherline JSON、hrt.transmtf.com、hrt.mahiro.uk 或 HRT Recorder 导入
+- 导出为 JSON（未加密，需验证屏幕锁），以及从 Featherline JSON、hrt.transmtf.com、hrt.mahiro.uk、Kira HRT Tracker 或 HRT Recorder 导入
 - 从 Health Connect 同步体重（只读）
 - 应用锁，支持生物识别解锁
 - 桌面快速记录小组件，提供两种尺寸，可显示进度、下次剂量并直接点击记录

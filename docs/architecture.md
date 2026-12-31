@@ -227,7 +227,8 @@ patch's planned wear time, on plan items and records, `MIGRATION_13_14`
 put a named medication's name in its identity key, `MIGRATION_14_15`
 added a patch's own removal time on records, `MIGRATION_15_16`
 added an injection's `isSubcutaneous` flag on plan items and records,
-and `MIGRATION_16_17` turned names into Unicode NFC).
+`MIGRATION_16_17` turned names into Unicode NFC, and `MIGRATION_17_18`
+added `patchEndImported`, whose end an imported patch has).
 See
 [data-model.md](data-model.md) for the per-entity breakdown.
 
@@ -691,7 +692,7 @@ so a part from before such a reset never matches the new generation 0.
   the latest antiandrogen doses, the profile, the stock-tracked medicines
   and the scheduled doses logged in the stock window, the hero anchor and
   the latest estradiol entry. The codec is at
-  `SNAPSHOT_CODEC_VERSION = 39` and the schema record at
+  `SNAPSHOT_CODEC_VERSION = 40` and the schema record at
   `HOME_SNAPSHOT_SCHEMA_VERSION = 10`. It is valid when the schema is
   current, its epoch and generation are the durable ones, its zone is the
   device's, and today is within ten days of its anchor date.

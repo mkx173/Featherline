@@ -11,9 +11,9 @@ format used for manual backups, and the plain JSON export, see
 ## Database setup
 
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
-  is the Room database at schema version 17. It declares 13 entities
+  is the Room database at schema version 18. It declares 13 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
-  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag, v17 turns names into Unicode NFC) is committed under `app/schemas` and
+  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag, v17 turns names into Unicode NFC, v18 records whose end an imported patch has) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
   validation.
 - [`DatabaseHolder`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabaseHolder.kt)
@@ -23,7 +23,8 @@ format used for manual backups, and the plain JSON export, see
   `MIGRATION_4_5`, `MIGRATION_5_6`, `MIGRATION_6_7`, `MIGRATION_7_8`,
   `MIGRATION_8_9`, `MIGRATION_9_10`, `MIGRATION_10_11`,
   `MIGRATION_11_12`, `MIGRATION_12_13`, `MIGRATION_13_14`,
-  `MIGRATION_14_15`, `MIGRATION_15_16`, and `MIGRATION_16_17`.
+  `MIGRATION_14_15`, `MIGRATION_15_16`, `MIGRATION_16_17`, and
+  `MIGRATION_17_18`.
   No `fallbackToDestructiveMigration`
   is wired — a missing migration crashes loudly in every build, debug
   and release, so silent data loss can't slip through.
@@ -281,9 +282,14 @@ flag is stored and backed up but changes no estimate.
 The nullable PATCH_ON-only `patchRemovedAtEpochMillis` is when the patch was
 taken off by hand, never before `appliedAtEpochMillis`; the importer writes it
 too, from the removal its source pairs with the patch
-(`PatchRemovalPairing.kt`), and a re-import keeps the stored one, and a stored wear
-time, when the file gives the patch none. One rule ends every patch (`patchEnd`): its own
-end is its removal time, else its wear time; it ends then, or at the first
+(`PatchRemovalPairing.kt`). `patchEndImported` (v18) says whether an imported patch's
+end, its wear and removal times or having neither, is the file's; the DAO's two updates
+of them set it to false when they change that end. A re-import then follows the file,
+except for what it does not have: a removal time set in the app stays when the file gives the
+patch none, and a wear time set in the app when the file gives it neither. Null is a patch
+imported before v18: an end it has counts as set in the app.
+One rule ends every patch (`patchEnd`): at its removal time when it has one, whatever
+else is recorded; otherwise at its wear time, or at the first
 "Remove patch" (PATCH_OFF) record after it went on when that comes sooner
 (on the screens whatever its hormone: those records are all stored as
 estradiol; in the estimate, of its compound, recorded or scheduled), else
@@ -608,7 +614,8 @@ The chain today is `MIGRATION_1_2` → `MIGRATION_2_3` → `MIGRATION_3_4`
 → `MIGRATION_4_5` → `MIGRATION_5_6` → `MIGRATION_6_7` →
 `MIGRATION_7_8` → `MIGRATION_8_9` → `MIGRATION_9_10` → `MIGRATION_10_11`
 → `MIGRATION_11_12` → `MIGRATION_12_13` → `MIGRATION_13_14` →
-`MIGRATION_14_15` → `MIGRATION_15_16` → `MIGRATION_16_17`.
+`MIGRATION_14_15` → `MIGRATION_15_16` → `MIGRATION_16_17` →
+`MIGRATION_17_18`.
 `MIGRATION_1_2` adds the `displayDoseUnit` column to `medicines` with a
 `MG` default. `MIGRATION_2_3` adds the stock feature: the six stock
 columns on `medicines` (see [`MedicineEntity`](#medicineentity) above),
@@ -662,6 +669,9 @@ key changes gets " (1)", or the next free number (`namesInNfc` in `:shared`,
 back. The key function itself does no NFC: keys in older backups were written
 without it, and restore checks them first. It also gives a custom result its
 analyte's unit where the two differ only in case.
+`MIGRATION_17_18` adds the nullable `patchEndImported INTEGER` to
+`medication_log_entries`; it is not known for the patches already there
+(`Migration17To18Test`).
 Apart from `MIGRATION_3_4`, which recreates the log table, and
 `MIGRATION_13_14` and `MIGRATION_16_17`, which rewrite names and keys, these
 migrations are additive and do not rewrite existing tables.

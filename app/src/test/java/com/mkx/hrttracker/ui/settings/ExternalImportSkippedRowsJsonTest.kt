@@ -75,7 +75,7 @@ class ExternalImportSkippedRowsJsonTest {
         val json = externalImportSkippedRowsJson(
             listOf(
                 warning(
-                    reason = ExternalImportWarningReason.LAB_USER_CONFLICT,
+                    reason = ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT,
                     externalId = "lab-1",
                     messageKey = null,
                 ),
@@ -86,7 +86,7 @@ class ExternalImportSkippedRowsJsonTest {
             [
               {
                 "id": "lab-1",
-                "reason": "LAB_USER_CONFLICT"
+                "reason": "AMBIGUOUS_LAB_UNIT"
               }
             ]
             """.trimIndent(),

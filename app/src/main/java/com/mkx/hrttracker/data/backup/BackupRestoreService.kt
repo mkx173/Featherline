@@ -3,6 +3,7 @@ package com.mkx.hrttracker.data.backup
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.mkx.hrttracker.data.importer.ExternalTrackerSourceApp
 import com.mkx.hrttracker.data.local.BloodTestPanelEntity
 import com.mkx.hrttracker.data.local.BloodTestResultEntity
 import com.mkx.hrttracker.data.local.CustomBloodAnalyteEntity
@@ -1034,6 +1035,9 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 ) { "Medication log ${log.uuid} has an invalid patch removal time." }
             },
             isSubcutaneous = log.isSubcutaneous,
+            patchEndImported = log.patchEndImported.takeIf {
+                logImportKey != null && validatedMedication.applicationType == MedicationApplicationType.PATCH_ON
+            },
         )
     }
 
@@ -1767,6 +1771,24 @@ private fun validateImportedMedicineInvariants(
             }
         }
 
+        // A drug the catalog has not got, under its own name (since v10).
+        MedicinePreparationType.PILL if selectionKind == MedicationSelectionKind.CUSTOM -> {
+            require(category == MedicationCategory.CUSTOM) {
+                "Imported custom medicine $medicineUuid must be in the CUSTOM category."
+            }
+        }
+
+        MedicinePreparationType.INJECTION_SINGLE_USE_VIAL -> {
+            require(
+                selectionKind == MedicationSelectionKind.CATALOG &&
+                    category == MedicationCategory.GNRH_AGONIST &&
+                    key?.category == category,
+            ) {
+                "Imported depot injection medicine $medicineUuid has unsupported category/key combination " +
+                    "$category/$medicationKey."
+            }
+        }
+
         MedicinePreparationType.PILL -> {
             require(selectionKind == MedicationSelectionKind.CATALOG) {
                 "Imported pill medicine $medicineUuid must use CATALOG selectionKind."
@@ -1777,7 +1799,9 @@ private fun validateImportedMedicineInvariants(
             val isSupportedAntiandrogenPill =
                 category == MedicationCategory.ANTIANDROGEN &&
                         key in IMPORTED_ANTIANDROGEN_PILL_KEYS
-            require(isSupportedEstradiolPill || isSupportedAntiandrogenPill) {
+            val isSupportedSermPill =
+                category == MedicationCategory.SERM && key == MedicationKey.RALOXIFENE
+            require(isSupportedEstradiolPill || isSupportedAntiandrogenPill || isSupportedSermPill) {
                 "Imported pill medicine $medicineUuid has unsupported category/key combination " +
                         "$category/$medicationKey."
             }
@@ -1790,7 +1814,9 @@ private fun validateImportedMedicineInvariants(
             val isSupportedTestosteroneCapsule =
                 category == MedicationCategory.TESTOSTERONE &&
                     key == MedicationKey.TESTOSTERONE_UNDECYLATE
-            require(isSupportedTestosteroneCapsule) {
+            val isSupportedAntiandrogenCapsule =
+                category == MedicationCategory.ANTIANDROGEN && key == MedicationKey.DUTASTERIDE
+            require(isSupportedTestosteroneCapsule || isSupportedAntiandrogenCapsule) {
                 "Imported capsule medicine $medicineUuid has unsupported category/key combination " +
                     "$category/$medicationKey."
             }
@@ -2284,7 +2310,7 @@ private fun validateImportPair(
         "$label import provenance must be either fully set or fully absent."
     }
     if (sourceApp == null) return null
-    require(sourceApp in SUPPORTED_IMPORT_SOURCE_APPS) {
+    require(sourceApp in ExternalTrackerSourceApp.storageValues) {
         "$label has unsupported import source $sourceApp."
     }
     require(!externalId.isNullOrBlank()) {
@@ -2302,7 +2328,7 @@ private fun validatePanelImportPair(
         "$label import provenance must be either fully set or fully absent."
     }
     if (sourceApp == null) return null
-    require(sourceApp in SUPPORTED_IMPORT_SOURCE_APPS) {
+    require(sourceApp in ExternalTrackerSourceApp.storageValues) {
         "$label has unsupported import source $sourceApp."
     }
     return sourceApp to checkNotNull(panelKey)
@@ -2350,13 +2376,6 @@ private fun closeEnough(
     return abs(expected - actual) <= epsilon
 }
 
-private val SUPPORTED_IMPORT_SOURCE_APPS = setOf(
-    "transmtf",
-    "oyama",
-    "nomtf",
-    "transmtf-compatible",
-)
-
 private val IMPORTED_ESTRADIOL_PILL_KEYS = setOf(
     MedicationKey.ESTRADIOL,
     MedicationKey.ESTRADIOL_VALERATE,
@@ -2366,6 +2385,7 @@ private val IMPORTED_ANTIANDROGEN_PILL_KEYS = setOf(
     MedicationKey.CYPROTERONE_ACETATE,
     MedicationKey.SPIRONOLACTONE,
     MedicationKey.BICALUTAMIDE,
+    MedicationKey.FINASTERIDE,
 )
 
 private fun Double?.requireValidPatchWear(applicationType: MedicationApplicationType, owner: String): Double? {

@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.data.importer
 
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
+import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.DoseInstructionCalculator
@@ -10,7 +11,10 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicineIdentityKey
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
+import com.mkx.hrttracker.model.medication.normalizeCustomMedicationName
+import com.mkx.hrttracker.shared.toNfc
 import com.squareup.moshi.Moshi
+import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -32,64 +36,70 @@ class ExternalImportParser @Inject constructor() {
         val root = rootValue.asMap()
             ?: throw ExternalImportFatalException("External import JSON must be a top-level object.")
         val detected = detectSource(root)
-        // The fallback shape reads as hrt.transmtf.com's.
-        val detectedPick = if (detected == ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE) ExternalTrackerSourceApp.TRANSMTF else detected
-        if (source != null && detectedPick != source.app) throw WrongImportSourceException(source)
+        if (source != null && detected != source.app) throw WrongImportSourceException(source)
         val sourceApp = detected ?: throw ExternalImportFatalException("Unknown external import JSON shape.")
-        // hrt.mahiro.uk refuses a complete backup of another version too: its shape may have changed.
-        if (text(root["format"]) == OYAMA_COMPLETE_BACKUP_FORMAT && text(root["formatVersion"]) != "1") {
-            throw ExternalImportFatalException("Unsupported complete backup formatVersion.")
-        }
-        val content = contentMapForSource(root, sourceApp)
+        val sections = exportSections(root, sourceApp)
         val warnings = mutableListOf<ExternalImportWarning>()
-        if (sourceApp == ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE) {
-            warnings.addWarning(
-                reason = ExternalImportWarningReason.SOURCE_FALLBACK,
-                externalId = null,
-                rowIndex = null,
-                messageKey = ExternalImportWarningMessageKey.SOURCE_FALLBACK,
-                message = "Source was not positively identified; using Transmtf-compatible fallback semantics.",
-            )
-        }
         val seenMedicationExternalIds = mutableSetOf<String>()
         val seenLabExternalIds = mutableSetOf<String>()
-        val seenLabPanelAnalytes = mutableSetOf<Pair<Long, BloodAnalyteKey>>()
 
-        val rows = medicationRows(sourceApp, content)
+        val rows = sections.flatMap { (mode, section) ->
+            section["events"].asList().orEmpty().mapIndexed { index, raw ->
+                MedicationRow(row = raw.asMap(), rowIndex = index, mode = mode)
+            }
+        }
         val parsedDoses = rows.mapNotNull { row ->
             parseMedicationDose(
                 sourceApp = sourceApp,
                 row = row,
                 warnings = warnings,
                 seenExternalIds = seenMedicationExternalIds,
-            )
+            )?.copy(appliedAtTimeZoneId = recordedTimeZoneId(sourceApp, row.row))
         }
         val pairedRemovalIds = mutableSetOf<String>()
         val medicationDoses = parsedDoses.withPatchRemovals(sourceApp, rows, warnings, pairedRemovalIds)
-        val labResults = labRows(sourceApp, content).mapNotNull { row ->
+        val droppedLabIds = mutableSetOf<String>()
+        val labRows = sections.flatMap { (_, section) ->
+            section["labResults"].asList().orEmpty().mapIndexed { index, raw ->
+                LabRow(row = raw.asMap(), rowIndex = index)
+            }
+        }.flatMap { row ->
+            if (sourceApp == ExternalTrackerSourceApp.KIRA) kiraLabRows(row, warnings, droppedLabIds) else listOf(row)
+        }
+        val labResults = labRows.mapNotNull { row ->
             parseLabResult(
                 sourceApp = sourceApp,
                 row = row,
                 warnings = warnings,
                 seenExternalIds = seenLabExternalIds,
-                seenPanelAnalytes = seenLabPanelAnalytes,
-            )
+            )?.copy(collectedAtTimeZoneId = recordedTimeZoneId(sourceApp, row.row))
         }
 
         return ExternalImportParseResult(
             sourceApp = sourceApp,
-            exportVersion = text(root["exportVersion"]) ?: text(root["version"])
-                ?: text(root["formatVersion"])
-                ?: metadataValue(root, "version") ?: text(content["exportVersion"])
-                ?: text(content["version"]) ?: metadataValue(content, "version"),
-            exportedAt = text(root["exportedAt"]) ?: metadataValue(root, "exportedAt")
-                ?: text(root["createdAt"])
-                ?: text(content["exportedAt"]) ?: metadataValue(content, "exportedAt"),
+            exportVersion = text(root["formatVersion"]) ?: metadataValue(root, "version") ?: text(root["version"]),
+            exportedAt = metadataValue(root, "exportedAt") ?: text(root["createdAt"]) ?: text(root["exportedAt"]),
             medicationDoses = medicationDoses,
             labResults = labResults,
             warnings = warnings,
             pairedPatchRemovalExternalIds = pairedRemovalIds,
+            patchRemovalExternalIds = parsedDoses
+                .filter { it.applicationType == MedicationApplicationType.PATCH_OFF }
+                .mapTo(mutableSetOf()) { it.provenance.externalId },
+            // Two rows of one id can hold a test each; neither drops the other's.
+            droppedLabExternalIds = droppedLabIds - labRows.mapNotNull { it.row?.let(::rowId) }.toSet(),
         )
+    }
+
+    // Kira keeps the time zone a record was made in; null where it has none this device knows.
+    private fun recordedTimeZoneId(sourceApp: ExternalTrackerSourceApp, fields: Map<String, Any?>?): String? {
+        if (sourceApp != ExternalTrackerSourceApp.KIRA) return null
+        val name = fields?.get("recorded_tz") as? String ?: return null
+        return try {
+            ZoneId.of(name).id
+        } catch (_: DateTimeException) {
+            null
+        }
     }
 
     // Null for a shape none of the sources has.
@@ -104,23 +114,71 @@ class ExternalImportParser @Inject constructor() {
             throw ExternalImportFatalException("Encrypted Oyama exports are not supported.")
         }
 
-        val data = root["data"].asMap()
-        if (root.containsKey("hrtRecorder") || data?.containsKey("hrtRecorder") == true) {
-            return ExternalTrackerSourceApp.NOMTF
+        // Only the native file markers identify the dose units reliably. In particular a
+        // bare array of ester events cannot distinguish compound mg from active mg.
+        return when {
+            root["format"] == KIRA_FORMAT -> ExternalTrackerSourceApp.KIRA
+            root["format"] == OYAMA_COMPLETE_BACKUP_FORMAT -> ExternalTrackerSourceApp.OYAMA
+            "format" in root || "appState" in root -> null
+            "hrtRecorder" in root -> ExternalTrackerSourceApp.NOMTF
+            "modes" in root -> ExternalTrackerSourceApp.OYAMA
+            "gelProducts" in root || isTransmtfRepairedCopy(root) -> ExternalTrackerSourceApp.TRANSMTF
+            else -> null
         }
-        if (eventRowsForDetection(root).any { row -> row.hasAny("category", "compound", "recordOnlyMedication") }) {
-            return ExternalTrackerSourceApp.NOMTF
+    }
+
+    /** Validate the file before consuming any rows, including both modes of a full backup. */
+    private fun exportSections(
+        root: Map<String, Any?>,
+        source: ExternalTrackerSourceApp,
+    ): List<Pair<String?, Map<String, Any?>>> {
+        fun invalid(): Nothing = throw ExternalImportFatalException("Invalid ${source.storageValue} export.")
+        val meta = root["meta"].asMap()
+        if (source == ExternalTrackerSourceApp.KIRA) {
+            // Kira writes v3. Its flat v1 transfer format is for other apps to send to Kira.
+            if (meta?.get("version") != 3.0 || "version" in root) {
+                throw ExternalImportFatalException("Unsupported Kira export version.")
+            }
+        } else if ("meta" in root && meta?.get("version") != 2.0) {
+            invalid()
         }
-        if (isOyamaShape(root)) {
-            return ExternalTrackerSourceApp.OYAMA
+        if (root["format"] == OYAMA_COMPLETE_BACKUP_FORMAT && root["formatVersion"] != 1.0) {
+            throw ExternalImportFatalException("Unsupported complete backup formatVersion.")
         }
-        if (root.containsKey("gelProducts") || isTransmtfRepairedCopy(root)) {
-            return ExternalTrackerSourceApp.TRANSMTF
+        if ("hrtRecorder" in root) {
+            val recorder = root["hrtRecorder"].asMap() ?: invalid()
+            if (source != ExternalTrackerSourceApp.NOMTF || recorder["platform"] != "android-native") invalid()
         }
-        if (root["events"].asList().orEmpty().any { row -> row.asMap()?.containsKey("ester") == true }) {
-            return ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE
+        if ("gelProducts" in root) {
+            if (source != ExternalTrackerSourceApp.TRANSMTF || root["gelProducts"].asList() == null) invalid()
         }
-        return null
+        fun checkLists(section: Map<String, Any?>) {
+            for (key in listOf("events", "labResults")) {
+                if (key in section && section[key].asList() == null) invalid()
+            }
+        }
+        checkLists(root)
+        if (!source.hasModes) {
+            if ("modes" in root || "mode" in root || !root.hasAny("events", "labResults")) invalid()
+            // Avoid treating HRT Recorder's active mass as a raw ester dose after a lost marker.
+            if (source == ExternalTrackerSourceApp.TRANSMTF) {
+                val events = root["events"].asList().orEmpty()
+                if (events.any { it.asMap()?.hasAny("category", "compound", "recordOnlyMedication") == true }) invalid()
+            }
+            return listOf(null to root)
+        }
+
+        // Never fall back to the active mode's flat mirror if the full records are damaged.
+        val modes = root["modes"].asMap() ?: invalid()
+        val names = listOf("transfem", "transmasc")
+        if (modes.isEmpty() || modes.keys.any { it !in names }) invalid()
+        if ("mode" in root && root["mode"] !in modes.keys) invalid()
+        return names.filter { it in modes }.map { mode ->
+            val section = modes[mode].asMap() ?: invalid()
+            if (!section.hasAny("events", "labResults")) invalid()
+            checkLists(section)
+            mode to section
+        }
     }
 
     // Transmtf's repaired download contains only sections with surviving rows.
@@ -131,88 +189,59 @@ class ExternalImportParser @Inject constructor() {
             (!root["events"].asList().isNullOrEmpty() || !root["labResults"].asList().isNullOrEmpty())
     }
 
-    private fun isOyamaShape(root: Map<String, Any?>): Boolean {
-        if (root.containsKey("doseTemplates") && !root.containsKey("gelProducts")) {
-            return true
-        }
-        if (root.containsKey("mode")) {
-            return true
-        }
-        if (root.containsKey("modes")) {
-            return true
-        }
-        return false
-    }
-
-    private fun contentMapForSource(
-        root: Map<String, Any?>,
-        sourceApp: ExternalTrackerSourceApp,
-    ): Map<String, Any?> {
-        val data = root["data"].asMap()
-        if (
-            sourceApp == ExternalTrackerSourceApp.NOMTF &&
-            data != null &&
-            (
-                    data.containsKey("hrtRecorder") ||
-                            eventRowsForDetection(data).any { row ->
-                                row.hasAny("category", "compound", "recordOnlyMedication")
-                            }
-                    )
-        ) {
-            return data
-        }
-        return root
-    }
-
-    private fun eventRowsForDetection(root: Map<String, Any?>): List<Map<String, Any?>> {
-        val rootEvents = root["events"].asList().orEmpty().mapNotNull { row -> row.asMap() }
-        val dataEvents = root["data"].asMap()
-            ?.get("events")
-            .asList()
-            .orEmpty()
-            .mapNotNull { row -> row.asMap() }
-        return rootEvents + dataEvents
-    }
-
-    private fun medicationRows(
-        sourceApp: ExternalTrackerSourceApp,
-        content: Map<String, Any?>,
-    ): List<MedicationRow> {
-        if (sourceApp == ExternalTrackerSourceApp.OYAMA) {
-            val modes = content["modes"].asMap()
-            if (modes != null) {
-                return listOf("transfem", "transmasc").flatMap { modeName ->
-                    modes.valueByKey(modeName)
-                        .asMap()
-                        ?.get("events")
-                        .asList()
-                        .orEmpty()
-                        .mapIndexed { index, rawRow ->
-                            MedicationRow(row = rawRow.asMap(), rowIndex = index)
-                        }
-                }
-            }
-        }
-        return content["events"].asList()
-            .orEmpty()
-            .mapIndexed { index, rawRow ->
-                MedicationRow(row = rawRow.asMap(), rowIndex = index)
-            }
-    }
-
-    private fun labRows(
-        sourceApp: ExternalTrackerSourceApp,
-        content: Map<String, Any?>,
+    // One Kira row holds a blood draw: a hormone, unless monitoringOnly (its value is then a
+    // placeholder 0), and other tests in their own fields. Each test the app has becomes a row,
+    // "<id>#lh". A # in an id of Kira's own is doubled, so no id of the file can equal one of these.
+    // Kira keeps the id when an edit turns one test into another, so the ids of the tests the row
+    // does not hold go in [droppedIds]; not those of a row whose time cannot be read.
+    private fun kiraLabRows(
+        row: LabRow,
+        warnings: MutableList<ExternalImportWarning>,
+        droppedIds: MutableSet<String>,
     ): List<LabRow> {
-        val modes = content["modes"].asMap().takeIf { sourceApp == ExternalTrackerSourceApp.OYAMA }
-        val lists = if (modes != null) {
-            listOf("transfem", "transmasc").map { modeName -> modes.valueByKey(modeName).asMap()?.get("labResults") }
+        val fields = row.row ?: return listOf(row)
+        val id = rowId(fields)?.let(::kiraLabId)
+        val monitoringOnly = fields["monitoringOnly"] == true
+        // A broken or empty draw is not evidence that the user removed a test in Kira.
+        val hasReading = if (monitoringOnly) {
+            KIRA_TESTS.any { (key, _) -> validLabValue(fields[key]) != null } ||
+                KIRA_UNSUPPORTED_TESTS.any { validLabValue(fields[it]) != null }
         } else {
-            listOf(content["labResults"])
+            validLabValue(fields["concValue"]) != null &&
+                unitFrom(text(fields["unit"]))?.let { kiraAnalyte(text(fields["analyte"]), it) } != null
         }
-        return lists.flatMap { list ->
-            list.asList().orEmpty().mapIndexed { index, rawRow -> LabRow(row = rawRow.asMap(), rowIndex = index) }
+        if (monitoringOnly && !hasReading) {
+            warnings.addMalformed(id, row.rowIndex, ExternalImportWarningMessageKey.LAB_MALFORMED, "Empty monitoring row.")
+            return emptyList()
         }
+        if (hasReading && id != null && number(fields["timeH"])?.isImportableTimeH() == true) {
+            KIRA_TESTS.forEach { (key, _) -> if (fields[key] == null) droppedIds += "$id#$key" }
+            if (monitoringOnly) droppedIds += id
+        }
+        if (KIRA_UNSUPPORTED_TESTS.any { number(fields[it]) != null }) {
+            warnings.addWarning(
+                reason = ExternalImportWarningReason.UNSUPPORTED_LAB_TEST,
+                externalId = id,
+                rowIndex = row.rowIndex,
+                messageKey = ExternalImportWarningMessageKey.LAB_UNSUPPORTED_TEST,
+                message = "Skipped ALT, AST or potassium in a lab row.",
+            )
+        }
+        val tests = KIRA_TESTS.mapNotNull { (key, unit) ->
+            val value = number(fields[key]) ?: return@mapNotNull null
+            LabRow(
+                row = mapOf(
+                    "id" to id?.let { "$it#$key" },
+                    "timeH" to fields["timeH"],
+                    "recorded_tz" to fields["recorded_tz"],
+                    "concValue" to value,
+                    "unit" to unit,
+                    "analyte" to key,
+                ),
+                rowIndex = row.rowIndex,
+            )
+        }
+        return if (monitoringOnly) tests else listOf(row.copy(row = fields + ("id" to id))) + tests
     }
 
     private fun parseMedicationDose(
@@ -296,6 +325,11 @@ class ExternalImportParser @Inject constructor() {
         }
 
         val compoundText = compoundTextFor(sourceApp, fields)
+        if (sourceApp.hasModes) {
+            otherDrug(compoundText, fields)?.let { drug ->
+                return parseOtherDrugDose(sourceApp, externalId, timeH, route, drug, row, fields, warnings)
+            }
+        }
         if (sourceApp != ExternalTrackerSourceApp.NOMTF) {
             val antiandrogenKey = antiandrogenKey(compoundText)
             if (antiandrogenKey != null) {
@@ -310,7 +344,7 @@ class ExternalImportParser @Inject constructor() {
                     warnings = warnings,
                 )
             }
-            if (compoundText.isFinasterideOrDutasteride()) {
+            if (finasterideOrDutasteride(compoundText) != null) {
                 warnings.addWarning(
                     reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                     externalId = externalId,
@@ -323,7 +357,8 @@ class ExternalImportParser @Inject constructor() {
         }
         val compound = estrogenCompound(compoundText)
         when (compound) {
-            // Another drug altogether: hrt.mahiro.uk's MPA, LEUP, TRIP, RLX, or a code it adds later.
+            // Another drug altogether: Kira's GNRH, which names no drug and no dose, or a code a
+            // source adds later.
             CompoundMapping.UnsupportedOther -> {
                 warnings.addWarning(
                     reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
@@ -392,7 +427,8 @@ class ExternalImportParser @Inject constructor() {
         // Every patch row of the file, skipped ones too (the source pairs them all), but the first
         // of each id only, as the rows were parsed: a skipped duplicate takes no removal from it.
         val seenIds = HashSet<String>()
-        val transmtf = sourceApp == ExternalTrackerSourceApp.TRANSMTF ||
+        val kira = sourceApp == ExternalTrackerSourceApp.KIRA
+        val namesPatches = kira || sourceApp == ExternalTrackerSourceApp.TRANSMTF ||
                 sourceApp == ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE
         val events = rows.mapNotNull { row ->
             val fields = row.row ?: return@mapNotNull null
@@ -402,8 +438,11 @@ class ExternalImportParser @Inject constructor() {
             val timeH = number(fields["timeH"])?.takeIf { it.isFinite() } ?: return@mapNotNull null
             val extras = fields["extras"].asMap().orEmpty()
             // Only an absent target is a legacy removal. An invalid target must never
-            // end every overlapping patch. Leave it unpaired for the warning below.
-            val removalFor = if (transmtf && route == ExternalRoute.PATCH_REMOVE && "patchRemovalFor" in extras) {
+            // end every overlapping patch. Leave it unpaired for the warning below. Kira takes an
+            // empty one as absent.
+            val target = extras["patchRemovalFor"]
+            val noTarget = "patchRemovalFor" !in extras || (kira && (target == null || target == ""))
+            val removalFor = if (namesPatches && route == ExternalRoute.PATCH_REMOVE && !noTarget) {
                 patchInstanceKey(extras["patchRemovalFor"]) ?: return@mapNotNull null
             } else null
             ImportPatchEvent(
@@ -417,10 +456,12 @@ class ExternalImportParser @Inject constructor() {
                 ester = text(fields["ester"]).orEmpty(),
                 instanceId = patchInstanceKey(extras["patchInstanceId"] ?: fields["id"]),
                 removalFor = removalFor,
+                mode = row.mode,
             )
         }
         val pairs = when (sourceApp) {
             ExternalTrackerSourceApp.OYAMA -> oyamaPatchRemovals(events)
+            ExternalTrackerSourceApp.KIRA -> kiraPatchRemovals(events)
             ExternalTrackerSourceApp.TRANSMTF,
             ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE,
             -> transmtfPatchRemovals(events)
@@ -456,14 +497,14 @@ class ExternalImportParser @Inject constructor() {
         else -> null
     }
 
-    // Only Oyama uses patchWearH. Other sources can retain it in extras after an import. One that
+    // Only Oyama and Kira use patchWearH. Other sources can retain it in extras after an import. One that
     // ends past the dates the app keeps is none: no reminder can be stored for its end.
     private fun plannedPatchWearHours(
         sourceApp: ExternalTrackerSourceApp,
         timeH: Double,
         extras: Map<String, Any?>,
     ): Double? {
-        if (sourceApp != ExternalTrackerSourceApp.OYAMA) return null
+        if (!sourceApp.hasModes) return null
         return (extras["patchWearH"] as? Number)?.toDouble()?.takeIf { it > 0.0 && (timeH + it).isImportableTimeH() }
     }
 
@@ -501,15 +542,9 @@ class ExternalImportParser @Inject constructor() {
     ): NoMtfSpecialResult {
         val recordOnlyMedication = text(fields["recordOnlyMedication"])
         if (!recordOnlyMedication.isNullOrBlank()) {
-            if (recordOnlyMedication.isFinasterideOrDutasteride()) {
-                warnings.addWarning(
-                    reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-                    externalId = externalId,
-                    rowIndex = row.rowIndex,
-                    messageKey = ExternalImportWarningMessageKey.RECORD_ONLY_ANTIANDROGEN_UNSUPPORTED,
-                    message = "Skipped unsupported record-only antiandrogen.",
-                )
-                return NoMtfSpecialResult.Skip
+            finasterideOrDutasteride(recordOnlyMedication)?.let { drug ->
+                return parseOtherDrugDose(sourceApp, externalId, timeH, route, drug, row, fields, warnings)
+                    .toNoMtfResult()
             }
             val medicationKey = antiandrogenKey(recordOnlyMedication)
             if (medicationKey == null) {
@@ -556,15 +591,9 @@ class ExternalImportParser @Inject constructor() {
 
             "antiandrogen" -> {
                 val compound = compoundTextFor(sourceApp, fields)
-                if (compound.isFinasterideOrDutasteride()) {
-                    warnings.addWarning(
-                        reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-                        externalId = externalId,
-                        rowIndex = row.rowIndex,
-                        messageKey = ExternalImportWarningMessageKey.UNSUPPORTED_ANTIANDROGEN,
-                        message = "Skipped unsupported antiandrogen.",
-                    )
-                    return NoMtfSpecialResult.Skip
+                finasterideOrDutasteride(compound)?.let { drug ->
+                    return parseOtherDrugDose(sourceApp, externalId, timeH, route, drug, row, fields, warnings)
+                        .toNoMtfResult()
                 }
                 val medicationKey = antiandrogenKey(compound)
                 if (medicationKey == null) {
@@ -638,7 +667,6 @@ class ExternalImportParser @Inject constructor() {
     ): ExternalImportCandidate.MedicationDose? {
         val applicationType = when (route) {
             ExternalRoute.ORAL -> MedicationApplicationType.ORAL
-            ExternalRoute.SUBLINGUAL -> MedicationApplicationType.SUBLINGUAL
             else -> {
                 warnings.addWarning(
                     reason = ExternalImportWarningReason.UNSUPPORTED_ROUTE,
@@ -650,9 +678,9 @@ class ExternalImportParser @Inject constructor() {
                 return null
             }
         }
-        val doseMg = positiveDoseMg(fields["doseMG"])
-            ?: positiveDoseMg(fields["doseMg"])
-            ?: positiveDoseMg(fields["dose"])
+        val doseMg = positiveAmount(fields["doseMG"])
+            ?: positiveAmount(fields["doseMg"])
+            ?: positiveAmount(fields["dose"])
         if (doseMg == null) {
             warnings.addMalformed(
                 externalId = externalId,
@@ -684,11 +712,110 @@ class ExternalImportParser @Inject constructor() {
         return ExternalImportCandidate.MedicationDose(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-            appliedAtTimeZoneId = ZoneId.systemDefault().id,
             category = MedicationCategory.ANTIANDROGEN,
             applicationType = applicationType,
             doseInstruction = doseInstruction,
             medicineIdentity = identity,
+            equivalentE2Mg = null,
+        )
+    }
+
+    // The drugs of Oyama and Kira with no hormone and no antiandrogen model of ours. One the app's
+    // catalog has not got is a custom medication under its own name.
+    private fun otherDrug(compoundText: String?, fields: Map<String, Any?>): MedicineSelection? {
+        return when (compoundText.normalizedToken()) {
+            "fin" -> MedicineSelection.Catalog(MedicationKey.FINASTERIDE)
+            "dut" -> MedicineSelection.Catalog(MedicationKey.DUTASTERIDE)
+            "rlx", "ralox" -> MedicineSelection.Catalog(MedicationKey.RALOXIFENE)
+            "leup" -> MedicineSelection.Catalog(MedicationKey.LEUPRORELIN)
+            "trip" -> MedicineSelection.Catalog(MedicationKey.TRIPTORELIN)
+            "p4" -> MedicineSelection.Custom("Progesterone")
+            "mpa" -> MedicineSelection.Custom("Medroxyprogesterone acetate")
+            "net" -> MedicineSelection.Custom("Norethisterone")
+            "ana" -> MedicineSelection.Custom("Anastrozole")
+            "let" -> MedicineSelection.Custom("Letrozole")
+            "exe" -> MedicineSelection.Custom("Exemestane")
+            "custom" -> customName(fields["customName"])?.let(MedicineSelection::Custom)
+            else -> null
+        }
+    }
+
+    // As Oyama cleans it (sanitizeCustomName), in the form the app stores names in.
+    private fun customName(value: Any?): String? = (value as? String)
+        ?.replace(CONTROL_OR_SPACE_REGEX, " ")
+        ?.trim()
+        ?.take(CUSTOM_NAME_MAX)
+        ?.trim()
+        ?.toNfc()
+        ?.takeIf(String::isNotBlank)
+
+    private fun parseOtherDrugDose(
+        sourceApp: ExternalTrackerSourceApp,
+        externalId: String,
+        timeH: Double,
+        route: ExternalRoute,
+        selection: MedicineSelection,
+        row: MedicationRow,
+        fields: Map<String, Any?>,
+        warnings: MutableList<ExternalImportWarning>,
+    ): ExternalImportCandidate.MedicationDose? {
+        val key = (selection as? MedicineSelection.Catalog)?.medicationKey
+        val category = key?.category ?: MedicationCategory.CUSTOM
+        val isDepot = category == MedicationCategory.GNRH_AGONIST
+        // The app has no injected custom medication.
+        if (route != if (isDepot) ExternalRoute.INJECTION else ExternalRoute.ORAL) {
+            warnings.addWarning(
+                reason = ExternalImportWarningReason.UNSUPPORTED_ROUTE,
+                externalId = externalId,
+                rowIndex = row.rowIndex,
+                messageKey = ExternalImportWarningMessageKey.MEDICATION_UNSUPPORTED_ROUTE,
+                message = "Skipped medication row with unsupported route.",
+            )
+            return null
+        }
+        val doseMg = positiveAmount(fields["doseMG"])
+        if (doseMg == null) {
+            warnings.addMalformed(
+                externalId = externalId,
+                rowIndex = row.rowIndex,
+                messageKey = ExternalImportWarningMessageKey.MEDICATION_INVALID_DOSE,
+                message = "Skipped medication row with invalid dose.",
+            )
+            return null
+        }
+        val preparation = when {
+            isDepot -> MedicinePreparation.InjectionSingleUseVial(doseMg)
+            key == MedicationKey.DUTASTERIDE -> MedicinePreparation.Capsule(doseMg)
+            else -> MedicinePreparation.Pill(doseMg)
+        }
+        val applicationType =
+            if (isDepot) MedicationApplicationType.INJECTION else MedicationApplicationType.ORAL
+        val doseInstruction = if (preparation is MedicinePreparation.Pill) {
+            DoseInstruction.TabletFraction(1, 1)
+        } else {
+            DoseInstruction.WholeUnit
+        }
+        val name = (selection as? MedicineSelection.Custom)?.medicationName
+        return ExternalImportCandidate.MedicationDose(
+            provenance = ExternalImportProvenance(sourceApp, externalId),
+            appliedAtEpochMillis = epochMillisFromTimeH(timeH),
+            category = category,
+            applicationType = applicationType,
+            doseInstruction = doseInstruction,
+            medicineIdentity = ImportedMedicineIdentity(
+                identityKey = MedicineIdentityKey.external(
+                    sourceApp = sourceApp.storageValue,
+                    applicationType = applicationType,
+                    compound = key?.name ?: "CUSTOM:${normalizeCustomMedicationName(name.orEmpty())}",
+                    doseKey = MedicineIdentityKey.importedDoseKey(preparation),
+                ),
+                displayName = key?.displayName() ?: name.orEmpty(),
+                category = category,
+                selection = selection,
+                preparation = preparation,
+                applicationType = applicationType,
+                doseInstruction = doseInstruction,
+            ),
             equivalentE2Mg = null,
         )
     }
@@ -704,9 +831,7 @@ class ExternalImportParser @Inject constructor() {
         warnings: MutableList<ExternalImportWarning>,
     ): ExternalImportCandidate.MedicationDose? {
         val extras = fields["extras"].asMap().orEmpty()
-        val releaseRateMcgPerDay = extras.numberByKey("releaseRateUGPerDay")
-            ?: extras.numberByKey("releaseRateMcgPerDay")
-            ?: extras.numberByKey("releaseRate")
+        val releaseRateMcgPerDay = positiveAmount(extras["releaseRateUGPerDay"])
         val patchWearHours = plannedPatchWearHours(sourceApp, timeH, extras)
         val doseMg = number(fields["doseMG"])
             ?: number(fields["doseMg"])
@@ -724,7 +849,7 @@ class ExternalImportParser @Inject constructor() {
             return null
         }
 
-        if (route == ExternalRoute.PATCH_APPLY && releaseRateMcgPerDay != null && releaseRateMcgPerDay > 0.0) {
+        if (route == ExternalRoute.PATCH_APPLY && releaseRateMcgPerDay != null) {
             return patchApplyCandidate(
                 sourceApp = sourceApp,
                 externalId = externalId,
@@ -966,17 +1091,14 @@ class ExternalImportParser @Inject constructor() {
         warnings: MutableList<ExternalImportWarning>,
     ): ExternalImportCandidate.MedicationDose? {
         val extras = fields["extras"].asMap().orEmpty()
-        val releaseRateMcgPerDay = extras.numberByKey("releaseRateUGPerDay")
-            ?: extras.numberByKey("releaseRateMcgPerDay")
-            ?: extras.numberByKey("releaseRate")
+        val releaseRateMcgPerDay = positiveAmount(extras["releaseRateUGPerDay"])
         val patchWearHours = plannedPatchWearHours(sourceApp, timeH, extras)
         val doseMg = number(fields["doseMG"])
             ?: number(fields["doseMg"])
             ?: number(fields["dose"])
             ?: number(fields["amountMg"])
-        val isSubcutaneous = subcutaneousFromRoute(fields)
 
-        if (!isTestosteroneCompatibleWithRoute(route, compoundKey)) {
+        if (!isTestosteroneCompatibleWithRoute(sourceApp, route, compoundKey)) {
             warnings.addWarning(
                 reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                 externalId = externalId,
@@ -996,7 +1118,7 @@ class ExternalImportParser @Inject constructor() {
             )
         }
 
-        if (route == ExternalRoute.PATCH_APPLY && releaseRateMcgPerDay != null && releaseRateMcgPerDay > 0.0) {
+        if (route == ExternalRoute.PATCH_APPLY && releaseRateMcgPerDay != null) {
             return testosteronePatchApplyCandidate(
                 sourceApp = sourceApp,
                 externalId = externalId,
@@ -1057,7 +1179,6 @@ class ExternalImportParser @Inject constructor() {
                 ExternalImportCandidate.MedicationDose(
                     provenance = ExternalImportProvenance(sourceApp, externalId),
                     appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-                    appliedAtTimeZoneId = ZoneId.systemDefault().id,
                     category = MedicationCategory.TESTOSTERONE,
                     applicationType = MedicationApplicationType.ORAL,
                     doseInstruction = doseInstruction,
@@ -1089,13 +1210,12 @@ class ExternalImportParser @Inject constructor() {
                 ExternalImportCandidate.MedicationDose(
                     provenance = ExternalImportProvenance(sourceApp, externalId),
                     appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-                    appliedAtTimeZoneId = ZoneId.systemDefault().id,
                     category = MedicationCategory.TESTOSTERONE,
                     applicationType = MedicationApplicationType.INJECTION,
                     doseInstruction = doseInstruction,
                     medicineIdentity = identity,
                     equivalentE2Mg = activeMg,
-                    isSubcutaneous = isSubcutaneous,
+                    isSubcutaneous = false,
                 )
             }
 
@@ -1126,7 +1246,6 @@ class ExternalImportParser @Inject constructor() {
                 ExternalImportCandidate.MedicationDose(
                     provenance = ExternalImportProvenance(sourceApp, externalId),
                     appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-                    appliedAtTimeZoneId = ZoneId.systemDefault().id,
                     category = MedicationCategory.TESTOSTERONE,
                     applicationType = MedicationApplicationType.GEL,
                     doseInstruction = doseInstruction,
@@ -1175,7 +1294,6 @@ class ExternalImportParser @Inject constructor() {
         return ExternalImportCandidate.MedicationDose(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-            appliedAtTimeZoneId = ZoneId.systemDefault().id,
             category = MedicationCategory.TESTOSTERONE,
             applicationType = MedicationApplicationType.PATCH_ON,
             doseInstruction = doseInstruction,
@@ -1185,26 +1303,15 @@ class ExternalImportParser @Inject constructor() {
         )
     }
 
-    /**
-     * Whether an imported injection was subcutaneous, from the route alone.
-     * Oyama exports SC as its own `sc` route (`src/domain/transmasc/t-sc.ts`),
-     * and its `extras` is a closed map of numeric keys with no route detail,
-     * so `injection` means intramuscular.
-     */
-    private fun subcutaneousFromRoute(fields: Map<String, Any?>): Boolean? {
-        return when (routeToken(fields)) {
-            "sc", "subq", "subcutaneous", "subcut" -> true
-            "injection", "inject", "injected" -> false
-            else -> null
-        }
-    }
-
     private fun isTestosteroneCompatibleWithRoute(
+        sourceApp: ExternalTrackerSourceApp,
         route: ExternalRoute,
         compoundKey: MedicationKey,
     ): Boolean {
+        if (sourceApp == ExternalTrackerSourceApp.TRANSMTF) return false
         return when (route) {
-            ExternalRoute.ORAL -> compoundKey == MedicationKey.TESTOSTERONE_UNDECYLATE
+            ExternalRoute.ORAL -> sourceApp != ExternalTrackerSourceApp.OYAMA &&
+                compoundKey == MedicationKey.TESTOSTERONE_UNDECYLATE
             ExternalRoute.SUBLINGUAL -> false
             ExternalRoute.INJECTION -> compoundKey in setOf(
                 MedicationKey.TESTOSTERONE_CYPIONATE,
@@ -1227,7 +1334,6 @@ class ExternalImportParser @Inject constructor() {
         return ExternalImportCandidate.MedicationDose(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-            appliedAtTimeZoneId = ZoneId.systemDefault().id,
             category = category,
             applicationType = MedicationApplicationType.PATCH_OFF,
             doseInstruction = DoseInstruction.Noop,
@@ -1248,7 +1354,6 @@ class ExternalImportParser @Inject constructor() {
         return ExternalImportCandidate.MedicationDose(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             appliedAtEpochMillis = epochMillisFromTimeH(timeH),
-            appliedAtTimeZoneId = ZoneId.systemDefault().id,
             category = MedicationCategory.ESTRADIOL,
             applicationType = applicationType,
             doseInstruction = doseInstruction,
@@ -1262,7 +1367,6 @@ class ExternalImportParser @Inject constructor() {
         row: LabRow,
         warnings: MutableList<ExternalImportWarning>,
         seenExternalIds: MutableSet<String>,
-        seenPanelAnalytes: MutableSet<Pair<Long, BloodAnalyteKey>>,
     ): ExternalImportCandidate.LabResult? {
         val fields = row.row
         if (fields == null) {
@@ -1297,9 +1401,9 @@ class ExternalImportParser @Inject constructor() {
         }
 
         val timeH = number(fields["timeH"])
-        val value = number(fields["concValue"]) ?: number(fields["value"])
+        val value = validLabValue(fields["concValue"] ?: fields["value"])
         val unit = unitFrom(text(fields["unit"]) ?: text(fields["units"]))
-        if (timeH == null || !timeH.isImportableTimeH() || value == null || !value.isFinite() || unit == null) {
+        if (timeH == null || !timeH.isImportableTimeH() || value == null || unit == null) {
             warnings.addMalformed(
                 externalId = externalId,
                 rowIndex = row.rowIndex,
@@ -1309,7 +1413,11 @@ class ExternalImportParser @Inject constructor() {
             return null
         }
 
-        val analyte = analyteForLab(sourceApp, unit)
+        val analyte = if (sourceApp == ExternalTrackerSourceApp.KIRA) {
+            kiraAnalyte(text(fields["analyte"]), unit)
+        } else {
+            analyteForLab(sourceApp, unit)
+        }
         if (analyte == null) {
             warnings.addWarning(
                 reason = ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT,
@@ -1322,26 +1430,30 @@ class ExternalImportParser @Inject constructor() {
         }
 
         val panelKey = epochMillisFromTimeH(timeH)
-        if (!seenPanelAnalytes.add(panelKey to analyte)) {
-            warnings.addWarning(
-                reason = ExternalImportWarningReason.DUPLICATE_LAB_RESULT,
-                externalId = externalId,
-                rowIndex = row.rowIndex,
-                messageKey = ExternalImportWarningMessageKey.LAB_DUPLICATE_ANALYTE_PANEL,
-                message = "Skipped duplicate analyte result in the same panel.",
-            )
-            return null
-        }
-
         return ExternalImportCandidate.LabResult(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             panelProvenance = ExternalImportPanelProvenance(sourceApp, panelKey),
             collectedAtEpochMillis = panelKey,
-            collectedAtTimeZoneId = ZoneId.systemDefault().id,
             analyteKey = analyte,
             unitKey = unit,
             value = value,
         )
+    }
+
+    // Kira names the hormone, and goes by the name where the unit is of the other one. The value
+    // then has no unit to trust, so the row is skipped, as one named "unknown" is. A file from
+    // before the name was added goes by the unit, as Kira's own import offers.
+    private fun kiraAnalyte(name: String?, unit: BloodUnitKey): BloodAnalyteKey? {
+        val byUnit = analyteForLab(ExternalTrackerSourceApp.OYAMA, unit)
+        return when (name) {
+            null -> byUnit
+            "E2" -> BloodAnalyteKey.E2.takeIf { it == byUnit }
+            "T" -> BloodAnalyteKey.T.takeIf { it == byUnit }
+            "prolactin" -> BloodAnalyteKey.PRL
+            "lh" -> BloodAnalyteKey.LH
+            "fsh" -> BloodAnalyteKey.FSH
+            else -> null
+        }?.takeIf { BloodTestCatalog.isUnitAllowed(it, unit) }
     }
 
     private fun analyteForLab(
@@ -1413,7 +1525,9 @@ class ExternalImportParser @Inject constructor() {
             sourceApp == ExternalTrackerSourceApp.NOMTF &&
             route in setOf(ExternalRoute.ORAL, ExternalRoute.SUBLINGUAL, ExternalRoute.INJECTION)
         ) {
-            val ratio = requireNotNull(DoseInstructionCalculator.e2EquivalenceRatio(compoundKey))
+            // It stores mg of estradiol, converted by its own molar masses (PkEngine.kt).
+            val ratio = NOMTF_ESTER_MOLAR_MASS[compoundKey]?.let { NOMTF_ESTRADIOL_MOLAR_MASS / it }
+                ?: requireNotNull(DoseInstructionCalculator.e2EquivalenceRatio(compoundKey))
             return doseMg / ratio
         }
         return doseMg
@@ -1437,10 +1551,10 @@ class ExternalImportParser @Inject constructor() {
         rowIndex: Int,
         warnings: MutableList<ExternalImportWarning>,
     ) {
-        // Oyama writes gelSite on every gel row, as an index: 0 arm, 1 thigh, 2 scrotal. Its level
-        // differs only for scrotal, so arm and thigh lose nothing here.
-        val oyamaSiteIndex = number(extras.valueByKey("gelSite")) ?: number(fields.valueByKey("gelSite"))
-        if (oyamaSiteIndex != null && oyamaSiteIndex < 1.5) return
+        // Oyama and Kira write gelSite on every gel row, as an index: 0 arm, 1 thigh, 2 scrotal, and
+        // in Kira 3 abdomen. The level differs only for scrotal, so the others lose nothing here.
+        val siteIndex = number(extras.valueByKey("gelSite")) ?: number(fields.valueByKey("gelSite"))
+        if (siteIndex != null && (siteIndex < 1.5 || siteIndex >= 2.5)) return
         val siteValue = text(extras.valueByKey("gelSite"))
             ?: text(extras.valueByKey("site"))
             ?: text(extras.valueByKey("applicationSite"))
@@ -1460,36 +1574,15 @@ class ExternalImportParser @Inject constructor() {
         }
     }
 
-    private fun routeToken(fields: Map<String, Any?>): String? =
-        (text(fields["route"]) ?: text(fields["type"]) ?: text(fields["applicationType"]))
-            .normalizedToken()
-
     private fun routeFrom(value: String?): ExternalRoute? {
         return when (value.normalizedToken()) {
             "oral" -> ExternalRoute.ORAL
             "sublingual" -> ExternalRoute.SUBLINGUAL
-            "injection",
-            "inject",
-            "injected",
-            -> ExternalRoute.INJECTION
-
-            // Oyama's own route for a subcutaneous injection. Estradiol has no
-            // SC model here, so an E2 row maps to the IM path either way; a
-            // testosterone row carries the flag from subcutaneousFromRoute.
-            "sc",
-            "subq",
-            "subcutaneous",
-            "subcut",
-            -> ExternalRoute.INJECTION
-
+            // Oyama's sc option only offers bare T, with no selectable injection ester.
+            "injection" -> ExternalRoute.INJECTION
             "gel" -> ExternalRoute.GEL
-            "patchapply",
-            "patchon",
-            -> ExternalRoute.PATCH_APPLY
-
-            "patchremove",
-            "patchoff",
-            -> ExternalRoute.PATCH_REMOVE
+            "patchapply" -> ExternalRoute.PATCH_APPLY
+            "patchremove" -> ExternalRoute.PATCH_REMOVE
 
             else -> null
         }
@@ -1560,6 +1653,7 @@ class ExternalImportParser @Inject constructor() {
             -> MedicationKey.SPIRONOLACTONE
 
             "bica",
+            "bical",
             "bicalutamide",
             -> MedicationKey.BICALUTAMIDE
 
@@ -1577,8 +1671,8 @@ class ExternalImportParser @Inject constructor() {
             -> compoundKey == MedicationKey.ESTRADIOL ||
                     compoundKey == MedicationKey.ESTRADIOL_VALERATE
 
+            // HRT Recorder also has plain estradiol. Featherline has only esters, and no curve for it.
             ExternalRoute.INJECTION -> compoundKey in setOf(
-                MedicationKey.ESTRADIOL,
                 MedicationKey.ESTRADIOL_VALERATE,
                 MedicationKey.ESTRADIOL_BENZOATE,
                 MedicationKey.ESTRADIOL_CYPIONATE,
@@ -1586,6 +1680,7 @@ class ExternalImportParser @Inject constructor() {
                 MedicationKey.ESTRADIOL_UNDECYLATE,
             )
 
+            // HRT Recorder can label these EV. Featherline has only estradiol gels and patches.
             ExternalRoute.GEL,
             ExternalRoute.PATCH_APPLY,
             -> compoundKey == MedicationKey.ESTRADIOL
@@ -1608,7 +1703,10 @@ class ExternalImportParser @Inject constructor() {
         }
     }
 
-    private fun positiveDoseMg(value: Any?): Double? {
+    private fun validLabValue(value: Any?): Double? =
+        number(value)?.takeIf { it.isFinite() && it >= 0.0 }
+
+    private fun positiveAmount(value: Any?): Double? {
         val dose = number(value) ?: return null
         return dose.takeIf { it.isFinite() && it > 0.0 }
     }
@@ -1660,15 +1758,12 @@ class ExternalImportParser @Inject constructor() {
             .joinToString(" ") { part -> part.replaceFirstChar { char -> char.titlecase(Locale.ROOT) } }
     }
 
-    private fun String?.isFinasterideOrDutasteride(): Boolean {
-        return when (normalizedToken()) {
-            "finasteride",
-            "dutasteride",
-            -> true
-
-            else -> false
+    private fun finasterideOrDutasteride(name: String?): MedicineSelection.Catalog? =
+        when (name.normalizedToken()) {
+            "finasteride" -> MedicineSelection.Catalog(MedicationKey.FINASTERIDE)
+            "dutasteride" -> MedicineSelection.Catalog(MedicationKey.DUTASTERIDE)
+            else -> null
         }
-    }
 
     private fun Map<String, Any?>.hasAny(vararg keys: String): Boolean {
         return keys.any { key -> containsKey(key) }
@@ -1747,6 +1842,7 @@ class ExternalImportParser @Inject constructor() {
     private data class MedicationRow(
         val row: Map<String, Any?>?,
         val rowIndex: Int,
+        val mode: String? = null,
     )
 
     private data class LabRow(
@@ -1791,6 +1887,7 @@ class ExternalImportParser @Inject constructor() {
         // every medication and lab row, so recompiling this per call would
         // rebuild the same immutable pattern thousands of times per import.
         private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9]")
+        private val CONTROL_OR_SPACE_REGEX = Regex("[\\u0000-\\u001f\\u007f\\s]+")
     }
 }
 
@@ -1800,3 +1897,30 @@ private val IMPORTABLE_TIME_H_MAX =
     LocalDate.of(9999, 12, 31).atStartOfDay().toEpochSecond(ZoneOffset.UTC) / 3_600.0
 
 private const val OYAMA_COMPLETE_BACKUP_FORMAT = "oyama-hrt-complete-backup"
+
+// HRT Recorder's molar masses where they differ from the app's: a dose comes back as typed.
+private const val NOMTF_ESTRADIOL_MOLAR_MASS = 272.38
+private val NOMTF_ESTER_MOLAR_MASS = mapOf(
+    MedicationKey.ESTRADIOL_VALERATE to 356.50,
+    MedicationKey.ESTRADIOL_BENZOATE to 376.50,
+    MedicationKey.ESTRADIOL_CYPIONATE to 396.58,
+    MedicationKey.ESTRADIOL_ENANTHATE to 384.56,
+)
+
+private const val KIRA_FORMAT = "kira-hrt"
+
+// The tests a Kira lab row can hold beside its hormone, with the unit Kira keeps each in.
+private val KIRA_TESTS = listOf("prolactin" to "ng/ml", "lh" to "iu/l", "fsh" to "iu/l")
+private val KIRA_UNSUPPORTED_TESTS = listOf("alt", "ast", "potassium")
+
+private fun kiraLabId(sourceId: String): String = sourceId.replace("#", "##")
+
+/** The id Kira gave the lab row [labId] was made from; null for one of the draw's other tests, "<id>#lh". */
+internal fun kiraSourceLabId(labId: String): String? =
+    if (labId.count { it == '#' } % 2 == 0) labId.replace("##", "#") else null
+
+private const val CUSTOM_NAME_MAX = 80
+
+// Oyama and its fork keep feminizing and masculinizing records apart, under `modes`.
+private val ExternalTrackerSourceApp.hasModes: Boolean
+    get() = this == ExternalTrackerSourceApp.OYAMA || this == ExternalTrackerSourceApp.KIRA

@@ -239,6 +239,10 @@ interface MedicationLogDao {
             appliedAtTimeZoneId = :appliedAtTimeZoneId,
             scheduledForIso = :scheduledForIso,
             patchWearHours = :patchWearHours,
+            patchEndImported = CASE
+                WHEN importExternalId IS NULL OR patchRemovedAtEpochMillis IS NOT NULL
+                    OR patchWearHours IS :patchWearHours THEN patchEndImported
+                ELSE 0 END,
             isSubcutaneous = :isSubcutaneous
         WHERE uuid = :uuid
           AND (patchRemovedAtEpochMillis IS NULL OR patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
@@ -276,7 +280,7 @@ interface MedicationLogDao {
 
     /**
      * A patch's application time, wear time and removal time, all at once, so no order of them is
-     * refused on the way.
+     * refused on the way. An end this changes is no longer the import's.
      * 0 when it is gone, or the removal would come before it went on.
      */
     @Query(
@@ -285,7 +289,13 @@ interface MedicationLogDao {
         SET appliedAtEpochMillis = :appliedAtEpochMillis,
             appliedAtTimeZoneId = :appliedAtTimeZoneId,
             patchWearHours = :patchWearHours,
-            patchRemovedAtEpochMillis = :patchRemovedAtEpochMillis
+            patchRemovedAtEpochMillis = :patchRemovedAtEpochMillis,
+            patchEndImported = CASE
+                WHEN importExternalId IS NULL OR (
+                    patchRemovedAtEpochMillis IS :patchRemovedAtEpochMillis
+                    AND (:patchRemovedAtEpochMillis IS NOT NULL OR patchWearHours IS :patchWearHours)
+                ) THEN patchEndImported
+                ELSE 0 END
         WHERE uuid = :uuid
           AND applicationType = 'PATCH_ON'
           AND (:patchRemovedAtEpochMillis IS NULL OR :patchRemovedAtEpochMillis >= :appliedAtEpochMillis)

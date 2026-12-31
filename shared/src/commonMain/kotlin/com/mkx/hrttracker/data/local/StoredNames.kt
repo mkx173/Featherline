@@ -63,7 +63,8 @@ data class StoredMedicineName(
     // key was not made from its names is left as it is.
     private fun renamed(newCustomName: String?, newDisplayName: String?): StoredMedicineName {
         val renamed = copy(customName = newCustomName, displayName = newDisplayName)
-        // The key of an imported medicine and of "Patch off" has no name in it.
+        // The key of "Patch off" has no name in it, and an imported medicine's holds the name as
+        // the importer made it, already NFC.
         if (identityKey.startsWith("E|") || identityKey.startsWith("P|")) return renamed
         val displayPart = identityKeyWithDisplayName("", displayName)
         if (!identityKey.endsWith(displayPart)) return this

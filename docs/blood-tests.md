@@ -150,7 +150,12 @@ three below); a value in the unit it was entered in is shown as typed.
 
 ## External import reconciliation
 
-External tracker JSON imports write only builtin E2/T lab results. An
+External tracker JSON imports write only builtin lab results: E2 and T,
+and from Kira also prolactin, LH and FSH. Kira keeps one blood draw in one
+row, so each of those tests becomes its own result, with the row ID plus
+`#prolactin`, `#lh` or `#fsh` (a `#` in Kira's own ID is doubled, so the
+two never meet). A Kira row names its hormone; a row whose
+name and unit disagree, or that says `unknown`, is skipped. An
 Oyama lab row's hormone is taken from its unit (pg/mL or pmol/L is E2;
 ng/dL, ng/mL or nmol/L is T), and rows are read from both of its modes:
 its lab form saves either hormone under whichever mode is active. They
@@ -159,7 +164,7 @@ the importer stores explicit provenance on both levels:
 
 - `BloodTestPanelEntity.importSourceApp` plus `importPanelKey`, where
   `importPanelKey` is the source row time rounded to epoch
-  milliseconds.
+  milliseconds (or the next free one, below).
 - `BloodTestResultEntity.importSourceApp` plus `importExternalId`, where
   `importExternalId` is the source lab row ID.
 
@@ -167,27 +172,41 @@ Preview and commit use the same rules. A source lab row targets the
 imported panel with matching `(sourceApp, importPanelKey)`, creating it
 if none exists. The result itself is keyed by `(sourceApp,
 importExternalId)`, so reimport updates the existing imported result
-even if it moves to a different imported panel key. Imported results
-are appended after any user-owned results in the same panel and their
-display order is renormalized within the imported suffix.
+even if it moves to a different imported panel key. A panel's
+collection time and time zone come from its rows, and a change of them
+alone counts the panel's rows as updated. A row the file gives no time
+zone (all but Kira's) keeps the stored zone while its time is unchanged,
+and otherwise takes the device's.
 
-The schema allows only one builtin/custom analyte result per panel. If
-the target imported panel already holds a *different* imported reading
-(a different external ID) for the same analyte, the incoming source row
-is rejected and skipped with a warning rather than overwriting it, so an
-existing imported reading is never silently destroyed. A row updating its
-own prior reading — same `(sourceApp, importExternalId)` — is not a
-conflict and proceeds normally, even when it moves to a different panel
-key. The one exception is that move itself: if the destination panel
-already holds a different imported reading for the same analyte, the move
-is rejected too and the existing reading is kept.
+Kira keeps a record's ID when an edit turns one test into another (LH
+into FSH), so a result imported before is deleted when its record is in
+the file and no longer holds that test. This happens before any row is
+placed, and the review counts it as removed. A record that is not in the
+file at all keeps its results.
 
-User-owned rows are deliberately not overwritten. If the target imported
-panel contains a user-created result for the same builtin analyte, that
-source lab row is skipped with a warning. Existing user-created panels
-with the same collection time are ignored because they have null import
-provenance. Empty imported panels left behind after a moved result are
-deleted by the importer cleanup helper.
+The schema allows only one builtin/custom analyte result per panel. A
+result with another external ID is another record, so where the panel at a
+row's time already holds one for its analyte (another row of the file, or
+one since deleted in the source), the row goes to a panel of its own with
+the same collection time, whose `importPanelKey` is the next free
+millisecond. The rows already stored at their time stay in their panels,
+so importing the file again changes nothing.
+
+Importing a file again overwrites an imported result that was edited in
+the app. A result the user added to an imported panel stays, listed after
+the file's, and so do the panel's notes; both go along when the source
+moves the whole draw to another time. The exception is an added result of
+an analyte the file has for that panel: the file's replaces it, and the
+review counts it as removed. Existing user-created panels with the same
+collection time are ignored because they have null import provenance.
+Empty imported panels left behind after a moved result are deleted by
+the importer cleanup helper.
+
+Kira reads a Featherline backup and keeps each record's uuid as its ID
+(a panel's uuid for its first hormone, `<uuid>-t` or `<uuid>-e2` for a
+second). Its own file then brings those records back as new ones, so the
+review says how many new rows have the ID of a record already in the
+app.
 
 ## E2 and T results and estimate calibration
 

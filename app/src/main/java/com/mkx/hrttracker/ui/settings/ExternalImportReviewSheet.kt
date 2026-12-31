@@ -89,8 +89,41 @@ private fun ExternalImportReviewSheetContent(preview: ExternalImportPreview) {
                     updatedCount = preview.labRowsToUpdate,
                     existingText = stringResource(R.string.external_import_summary_existing, preview.labRowsUnchanged),
                     existingCount = preview.labRowsUnchanged,
+                    removedText = stringResource(R.string.external_import_summary_removed, preview.labRowsToRemove),
+                    removedCount = preview.labRowsToRemove,
                 ),
             )
+        }
+        preview.overlap?.let { overlap ->
+            item {
+                PreferenceSegmentedListItem(
+                    title = pluralStringResource(
+                        R.plurals.external_import_overlap,
+                        overlap.rows,
+                        overlap.rows,
+                        overlap.sourceAppLabel,
+                    ),
+                    supportingText = stringResource(R.string.external_import_overlap_detail),
+                    leadingContent = {
+                        SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_info_filled), iconSize = 22.dp)
+                    },
+                )
+            }
+        }
+        if (preview.rowsAlreadyInApp > 0) {
+            item {
+                PreferenceSegmentedListItem(
+                    title = pluralStringResource(
+                        R.plurals.external_import_overlap_in_app,
+                        preview.rowsAlreadyInApp,
+                        preview.rowsAlreadyInApp,
+                    ),
+                    supportingText = stringResource(R.string.external_import_overlap_detail),
+                    leadingContent = {
+                        SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_info_filled), iconSize = 22.dp)
+                    },
+                )
+            }
         }
         if (hasIgnoredGelSites) {
             item {
@@ -243,11 +276,11 @@ private fun externalImportSampleWarnings(): List<ExternalImportWarning> = listOf
         messageKey = ExternalImportWarningMessageKey.MEDICATION_UNSUPPORTED_ROUTE,
     ),
     ExternalImportWarning(
-        reason = ExternalImportWarningReason.LAB_USER_CONFLICT,
+        reason = ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT,
         externalId = "lab-88",
         rowIndex = 7,
-        message = "Conflicts with an existing lab result.",
-        messageKey = ExternalImportWarningMessageKey.LAB_USER_CONFLICT,
+        message = "Lab unit names no analyte.",
+        messageKey = ExternalImportWarningMessageKey.LAB_AMBIGUOUS_ANALYTE_UNIT,
     ),
     ExternalImportWarning(
         reason = ExternalImportWarningReason.MALFORMED_ROW,

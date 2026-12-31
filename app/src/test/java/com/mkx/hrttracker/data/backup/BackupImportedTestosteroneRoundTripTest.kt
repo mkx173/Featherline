@@ -6,10 +6,14 @@ import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.UserProfileRepository
+import com.mkx.hrttracker.data.importer.ExternalImportParser
 import com.mkx.hrttracker.data.repository.toMedicineModel
+import com.mkx.hrttracker.data.repository.toMedicineModelStrict
+import com.mkx.hrttracker.model.bloodtest.BloodTestPanel
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationKey
+import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineIdentityKey
 import com.mkx.hrttracker.model.medication.MedicinePreparation
@@ -117,63 +121,7 @@ class BackupImportedTestosteroneRoundTripTest {
             importedFromExternalTracker = true,
         )
 
-        val settingsRepository = mockk<SettingsRepository> {
-            every { onboardingCompleted } returns flowOf(false)
-            every { pkCalibrationIntroSeen } returns flowOf(false)
-            every { stockNudgeEnabledFlow } returns flowOf(true)
-            every { stockNudgeUserEnabledFlow } returns flowOf(false)
-            every { homeCardLayoutFlow } returns flowOf(com.mkx.hrttracker.model.home.HomeCardLayout())
-            coEvery { getCurrentSettings() } returns SettingsState()
-        }
-        val userProfileRepository = mockk<UserProfileRepository> {
-            coEvery { getCurrentProfile() } returns UserProfile()
-        }
-        val medicineRepository = mockk<MedicineRepository> {
-            coEvery { getAll() } returns listOf(
-                importedInjection,
-                importedGel,
-                importedPatch,
-                importedCapsule,
-            )
-        }
-        val groupRepository = mockk<MedicationGroupRepository> {
-            coEvery { getGroups() } returns emptyList()
-        }
-        val logRepository = mockk<MedicationLogRepository> {
-            coEvery { getEntries() } returns emptyList()
-        }
-        val bloodTestRepository = mockk<BloodTestRepository> {
-            coEvery { getCustomAnalytes() } returns emptyList()
-            coEvery { getPanels() } returns emptyList()
-        }
-        val backupCrypto = BackupCrypto(TestBackupArgon2KeyDeriver())
-        val database: com.mkx.hrttracker.data.local.HrtTrackerDatabase = mockk()
-        val databaseHolder: com.mkx.hrttracker.data.local.DatabaseHolder = mockk {
-            coEvery { withTransaction<Any?>(any()) } coAnswers {
-                firstArg<suspend (com.mkx.hrttracker.data.local.HrtTrackerDatabase) -> Any?>().invoke(database)
-            }
-        }
-        val exportService = BackupExportService(
-            context = mockk(relaxed = true) { every { packageName } returns "com.mkx.hrttracker" },
-            databaseHolder = databaseHolder,
-            settingsRepository = settingsRepository,
-            userProfileRepository = userProfileRepository,
-            medicineRepository = medicineRepository,
-            medicationGroupRepository = groupRepository,
-            medicationLogRepository = logRepository,
-            bloodTestRepository = bloodTestRepository,
-            pkCalibrationStorageRepository = mockk { coEvery { getAllMetadata() } returns emptyList() },
-            widgetAppearanceRepository = mockk {
-                coEvery { currentEffective(null) } returns com.mkx.hrttracker.widget.WidgetAppearance.Default
-                coEvery { migrateFromLegacySettingsIfNeeded() } returns false
-            },
-            journalRepository = mockk {
-                coEvery { getTrackedDateEntities() } returns emptyList()
-                coEvery { getNoteEntities() } returns emptyList()
-            },
-            backupCrypto = backupCrypto,
-            keyringCrypto = KeyringCrypto(backupCrypto),
-        )
+        val exportService = exportServiceFor(listOf(importedInjection, importedGel, importedPatch, importedCapsule))
 
         val json = exportService.buildBackupSnapshotJson(now)
         val decoded = requireNotNull(BackupSnapshotJsonCodec.decode(json))
@@ -188,6 +136,41 @@ class BackupImportedTestosteroneRoundTripTest {
         assertEquals(importedGelPrep, restored[1].preparation)
         assertEquals(importedPatchPrep, restored[2].preparation)
         assertEquals(importedCapsulePrep, restored[3].preparation)
+    }
+
+    @Test
+    fun everyOtherDrugAnImportCreates_roundTrips() = runTest {
+        val now = Instant.parse("2026-12-29T12:00:00Z")
+        val rows = listOf("FIN", "DUT", "RALOX", "LEUP", "TRIP", "P4", "MPA", "NET", "ANA", "LET", "EXE", "CUSTOM")
+            .joinToString { ester ->
+                val route = if (ester == "LEUP" || ester == "TRIP") "injection" else "oral"
+                """{ "id": "$ester", "timeH": 1, "route": "$route", "ester": "$ester", "customName": "A | b", "doseMG": 2.5 }"""
+            }
+        val parsed = ExternalImportParser().parse(
+            """{"format":"kira-hrt","meta":{"version":3},"modes":{"transfem":{"events":[$rows],"labResults":[]}}}""",
+        )
+        assertEquals(12, parsed.medicationDoses.size)
+        val medicines = parsed.medicationDoses.map { dose ->
+            val identity = requireNotNull(dose.medicineIdentity)
+            Medicine(
+                uuid = UUID.randomUUID(),
+                selection = identity.selection,
+                category = identity.category,
+                preparation = identity.preparation,
+                displayName = identity.displayName,
+                identityKey = identity.identityKey,
+                createdAt = now,
+                updatedAt = now,
+                archivedAt = null,
+                stock = MedicineStock(),
+                importedFromExternalTracker = true,
+            )
+        }
+
+        val json = exportServiceFor(medicines).buildBackupSnapshotJson(now)
+        val validated = requireNotNull(BackupSnapshotJsonCodec.decode(json)).toValidatedSnapshot("com.mkx.hrttracker")
+
+        assertEquals(medicines, validated.medicines.map { it.toMedicineModelStrict() })
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -246,4 +229,64 @@ class BackupImportedTestosteroneRoundTripTest {
         )
         snapshot.toValidatedSnapshot("com.mkx.hrttracker")
     }
+}
+
+/** The real export of these records, for a round trip through [toValidatedSnapshot]. */
+internal fun exportServiceFor(
+    medicines: List<Medicine>,
+    logs: List<MedicationLogEntry> = emptyList(),
+    panels: List<BloodTestPanel> = emptyList(),
+): BackupExportService {
+    val settingsRepository = mockk<SettingsRepository> {
+        every { onboardingCompleted } returns flowOf(false)
+        every { pkCalibrationIntroSeen } returns flowOf(false)
+        every { stockNudgeEnabledFlow } returns flowOf(true)
+        every { stockNudgeUserEnabledFlow } returns flowOf(false)
+        every { homeCardLayoutFlow } returns flowOf(com.mkx.hrttracker.model.home.HomeCardLayout())
+        coEvery { getCurrentSettings() } returns SettingsState()
+    }
+    val userProfileRepository = mockk<UserProfileRepository> {
+        coEvery { getCurrentProfile() } returns UserProfile()
+    }
+    val medicineRepository = mockk<MedicineRepository> {
+        coEvery { getAll() } returns medicines
+    }
+    val groupRepository = mockk<MedicationGroupRepository> {
+        coEvery { getGroups() } returns emptyList()
+    }
+    val logRepository = mockk<MedicationLogRepository> {
+        coEvery { getEntries() } returns logs
+    }
+    val bloodTestRepository = mockk<BloodTestRepository> {
+        coEvery { getCustomAnalytes() } returns emptyList()
+        coEvery { getPanels() } returns panels
+    }
+    val backupCrypto = BackupCrypto(TestBackupArgon2KeyDeriver())
+    val database: com.mkx.hrttracker.data.local.HrtTrackerDatabase = mockk()
+    val databaseHolder: com.mkx.hrttracker.data.local.DatabaseHolder = mockk {
+        coEvery { withTransaction<Any?>(any()) } coAnswers {
+            firstArg<suspend (com.mkx.hrttracker.data.local.HrtTrackerDatabase) -> Any?>().invoke(database)
+        }
+    }
+    return BackupExportService(
+        context = mockk(relaxed = true) { every { packageName } returns "com.mkx.hrttracker" },
+        databaseHolder = databaseHolder,
+        settingsRepository = settingsRepository,
+        userProfileRepository = userProfileRepository,
+        medicineRepository = medicineRepository,
+        medicationGroupRepository = groupRepository,
+        medicationLogRepository = logRepository,
+        bloodTestRepository = bloodTestRepository,
+        pkCalibrationStorageRepository = mockk { coEvery { getAllMetadata() } returns emptyList() },
+        widgetAppearanceRepository = mockk {
+            coEvery { currentEffective(null) } returns com.mkx.hrttracker.widget.WidgetAppearance.Default
+            coEvery { migrateFromLegacySettingsIfNeeded() } returns false
+        },
+        journalRepository = mockk {
+            coEvery { getTrackedDateEntities() } returns emptyList()
+            coEvery { getNoteEntities() } returns emptyList()
+        },
+        backupCrypto = backupCrypto,
+        keyringCrypto = KeyringCrypto(backupCrypto),
+    )
 }

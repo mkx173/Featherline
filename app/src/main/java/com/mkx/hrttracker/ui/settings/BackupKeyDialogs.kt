@@ -3006,6 +3006,7 @@ internal fun ImportSourceSheet(onPick: (ImportSource) -> Unit, onDismiss: () -> 
 internal fun importSourceName(source: ImportSource): String = when (source) {
     ImportSource.FEATHERLINE -> "Featherline"
     ImportSource.OYAMA -> "Oyama Tracker"
+    ImportSource.KIRA -> "Kira HRT Tracker"
     ImportSource.TRANSMTF -> "Transmtf HRT Tracker"
     ImportSource.HRT_RECORDER -> "HRT Recorder"
 }
@@ -3013,7 +3014,9 @@ internal fun importSourceName(source: ImportSource): String = when (source) {
 /** Where a source lives: the site, or the app's GitHub repo. */
 private fun importSourceHome(source: ImportSource): String? = when (source) {
     ImportSource.FEATHERLINE -> null
+    // Closed on 2026-12-28, but still where people download their records.
     ImportSource.OYAMA -> "hrt.mahiro.uk"
+    ImportSource.KIRA -> "hrt.kiramyao.com"
     ImportSource.TRANSMTF -> "hrt.transmtf.com"
     ImportSource.HRT_RECORDER -> "NoMTF/HRT-Recorder"
 }

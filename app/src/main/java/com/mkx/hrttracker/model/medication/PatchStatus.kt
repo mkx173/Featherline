@@ -128,17 +128,18 @@ fun removalOf(patch: MedicationLogEntry, removals: Iterable<MedicationLogEntry>)
     )
 
 /**
- * The keys of [removals] that end one of [patches], each its application time and its own end (its
- * removal time, else its wear time's end; null with neither): the first removal after the patch,
- * when that comes before its own end ([patchEnd]). Deleting any other removal moves none of
- * those patches' ends; list the removals to keep first, so a tie keeps one of them.
+ * The keys of [removals] that end one of [patches], each its application time and its wear time's
+ * end (null with none); a patch with its own removal time needs no removal and is not to be listed
+ * ([patchEnd]). It is the first removal after the patch, when that comes before its wear time's
+ * end. Deleting any other removal moves none of those patches' ends; list the removals to keep
+ * first, so a tie keeps one of them.
  */
 fun <K> removalsEndingPatches(
     patches: Iterable<Pair<Instant, Instant?>>,
     removals: Map<K, Instant>,
-): Set<K> = patches.mapNotNullTo(mutableSetOf()) { (appliedAt, ownEnd) ->
+): Set<K> = patches.mapNotNullTo(mutableSetOf()) { (appliedAt, wearEnd) ->
     firstRemovalAfter(appliedAt, removals.entries) { it.value }
-        ?.takeIf { removal -> ownEnd == null || removal.value.isBefore(ownEnd) }
+        ?.takeIf { removal -> wearEnd == null || removal.value.isBefore(wearEnd) }
         ?.key
 }
 

@@ -42,7 +42,7 @@ Featherline logs doses across injection, patch, gel, oral, and sublingual routes
 - Blood test catalog with automatic unit conversion (pg/mL ↔ pmol/L, ng/dL ↔ nmol/L)
 - In the Google Play version, blood test report scanning with an on-device model (Gemini Nano, on supported phones)
 - Encrypted, compressed backups protected by a password, with restore validation
-- Export as JSON (unencrypted, behind the screen lock) and import from Featherline JSON, hrt.transmtf.com, hrt.mahiro.uk or HRT Recorder
+- Export as JSON (unencrypted, behind the screen lock) and import from Featherline JSON, hrt.transmtf.com, hrt.mahiro.uk, Kira HRT Tracker or HRT Recorder
 - Body weight sync from Health Connect (read-only)
 - App lock with biometric unlock
 - Home-screen quick-log widget in two sizes, with progress, next-dose, and tap-to-log

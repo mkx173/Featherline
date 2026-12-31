@@ -1058,6 +1058,15 @@
     <string name="external_import_success">Data imported</string>
     <string name="external_tracker_record_indicator">Imported external record</string>
     <string name="external_import_gel_sites_ignored">Gel application sites are not imported</string>
+    <plurals name="external_import_overlap">
+        <item quantity="one">%1$d record already imported from %2$s</item>
+        <item quantity="other">%1$d records already imported from %2$s</item>
+    </plurals>
+    <plurals name="external_import_overlap_in_app">
+        <item quantity="one">%1$d record already in Featherline</item>
+        <item quantity="other">%1$d records already in Featherline</item>
+    </plurals>
+    <string name="external_import_overlap_detail">Importing this file creates duplicates.</string>
     <string name="external_import_skipped_rows_title">Skipped records</string>
     <string name="external_import_skipped_rows_copy">Copy skipped records</string>
     <string name="external_import_skipped_rows_copied">Skipped records copied</string>

@@ -12,6 +12,7 @@ import com.squareup.moshi.Moshi
 enum class ImportSource(val app: ExternalTrackerSourceApp?) {
     FEATHERLINE(null),
     OYAMA(ExternalTrackerSourceApp.OYAMA),
+    KIRA(ExternalTrackerSourceApp.KIRA),
     TRANSMTF(ExternalTrackerSourceApp.TRANSMTF),
     HRT_RECORDER(ExternalTrackerSourceApp.NOMTF),
 }

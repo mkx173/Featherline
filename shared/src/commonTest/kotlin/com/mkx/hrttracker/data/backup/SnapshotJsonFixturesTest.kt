@@ -49,7 +49,13 @@ class SnapshotJsonFixturesTest {
     fun readsAndRefusesUnusualJsonAsBefore() {
         val changed = cases().filter { case ->
             val from = case.getValue("from")!!
-            val before = case["reads"]?.let { full.replace(from, it) }
+            val reads = if (case["name"] == "missing snapshotVersion") {
+                // No app wrote such a file. It is taken as one of the current version, then v9.
+                """"snapshotVersion":$CURRENT_BACKUP_SNAPSHOT_VERSION,"""
+            } else {
+                case["reads"]
+            }
+            val before = reads?.let { full.replace(from, it) }
             val now = try {
                 reread(full.replace(from, case.getValue("to")!!))
             } catch (_: IOException) {
