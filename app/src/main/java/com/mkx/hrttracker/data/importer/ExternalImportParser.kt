@@ -1593,7 +1593,9 @@ class ExternalImportParser @Inject constructor() {
             sourceApp == ExternalTrackerSourceApp.NOMTF &&
             route in setOf(ExternalRoute.ORAL, ExternalRoute.SUBLINGUAL, ExternalRoute.INJECTION)
         ) {
-            val ratio = requireNotNull(DoseInstructionCalculator.e2EquivalenceRatio(compoundKey))
+            // It stores mg of estradiol, converted by its own molar masses (PkEngine.kt).
+            val ratio = NOMTF_ESTER_MOLAR_MASS[compoundKey]?.let { NOMTF_ESTRADIOL_MOLAR_MASS / it }
+                ?: requireNotNull(DoseInstructionCalculator.e2EquivalenceRatio(compoundKey))
             return doseMg / ratio
         }
         return doseMg
@@ -1980,6 +1982,15 @@ private val IMPORTABLE_TIME_H_MAX =
     LocalDate.of(9999, 12, 31).atStartOfDay().toEpochSecond(ZoneOffset.UTC) / 3_600.0
 
 private const val OYAMA_COMPLETE_BACKUP_FORMAT = "oyama-hrt-complete-backup"
+
+// HRT Recorder's molar masses where they differ from the app's: a dose comes back as typed.
+private const val NOMTF_ESTRADIOL_MOLAR_MASS = 272.38
+private val NOMTF_ESTER_MOLAR_MASS = mapOf(
+    MedicationKey.ESTRADIOL_VALERATE to 356.50,
+    MedicationKey.ESTRADIOL_BENZOATE to 376.50,
+    MedicationKey.ESTRADIOL_CYPIONATE to 396.58,
+    MedicationKey.ESTRADIOL_ENANTHATE to 384.56,
+)
 
 // Kira's docs/hrt-import-export-protocol.md: `version` of a flat transfer, `meta.version` of its own export.
 private const val KIRA_FORMAT = "kira-hrt"

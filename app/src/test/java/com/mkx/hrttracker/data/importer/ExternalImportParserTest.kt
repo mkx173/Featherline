@@ -629,13 +629,13 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun noMtfInjectionReconstructsAdministeredMgFromActiveEquivalentDose() {
+    fun noMtfInjectionComesBackAsTheTypedMgOfEster() {
         val result = parser.parse(
             """
             {
               "hrtRecorder": true,
               "events": [
-                { "id": "n-inj", "timeH": 1, "route": "injection", "compound": "EV", "doseMG": 5 }
+                { "id": "n-inj", "timeH": 1, "route": "injection", "compound": "EV", "doseMG": 3.820196353436185 }
               ]
             }
             """.trimIndent()
@@ -643,11 +643,10 @@ class ExternalImportParserTest {
 
         val dose = result.medicationDoses.single()
         val injection = assertIs<MedicinePreparation.ImportedInjection>(dose.medicineIdentity!!.preparation)
-        val ratio = requireNotNull(
-            DoseInstructionCalculator.e2EquivalenceRatio(MedicationKey.ESTRADIOL_VALERATE)
-        )
-        assertEquals(5.0 / ratio, injection.administeredMg, 1e-9)
-        assertEquals(5.0, dose.equivalentE2Mg!!, 1e-9)
+        // What it writes for "EV 5 mg": 5 × 272.38 / 356.50, by its own molar masses.
+        assertEquals(5.0, injection.administeredMg, 1e-9)
+        assertEquals(3.820196353436185, dose.equivalentE2Mg!!, 1e-9)
+        assertTrue(dose.medicineIdentity!!.identityKey.endsWith("|mg:5"))
     }
 
     @Test
@@ -862,7 +861,7 @@ class ExternalImportParserTest {
         assertEquals(5.0 * ratio, transmtf.equivalentE2Mg!!, 1e-9)
         assertEquals(5.0, assertIs<MedicinePreparation.ImportedInjection>(oyama.medicineIdentity!!.preparation).administeredMg, 1e-9)
         assertEquals(5.0 * ratio, oyama.equivalentE2Mg!!, 1e-9)
-        assertEquals(5.0 / ratio, assertIs<MedicinePreparation.ImportedInjection>(noMtf.medicineIdentity!!.preparation).administeredMg, 1e-9)
+        assertEquals(5.0 * 356.50 / 272.38, assertIs<MedicinePreparation.ImportedInjection>(noMtf.medicineIdentity!!.preparation).administeredMg, 1e-9)
         assertEquals(5.0, noMtf.equivalentE2Mg!!, 1e-9)
     }
 
@@ -1726,7 +1725,7 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun kiraRemovalEndsThePatchItNamesElseTheOldestOnTheSkin() {
+    fun kiraRemovalEndsThePatchItNames_elseTheOldestStillWithinItsWearTime() {
         fun on(id: String, timeH: Int, extras: String = """"releaseRateUGPerDay": 100, "patchWearH": 84""") =
             """{ "id": "$id", "route": "patchApply", "timeH": $timeH, "doseMG": 0, "ester": "E2", "extras": { $extras } }"""
         fun off(id: String, timeH: Int, extras: String = "") =
@@ -1747,6 +1746,58 @@ class ExternalImportParserTest {
         )
         assertTrue(result.medicationDoses.all { it.patchWearHours == 84.0 })
         assertEquals(setOf("off-gone", "off-t"), result.warnings.map { it.externalId }.toSet())
+    }
+
+    // hrt.mahiro.uk simulates each mode on its own.
+    @Test
+    fun oyamaRemovalInOneModeDoesNotEndAPatchOfTheOther() {
+        val result = parser.parse(
+            """
+            {
+              "meta": { "version": 2 }, "mode": "transfem",
+              "modes": {
+                "transfem": { "events": [
+                  { "id": "on", "route": "patchApply", "timeH": 1000, "doseMG": 0, "ester": "E2", "extras": { "releaseRateUGPerDay": 100 } }
+                ], "labResults": [] },
+                "transmasc": { "events": [
+                  { "id": "off", "route": "patchRemove", "timeH": 1050, "doseMG": 0, "ester": "E2", "extras": {} }
+                ], "labResults": [] }
+              }
+            }
+            """.trimIndent(),
+            ImportSource.OYAMA,
+        )
+
+        assertNull(result.medicationDoses.single().patchRemovedAtEpochMillis)
+        assertEquals(listOf("off"), result.warnings.map { it.externalId })
+    }
+
+    // Kira 2.6.5: a removal naming no patch skips a patch whose wear time ended over 24 h before.
+    @Test
+    fun kiraRemovalNamingNoPatch_followsThePlannedWearTimes() {
+        fun on(id: String, timeH: Int, wearH: Int? = 84, ester: String = "E2") =
+            """{ "id": "$id", "route": "patchApply", "timeH": $timeH, "doseMG": 0, "ester": "$ester",
+                 "extras": { "releaseRateUGPerDay": 100${wearH?.let { """, "patchWearH": $it""" }.orEmpty()} } }"""
+        fun off(id: String, timeH: Int, ester: String = "E2") =
+            """{ "id": "$id", "route": "patchRemove", "timeH": $timeH, "doseMG": 0, "ester": "$ester", "extras": {} }"""
+        fun removals(vararg rows: String) =
+            parser.parse(kiraJson(rows.joinToString()), ImportSource.KIRA).medicationDoses
+                .associate { it.provenance.externalId to it.patchRemovedAtEpochMillis?.div(HOUR_MS) }
+
+        // a's wear time ended 72 h before: the removal is b's, and a ends by its plan.
+        assertEquals(mapOf("a" to null, "b" to 1156L), removals(on("a", 1000), on("b", 1084), off("off", 1156)))
+        // Within 24 h after a's wear time it is still a's, the oldest.
+        assertEquals(mapOf("a" to 1100L, "b" to null), removals(on("a", 1000), on("b", 1084), off("off", 1100)))
+        // Past every plan: the newest, up to 240 h after its wear time, and then none.
+        assertEquals(mapOf("a" to null, "b" to 1400L), removals(on("a", 1000), on("b", 1084), off("off", 1400)))
+        assertEquals(mapOf("a" to null, "b" to null), removals(on("a", 1000), on("b", 1084), off("off", 1409)))
+        // A patch with no wear time is on until removed.
+        assertEquals(mapOf("a" to 1900L, "b" to null), removals(on("a", 1000, wearH = null), on("b", 1084), off("off", 1900)))
+        // A patch of the other hormone is not this removal's.
+        assertEquals(
+            mapOf("t" to null, "e" to 1050L),
+            removals(on("t", 1000, wearH = null, ester = "T"), on("e", 1010, wearH = null), off("off", 1050)),
+        )
     }
 
     @Test
