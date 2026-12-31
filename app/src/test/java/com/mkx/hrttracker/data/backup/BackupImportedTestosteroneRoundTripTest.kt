@@ -146,7 +146,9 @@ class BackupImportedTestosteroneRoundTripTest {
                 val route = if (ester == "LEUP" || ester == "TRIP") "injection" else "oral"
                 """{ "id": "$ester", "timeH": 1, "route": "$route", "ester": "$ester", "customName": "A | b", "doseMG": 2.5 }"""
             }
-        val parsed = ExternalImportParser().parse("""{ "format": "kira-hrt", "version": 1, "events": [$rows] }""")
+        val parsed = ExternalImportParser().parse(
+            """{"format":"kira-hrt","meta":{"version":3},"modes":{"transfem":{"events":[$rows],"labResults":[]}}}""",
+        )
         assertEquals(12, parsed.medicationDoses.size)
         val medicines = parsed.medicationDoses.map { dose ->
             val identity = requireNotNull(dose.medicineIdentity)

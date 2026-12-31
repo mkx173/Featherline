@@ -9,14 +9,20 @@ import com.mkx.hrttracker.data.backup.toValidatedSnapshot
 import com.mkx.hrttracker.data.local.BloodTestPanelEntity
 import com.mkx.hrttracker.data.local.BloodTestResultEntity
 import com.mkx.hrttracker.data.local.DatabaseHolder
+import com.mkx.hrttracker.data.local.E2CalibrationMetadataEntity
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
+import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.toEntity
 import com.mkx.hrttracker.data.repository.toMedicationLogEntryModel
 import com.mkx.hrttracker.data.repository.toMedicineModelStrict
+import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
+import com.mkx.hrttracker.model.bloodtest.BloodTestResultInput
+import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.DoseInstructionKind
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.firstRemovalAfter
@@ -31,6 +37,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -68,17 +75,17 @@ class ExternalImportServiceTest {
 
         every { databaseHolder.get() } returns database
         coEvery {
-            databaseHolder.withTransaction<ExternalImportCommitResult>(any())
+            databaseHolder.withTransaction<Any?>(any())
         } coAnswers {
             database.withTransaction {
-                firstArg<suspend (HrtTrackerDatabase) -> ExternalImportCommitResult>()
+                firstArg<suspend (HrtTrackerDatabase) -> Any?>()
                     .invoke(database)
             }
         }
         coEvery {
-            homeSnapshotRepository.runHomeDataMutation<ExternalImportCommitResult>(any())
+            homeSnapshotRepository.runHomeDataMutation<Any?>(any())
         } coAnswers {
-            firstArg<suspend () -> ExternalImportCommitResult>().invoke()
+            firstArg<suspend () -> Any?>().invoke()
         }
 
         service = ExternalImportService(
@@ -393,7 +400,7 @@ class ExternalImportServiceTest {
             """.trimIndent(),
             ImportSource.HRT_RECORDER to """
                 { $common, "doseTemplates": [], "medicationPlans": [], "planDoseRecords": [], "pillBottles": [],
-                  "hrtRecorder": { "platform": "android-native", "version": "2.1.24", "versionCode": 124 } }
+                  "hrtRecorder": { "platform": "android-native", "version": "2.1.22", "versionCode": 122 } }
             """.trimIndent(),
         )
         for ((source, json) in exports) {
@@ -650,6 +657,93 @@ class ExternalImportServiceTest {
     }
 
     @Test
+    fun sameFileRestoresEditorChangesAndReportsThemForEverySource() = runTest {
+        every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
+        val logs = MedicationLogRepository(databaseHolder, homeSnapshotRepository, mockk(), backgroundScope)
+        val labs = BloodTestRepository(databaseHolder, logs, homeSnapshotRepository)
+        val custom = labs.saveCustomAnalyte(null, "A", "Added test", "U", NOW)
+        val draw = """{"id":"lab","timeH":3,"unit":"pg/ml","concValue":120,"analyte":"E2"}"""
+        val event = """"id":"dose","timeH":1,"route":"oral","ester":"E2","doseMG":2"""
+        val rows = """"events":[{$event}],"labResults":[$draw]"""
+        val modes = """"modes":{"transfem":{$rows},"transmasc":{"events":[],"labResults":[]}}"""
+        val files = mapOf(
+            ImportSource.TRANSMTF to """{"meta":{"version":2},"gelProducts":[],$rows}""",
+            ImportSource.OYAMA to """{"meta":{"version":2},$modes}""",
+            ImportSource.KIRA to """{"format":"kira-hrt","meta":{"version":3},$modes}""",
+            ImportSource.HRT_RECORDER to """{"meta":{"version":2},"hrtRecorder":{"platform":"android-native"},
+                "events":[{$event,"category":"estradiol","compound":"E2"}],"labResults":[$draw]}""",
+        )
+        for ((source, file) in files) {
+            val app = checkNotNull(source.app).storageValue
+            suspend fun preview() = service.buildPreview(file, NOW, source)
+            suspend fun dose() = database.medicationLogDao().getImportedEntry(app, "dose")!!
+            suspend fun panel() = database.bloodTestDao().getImportedPanels(app).single()
+            service.commit(preview(), NOW)
+            val original = panel()
+            val before = dose()
+            logs.saveEntry(
+                uuid = UUID.fromString(before.uuid), medicineUuid = UUID.fromString(before.medicineUuid),
+                applicationType = MedicationApplicationType.ORAL, doseInstruction = DoseInstruction.TabletFraction(1, 1),
+                sourceGroupUuid = null, appliedAt = Instant.ofEpochSecond(7200),
+            )
+            labs.savePanel(
+                uuid = UUID.fromString(original.panel.uuid), collectedAt = Instant.ofEpochSecond(10800),
+                collectedAtTimeZoneId = original.panel.collectedAtTimeZoneId, notes = "Edited",
+                results = listOf(
+                    BloodTestResultInput.Custom(UUID.fromString(original.results.single().uuid), custom, 8.0),
+                    BloodTestResultInput.Builtin(analyteKey = BloodAnalyteKey.E2, unit = BloodUnitKey.PG_ML, value = 99.0),
+                ),
+            )
+            val edited = preview()
+            assertEquals(1, edited.medicationRowsToUpdate)
+            assertEquals(1, edited.labRowsToUpdate)
+            assertEquals(1, edited.labRowsToRemove)
+            val imported = service.commit(edited, NOW.plusSeconds(60))
+            assertEquals(1, imported.medicationRowsUpdated)
+            assertEquals(1, imported.labRowsUpdated)
+            assertEquals(1, imported.labRowsRemoved)
+            assertEquals(before, dose())
+            assertEquals(original.results, panel().results)
+            assertEquals("Edited", panel().panel.notes)
+            assertEquals(7_200_000L, panel().panel.timeSinceLastEstradiolDoseMillis)
+            val again = preview()
+            assertEquals(1 to 1, again.medicationRowsUnchanged to again.labRowsUnchanged)
+        }
+        assertEquals(4, database.bloodTestDao().getPanels().size)
+        assertEquals(custom, labs.getCustomAnalytes().single().uuid)
+    }
+
+    @Test
+    fun localNotesSurviveReimportAndOnlyRetimingClearsReview() = runTest {
+        val file = kiraHormone("e2", "E2", "pg/ml")
+        importKiraLabs(file)
+        val dao = database.bloodTestDao()
+        val id = dao.getImportedResults("kira").single().uuid
+        val calibration = database.pkCalibrationDao()
+        calibration.upsertMetadata(E2CalibrationMetadataEntity(id, "REVIEWED", NOW.toEpochMilli()))
+        dao.upsertPanel(kiraPanel().copy(notes = "Added locally"))
+        assertEquals(1, importKiraLabs(file).labRowsUnchanged)
+        assertEquals("Added locally", kiraPanel().notes)
+        assertEquals("REVIEWED", calibration.getMetadata(id)?.disposition)
+        dao.upsertPanel(kiraPanel().copy(collectedAtInstantEpochMillis = 1))
+        assertEquals(1, importKiraLabs(file).labRowsUpdated)
+        assertEquals("Added locally", kiraPanel().notes)
+        assertNull(calibration.getMetadata(id))
+    }
+
+    @Test
+    fun movingAnImportedDrawAlsoRemovesLocalAdditionsFromItsVacatedPanel() = runTest {
+        importKiraLabs(kiraMonitoring("draw", """"lh": 5"""))
+        database.bloodTestDao().upsertPanel(kiraPanel().copy(notes = "Fasting"))
+        database.bloodTestDao().insertResults(listOf(addedInApp(kiraPanel().uuid, "t", 1)))
+        val result = importKiraLabs(kiraMonitoring("draw", """"fsh": 6""", timeH = 3))
+        assertEquals(2, result.labRowsRemoved)
+        assertEquals(setOf("fsh" to 6.0), storedKiraLabs())
+        assertEquals("Fasting", kiraPanel().notes)
+        assertEquals(1, database.bloodTestDao().getPanels().size)
+    }
+
+    @Test
     fun reimportReplacesAResultAddedInTheAppOfTheSameAnalyte() = runTest {
         service.commit(service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 120)), now = NOW)
         val importedPanel = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
@@ -689,6 +783,8 @@ class ExternalImportServiceTest {
         val oldPanel = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 3_600_000L))
         val oldImportedResult = oldPanel.results.single()
         val targetPanel = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
+        database.bloodTestDao().upsertPanel(oldPanel.panel.copy(notes = "Before dose"))
+        database.bloodTestDao().upsertPanel(targetPanel.panel.copy(notes = "Fasting"))
         database.bloodTestDao().deleteResultsForPanel(targetPanel.panel.uuid)
         database.bloodTestDao().insertResults(listOf(addedInApp(targetPanel.panel.uuid, analyte = "e2")))
 
@@ -704,6 +800,7 @@ class ExternalImportServiceTest {
         // The same row, in the panel of its new time; the one it left is empty and gone.
         val moved = database.bloodTestDao().getPanels().single()
         assertEquals(targetPanel.panel.uuid, moved.panel.uuid)
+        assertEquals("Fasting\n\nBefore dose", moved.panel.notes)
         assertEquals(listOf(oldImportedResult.uuid to 125.0), moved.results.map { it.uuid to it.value })
     }
 
@@ -719,8 +816,8 @@ class ExternalImportServiceTest {
         // The file again, unchanged: the panel still becomes the file's.
         val preview = service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 120), now = NOW.plusSeconds(60))
 
-        assertEquals(0, preview.labRowsToUpdate)
-        assertEquals(1, preview.labRowsUnchanged)
+        assertEquals(1, preview.labRowsToUpdate)
+        assertEquals(0, preview.labRowsUnchanged)
         assertEquals(1, preview.labRowsToRemove)
 
         service.commit(preview, now = NOW.plusSeconds(60))
@@ -781,31 +878,48 @@ class ExternalImportServiceTest {
 
     @Test
     fun correctedRemovalUpdatesTheSamePatchForEachSource() = runTest {
-        fun exports(offHour: Int): Map<ImportSource, String> {
+        fun exports(offHour: Int?): Map<ImportSource, String> {
             val on = """"id":"on","route":"patchApply","timeH":100,"ester":"E2","doseMG":1"""
             val off = """"id":"off","route":"patchRemove","timeH":$offHour,"ester":"E2","doseMG":0"""
+            fun removal(extra: String = "") = if (offHour == null) "" else ", {$off$extra}"
             return mapOf(
                 ImportSource.TRANSMTF to """
                     {"gelProducts":[], "events":[
-                      {$on,"extras":{"patchInstanceId":42}}, {$off,"extras":{"patchRemovalFor":"42"}}
+                      {$on,"extras":{"patchInstanceId":42}}${removal(""","extras":{"patchRemovalFor":"42"}""")}
                     ]}
                 """.trimIndent(),
                 ImportSource.OYAMA to """
                     {"modes":{"transfem":{"events":[
-                      {$on,"extras":{"patchWearH":84}}, {$off}
+                      {$on,"extras":{"patchWearH":84}}${removal()}
+                    ]}}}
+                """.trimIndent(),
+                ImportSource.KIRA to """
+                    {"format":"kira-hrt", "meta":{"version":3}, "modes":{"transfem":{"events":[
+                      {$on,"extras":{"patchWearH":84}}${removal(""","extras":{"patchRemovalFor":"on"}""")}
                     ]}}}
                 """.trimIndent(),
                 ImportSource.HRT_RECORDER to """
                     {"hrtRecorder":{"platform":"android-native"}, "events":[
-                      {$on,"category":"estradiol","compound":"E2"}, {$off,"category":"estradiol","compound":"E2"}
+                      {$on,"category":"estradiol","compound":"E2"}${removal(""","category":"estradiol","compound":"E2"""")}
                     ]}
                 """.trimIndent(),
             )
         }
 
         val dao = database.medicationLogDao()
+        for ((source, json) in exports(null)) {
+            val app = checkNotNull(source.app).storageValue
+            service.commit(service.buildPreview(json, NOW, source), NOW)
+            val ended = setEndInApp(dao.getImportedEntry(app, "on")!!, removedAtHour = 120)
+            val same = service.buildPreview(json, NOW, source)
+            assertEquals(1, same.medicationRowsUnchanged)
+            service.commit(same, NOW)
+            assertEquals(ended, dao.getImportedEntry(app, "on"))
+        }
         for ((source, json) in exports(180)) {
-            service.commit(service.buildPreview(json, now = NOW, source = source), now = NOW)
+            val preview = service.buildPreview(json, NOW, source)
+            assertEquals(1, preview.medicationRowsToUpdate)
+            assertEquals(1, service.commit(preview, NOW).medicationRowsUpdated)
         }
         // The revised time is later than Oyama's planned end at hour 184.
         for ((source, json) in exports(200)) {
@@ -818,7 +932,7 @@ class ExternalImportServiceTest {
             val corrected = checkNotNull(dao.getImportedEntry(storedSource, "on"))
             assertEquals(original.copy(patchRemovedAtEpochMillis = 200 * 3_600_000L), corrected)
         }
-        assertEquals(3, dao.getEntries().size)
+        assertEquals(4, dao.getEntries().size)
     }
 
     @Test
@@ -1506,12 +1620,19 @@ class ExternalImportServiceTest {
         fun at(hour: Int) = hour * 3_600_000L
 
         import(labs(a = 1, b = 2))
+        val dao = database.bloodTestDao()
+        dao.getPanels().forEach { (panel, results) ->
+            dao.upsertPanel(panel.copy(notes = "Note for ${results.single().importExternalId}"))
+        }
         // Swapped, shifted onto the other's old time, then both at one time: ids say which is which.
         for ((a, b) in listOf(2 to 1, 1 to 3, 3 to 3, 4 to 3)) {
             import(labs(a, b))
             assertEquals(setOf(Triple("lab-a", 100.0, at(a)), Triple("lab-b", 200.0, at(b))), storedLabs())
             assertEquals(2, database.bloodTestDao().getPanels().size)
             assertEquals(2, import(labs(a, b)).labRowsUnchanged)
+            dao.getPanels().forEach { (panel, results) ->
+                assertEquals("Note for ${results.single().importExternalId}", panel.notes)
+            }
         }
     }
 
@@ -1556,15 +1677,14 @@ class ExternalImportServiceTest {
     }
 
     @Test
-    fun commitsTestosteroneInjectionsGelPatchAndOralTuWithTheRouteFlag() = runTest {
+    fun commitsOyamaTestosteroneInjectionGelAndPlanPatch() = runTest {
         val preview = service.buildPreview(
             oyamaJson(
                 events = """
-                    { "id": "tc-sc", "timeH": 10, "route": "sc", "ester": "TC", "doseMG": 60, "extras": {} },
+                    { "id": "tc-im", "timeH": 10, "route": "injection", "ester": "TC", "doseMG": 60, "extras": {} },
                     { "id": "t-gel", "timeH": 20, "route": "gel", "ester": "T", "doseMG": 40.5, "extras": {} },
                     { "id": "t-on", "timeH": 30, "route": "patchApply", "ester": "T", "doseMG": 0, "extras": { "releaseRateUGPerDay": 4000, "patchWearH": 24 } },
-                    { "id": "t-off", "timeH": 54, "route": "patchRemove", "ester": "T", "doseMG": 0, "extras": {} },
-                    { "id": "tu-oral", "timeH": 60, "route": "oral", "ester": "TU", "doseMG": 225, "extras": {} }
+                    { "id": "t-off", "timeH": 54, "route": "patchRemove", "ester": "T", "doseMG": 0, "extras": {} }
                 """.trimIndent(),
                 labs = "",
             ),
@@ -1575,12 +1695,11 @@ class ExternalImportServiceTest {
         assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
 
         val entries = database.medicationLogDao().getEntries().associateBy { it.importExternalId }
-        assertEquals(setOf("tc-sc", "t-gel", "t-on", "tu-oral"), entries.keys)
-        assertEquals("TESTOSTERONE", entries.getValue("tc-sc").category)
-        assertEquals(true, entries.getValue("tc-sc").isSubcutaneous)
+        assertEquals(setOf("tc-im", "t-gel", "t-on"), entries.keys)
+        assertEquals("TESTOSTERONE", entries.getValue("tc-im").category)
+        assertEquals(false, entries.getValue("tc-im").isSubcutaneous)
         assertEquals("TESTOSTERONE", entries.getValue("t-gel").category)
         assertEquals(54 * 3_600_000L, entries.getValue("t-on").patchRemovedAtEpochMillis)
-        assertEquals("TESTOSTERONE", entries.getValue("tu-oral").category)
     }
 
     @Test
@@ -1680,7 +1799,7 @@ class ExternalImportServiceTest {
     fun aBackupOfImportedKiraRecordsRestores() = runTest {
         val kira = """
             {
-              "format": "kira-hrt", "version": 1,
+              "format": "kira-hrt", "meta": {"version":3}, "modes": {"transfem": {
               "events": [
                 { "id": "oral", "timeH": 1, "route": "oral", "ester": "E2", "doseMG": 2, "recorded_tz": "Asia/Tokyo" },
                 { "id": "p4", "timeH": 2, "route": "oral", "ester": "P4", "doseMG": 100 },
@@ -1690,7 +1809,7 @@ class ExternalImportServiceTest {
               "labResults": [
                 { "id": "draw", "timeH": 4, "concValue": 120, "unit": "pg/ml", "analyte": "E2", "prolactin": 9, "recorded_tz": "Asia/Tokyo" }
               ]
-            }
+            } } }
         """.trimIndent()
         service.commit(service.buildPreview(kira, NOW, ImportSource.KIRA), NOW)
 
@@ -1719,7 +1838,7 @@ class ExternalImportServiceTest {
         val events = """{ "id": "dose-a", "timeH": 1, "route": "oral", "ester": "E2", "doseMG": 2 }"""
         val lab = """{ "id": "lab-a", "timeH": 2, "unit": "pg/ml", "concValue": 120 }"""
         val oyama = oyamaJson(events, lab)
-        val kira = """{ "format": "kira-hrt", "version": 1, "events": [$events], "labResults": [$lab] }"""
+        val kira = kiraJson(events, lab)
 
         val first = service.buildPreview(oyama, NOW)
         assertNull(first.overlap)
@@ -1742,13 +1861,13 @@ class ExternalImportServiceTest {
         val entry = database.medicationLogDao().getEntries().single().uuid
         val panel = database.bloodTestDao().getPanels().single().panel.uuid
         val kira = """
-            { "format": "kira-hrt", "version": 1,
+            { "format": "kira-hrt", "meta": {"version":3}, "modes": {"transfem": {
               "events": [${dose.replace("dose-a", entry)}],
               "labResults": [
                 { "id": "$panel", "timeH": 2, "unit": "pg/ml", "concValue": 120, "analyte": "E2", "prolactin": 9 },
                 { "id": "$panel-t", "timeH": 2, "unit": "ng/dl", "concValue": 40, "analyte": "T" },
                 { "id": "kiras-own", "timeH": 5, "unit": "pg/ml", "concValue": 90, "analyte": "E2" }
-              ] }
+              ] } } }
         """.trimIndent()
 
         val preview = service.buildPreview(kira, NOW)
@@ -1768,7 +1887,7 @@ class ExternalImportServiceTest {
         val expectedFromKira = ExternalImportOverlap("hrt.mahiro.uk", 1)
 
         service.commit(service.buildPreview(oyamaJson("", lab), NOW), NOW)
-        val kira = service.buildPreview(kiraLabJson(lab), NOW)
+        val kira = service.buildPreview(kiraJson("", lab), NOW)
         assertEquals(2, kira.labRowsToCreate)
         assertEquals(expectedFromKira, kira.overlap)
 
@@ -1777,6 +1896,21 @@ class ExternalImportServiceTest {
         assertEquals(ExternalImportOverlap("Kira HRT Tracker", 1), service.buildPreview(oyamaJson("", lab), NOW).overlap)
         // An Oyama row named as Kira's LH is stored is another record.
         assertNull(service.buildPreview(oyamaJson("", lab.replace("draw#lh", "draw##lh#lh")), NOW).overlap)
+    }
+
+    @Test
+    fun malformedKiraDrawCannotEraseEarlierReadings() = runTest {
+        importKiraLabs(kiraMonitoring("draw", """"lh": 5"""))
+        val stored = database.bloodTestDao().getPanels()
+        for (bad in listOf(
+            """{"id":"draw","timeH":2,"concValue":-1,"unit":"pg/ml","analyte":"E2"}""",
+            kiraMonitoring("draw", """"fsh": "bad""""),
+        )) {
+            val result = importKiraLabs(bad)
+            assertEquals(1, result.warnings.skippedRows().size)
+            assertEquals(0, result.labRowsRemoved)
+            assertEquals(stored, database.bloodTestDao().getPanels())
+        }
     }
 
     @Test
@@ -1875,7 +2009,7 @@ class ExternalImportServiceTest {
 
     /** Imports, and checks the review said what the import did. */
     private suspend fun importKiraLabs(vararg labs: String): ExternalImportCommitResult {
-        val preview = service.buildPreview(kiraLabJson(labs.joinToString()), NOW, ImportSource.KIRA)
+        val preview = service.buildPreview(kiraJson("", labs.joinToString()), NOW, ImportSource.KIRA)
         val result = service.commit(preview, NOW)
         assertEquals(
             listOf(preview.labRowsToCreate, preview.labRowsToUpdate, preview.labRowsUnchanged, preview.labRowsToRemove),
@@ -1895,7 +2029,12 @@ class ExternalImportServiceTest {
 
     private suspend fun kiraPanel() = database.bloodTestDao().getImportedPanels("kira").single().panel
 
-    private fun kiraLabJson(labs: String) = """{ "format": "kira-hrt", "version": 1, "labResults": [$labs] }"""
+    private fun kiraJson(events: String, labs: String) = """
+        { "format":"kira-hrt", "meta":{"version":3}, "modes":{
+            "transfem":{"events":[$events],"labResults":[$labs]},
+            "transmasc":{"events":[],"labResults":[]}
+        }}
+    """.trimIndent()
 
     private fun transmtfJson(
         events: String,
@@ -1917,9 +2056,8 @@ class ExternalImportServiceTest {
     ): String {
         return """
             {
-              "doseTemplates": [],
-              "events": [${events.trim()}],
-              "labResults": [${labs.trim()}]
+              "meta": { "version": 2 },
+              "modes": { "transfem": { "events": [${events.trim()}], "labResults": [${labs.trim()}] } }
             }
         """.trimIndent()
     }
