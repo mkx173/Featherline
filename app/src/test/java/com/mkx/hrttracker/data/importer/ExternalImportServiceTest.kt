@@ -732,15 +732,49 @@ class ExternalImportServiceTest {
     }
 
     @Test
-    fun movingAnImportedDrawAlsoRemovesLocalAdditionsFromItsVacatedPanel() = runTest {
+    fun movingAnImportedDrawTakesItsNoteAndResultsAddedInTheAppAlong() = runTest {
         importKiraLabs(kiraMonitoring("draw", """"lh": 5"""))
         database.bloodTestDao().upsertPanel(kiraPanel().copy(notes = "Fasting"))
-        database.bloodTestDao().insertResults(listOf(addedInApp(kiraPanel().uuid, "t", 1)))
+        val added = addedInApp(kiraPanel().uuid, "t", 1)
+        database.bloodTestDao().insertResults(listOf(added))
+
         val result = importKiraLabs(kiraMonitoring("draw", """"fsh": 6""", timeH = 3))
-        assertEquals(2, result.labRowsRemoved)
-        assertEquals(setOf("fsh" to 6.0), storedKiraLabs())
-        assertEquals("Fasting", kiraPanel().notes)
-        assertEquals(1, database.bloodTestDao().getPanels().size)
+
+        assertEquals(1, result.labRowsRemoved)
+        val panel = database.bloodTestDao().getPanels().single()
+        assertEquals("Fasting", panel.panel.notes)
+        assertEquals(
+            listOf("draw#fsh" to 6.0, null to 5.0),
+            panel.results.sortedBy { it.displayOrder }.map { it.importExternalId to it.value },
+        )
+        assertEquals(added.copy(panelUuid = panel.panel.uuid), panel.results.single { it.uuid == added.uuid })
+    }
+
+    @Test
+    fun resultsAddedInTheAppFollowDrawsThatSwapTimesAndNoneIsLostWhenTheyMeet() = runTest {
+        val dao = database.bloodTestDao()
+        suspend fun import(timeA: Int, timeB: Int) =
+            importKiraLabs(kiraMonitoring("a", """"lh": 5""", timeA), kiraMonitoring("b", """"fsh": 6""", timeB))
+        suspend fun stored() = dao.getPanels().associate { (panel, results) ->
+            panel.collectedAtInstantEpochMillis / 3_600_000L to
+                results.sortedBy { it.displayOrder }.map { it.importExternalId ?: it.uuid }
+        }
+        import(timeA = 1, timeB = 2)
+        // Testosterone, added to both.
+        dao.getPanels().forEach { (panel, results) ->
+            val uuid = "added to ${results.single().importExternalId}"
+            dao.insertResults(listOf(addedInApp(panel.uuid, "t", 1).copy(uuid = uuid)))
+        }
+
+        assertEquals(0, import(timeA = 2, timeB = 1).labRowsRemoved)
+        assertEquals(mapOf(2L to listOf("a#lh", "added to a#lh"), 1L to listOf("b#fsh", "added to b#fsh")), stored())
+
+        // One panel holds one testosterone result: the other stays where it was.
+        assertEquals(0, import(timeA = 2, timeB = 2).labRowsRemoved)
+        val met = mapOf(2L to listOf("a#lh", "b#fsh", "added to a#lh"), 1L to listOf("added to b#fsh"))
+        assertEquals(met, stored())
+        assertEquals(2, import(timeA = 2, timeB = 2).labRowsUnchanged)
+        assertEquals(met, stored())
     }
 
     @Test
@@ -805,27 +839,28 @@ class ExternalImportServiceTest {
     }
 
     @Test
-    fun reimportDeletesAResultAddedInTheAppOfAnotherAnalyte() = runTest {
+    fun reimportKeepsAResultAddedInTheAppOfAnotherAnalyte() = runTest {
         service.commit(service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 120)), now = NOW)
-        val importedPanel = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
-        val importedResult = importedPanel.results.single()
-        database.bloodTestDao().insertResults(
-            listOf(addedInApp(importedPanel.panel.uuid, analyte = "t", displayOrder = 1)),
+        val dao = database.bloodTestDao()
+        val panelUuid = checkNotNull(dao.getImportedPanel("transmtf", 7_200_000L)).panel.uuid
+        dao.insertResults(listOf(addedInApp(panelUuid, analyte = "t", displayOrder = 1)))
+        val before = dao.getPanels()
+
+        // The file again, unchanged: nothing to change.
+        val same = service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 120), now = NOW.plusSeconds(60))
+        assertEquals(Triple(0, 1, 0), Triple(same.labRowsToUpdate, same.labRowsUnchanged, same.labRowsToRemove))
+        service.commit(same, now = NOW.plusSeconds(60))
+        assertEquals(before, dao.getPanels())
+
+        // The file's own result follows the file, and the added one stays.
+        val changed = service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 125), now = NOW.plusSeconds(60))
+        assertEquals(Triple(1, 0, 0), Triple(changed.labRowsToUpdate, changed.labRowsUnchanged, changed.labRowsToRemove))
+        service.commit(changed, now = NOW.plusSeconds(60))
+        assertEquals(
+            listOf("lab-a" to 125.0, null to 5.0),
+            dao.getPanels().single().results.sortedBy { it.displayOrder }.map { it.importExternalId to it.value },
         )
-
-        // The file again, unchanged: the panel still becomes the file's.
-        val preview = service.buildPreview(transmtfLab("lab-a", timeH = 2, value = 120), now = NOW.plusSeconds(60))
-
-        assertEquals(1, preview.labRowsToUpdate)
-        assertEquals(0, preview.labRowsUnchanged)
-        assertEquals(1, preview.labRowsToRemove)
-
-        service.commit(preview, now = NOW.plusSeconds(60))
-
-        val panelAfter = checkNotNull(database.bloodTestDao().getImportedPanel("transmtf", 7_200_000L))
-        assertEquals(listOf(importedResult), panelAfter.results)
     }
-
 
     private fun transmtfLab(id: String, timeH: Int, value: Int) = transmtfJson(
         events = "",

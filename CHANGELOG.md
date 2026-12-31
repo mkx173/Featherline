@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Backups made with this version can only be restored by this version or later.
 - A patch with a removal time of its own ends at that time, also when a “Remove patch” record comes before it.
+- Importing a file again replaces a result you added to an imported blood test when the file has a result of the same analyte for it. Before, the file’s result was skipped. Other results you added stay, and move along when the test’s time was changed in the other tracker.
 - Importing from HRT Recorder skips injections of plain estradiol, rather than of an ester such as estradiol valerate. The app has no such medication, and its estimate counted those doses as nothing.
 
 ### Fixed

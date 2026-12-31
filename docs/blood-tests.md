@@ -192,10 +192,12 @@ the same collection time, whose `importPanelKey` is the next free
 millisecond. The rows already stored at their time stay in their panels,
 so importing the file again changes nothing.
 
-An imported panel is the file's. Importing the file again overwrites an
-imported result that was edited in the app, and when it writes a row to
-a panel, every result the user added to that panel is deleted, of any
-analyte; the review counts those as removed. Existing user-created panels with the same
+Importing a file again overwrites an imported result that was edited in
+the app. A result the user added to an imported panel stays, listed after
+the file's, and so do the panel's notes; both go along when the source
+moves the whole draw to another time. The exception is an added result of
+an analyte the file has for that panel: the file's replaces it, and the
+review counts it as removed. Existing user-created panels with the same
 collection time are ignored because they have null import provenance.
 Empty imported panels left behind after a moved result are deleted by
 the importer cleanup helper.

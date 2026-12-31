@@ -502,8 +502,8 @@ class ExternalImportService @Inject constructor(
      * [droppedExternalIds] are tests their source record no longer holds. Results stored under
      * them go before any row is placed.
      *
-     * A panel the file writes to becomes the file's: results added to it in the app are deleted,
-     * as an edit of an imported result is overwritten.
+     * A result added in the app to an imported panel stays, and goes along when its draw moves
+     * ([carryDrawAdditions]). One of an analyte the file has for that panel is replaced by the file's.
      */
     private suspend fun planLabReconciliation(
         bloodTestDao: BloodTestDao,
@@ -606,38 +606,28 @@ class ExternalImportService @Inject constructor(
             targetState.results += resultEntity
         }
 
-        // Replace local additions on panels receiving file rows. When a draw moves, also clean
-        // up its old panel unless it still holds imported readings outside this file.
-        val addedInAppResults = affectedPanelUuids.flatMap { uuid ->
+        carryDrawAdditions(sourceApp, originalResultsByUuid.values, panelStatesByUuid)
+        // A panel holds one result per analyte: the file's, over one added in the app.
+        val replacedResults = affectedPanelUuids.flatMap { uuid ->
             val state = panelStatesByUuid[uuid] ?: return@flatMap emptyList()
-            if (uuid !in targetPanelUuids && state.results.any { !it.isUserOwned() }) return@flatMap emptyList()
-            state.results.filter { it.isUserOwned() }.also { state.results.removeAll(it) }
+            state.results.filter { result ->
+                result.isUserOwned() && state.results.any { !it.isUserOwned() && it.isSameAnalyteAs(result) }
+            }.also { state.results.removeAll(it) }
         }
-        val panelsWithAdditions = addedInAppResults.mapTo(hashSetOf()) { it.panelUuid }
 
-        // Recompute the desired imported-result rows for every affected panel,
+        // Recompute the desired result rows for every affected panel,
         // then keep only those that differ from the stored row (new, value-changed,
         // or displayOrder-shifted). Identical rows are dropped so an unchanged
-        // re-import writes nothing. The file's rows are in its order, after other records'.
+        // re-import writes nothing. The file's rows are in its order, after other
+        // records' and before the ones added in the app.
         val fileOrder = labResults.withIndex().associate { (index, row) -> row.provenance.externalId to index }
         val orderedResults = affectedPanelUuids.flatMap { panelUuid ->
             val state = panelStatesByUuid[panelUuid] ?: return@flatMap emptyList<BloodTestResultEntity>()
-            val userOwnedMaxDisplayOrder = state.results
-                .filter { result -> result.isUserOwned() }
-                .maxOfOrNull(BloodTestResultEntity::displayOrder)
-            val firstImportedDisplayOrder = (userOwnedMaxDisplayOrder ?: -1) + 1
-            state.results
-                .filterNot { result -> result.isUserOwned() }
-                .sortedBy { result -> fileOrder[result.importExternalId] ?: -1 }
-                .mapIndexed { index, result ->
-                    result.copy(
-                        panelUuid = panelUuid,
-                        displayOrder = firstImportedDisplayOrder + index,
-                    )
-                }
+            val (added, imported) = state.results.partition { result -> result.isUserOwned() }
+            (imported.sortedBy { result -> fileOrder[result.importExternalId] ?: -1 } + added)
+                .mapIndexed { index, result -> result.copy(panelUuid = panelUuid, displayOrder = index) }
         }
         val resultsToUpsert = orderedResults.filter { originalResultsByUuid[it.uuid] != it }
-        preserveDrawNotes(sourceApp, originalResultsByUuid.values, orderedResults, panelStatesByUuid)
 
         // Compare the finished panel, including result order and edits that affect the whole draw.
         // Count each existing file result once, even if several of its fields have changed.
@@ -650,7 +640,7 @@ class ExternalImportService @Inject constructor(
                 retimedResultUuids += result.uuid
                 return@count false
             }
-            result.importExternalId in fileOrder && original == result && panel.uuid !in panelsWithAdditions &&
+            result.importExternalId in fileOrder && original == result &&
                 prior?.notes == panel.notes && prior?.collectedAtTimeZoneId == panel.collectedAtTimeZoneId
         }
         val updated = labResults.size - createdExternalIds.size - unchanged
@@ -666,7 +656,7 @@ class ExternalImportService @Inject constructor(
             val original = originalPanelsByUuid[panelUuid]
             val changed = original == null ||
                 original.copy(updatedAtEpochMillis = candidate.updatedAtEpochMillis) != candidate ||
-                panelUuid in panelsWithAdditions || panelUuid in panelUuidsWithResultWrites
+                panelUuid in panelUuidsWithResultWrites
             candidate.takeIf { changed }
         }
 
@@ -677,38 +667,43 @@ class ExternalImportService @Inject constructor(
             panelsToUpsert = panelsToUpsert,
             resultsToUpsert = resultsToUpsert,
             retimedResultUuids = retimedResultUuids,
-            resultUuidsToDelete = (droppedResults + addedInAppResults).map(BloodTestResultEntity::uuid),
+            resultUuidsToDelete = (droppedResults + replacedResults).map(BloodTestResultEntity::uuid),
         )
     }
 
-    // Notes belong to the local draw. If the source moves the entire draw to another
-    // panel, take its notes along, even when Kira changed which tests the draw holds.
-    private fun preserveDrawNotes(
+    // Notes and results added in the app belong to the local draw. If the source moves the entire
+    // draw to another panel, take them along, even when Kira changed which tests the draw holds.
+    private fun carryDrawAdditions(
         sourceApp: String,
         originalResults: Collection<BloodTestResultEntity>,
-        finalResults: List<BloodTestResultEntity>,
         panels: Map<String, MutableImportedPanel>,
     ) {
-        if (panels.values.none { it.panel.notes != null }) return
         fun drawId(id: String) = if (sourceApp == ExternalTrackerSourceApp.KIRA.storageValue) {
             kiraSourceLabId(id) ?: kiraSourceLabId(id.substringBeforeLast('#'))
         } else id
 
-        val destinations = finalResults.groupBy { it.importExternalId?.let(::drawId) }
-        val incoming = mutableMapOf<String, MutableList<String>>()
-        // Collect moves before appending notes, since two draws can swap times.
-        originalResults.groupBy { it.panelUuid }.forEach { (uuid, results) ->
-            val state = panels[uuid] ?: return@forEach
-            val note = state.panel.notes ?: return@forEach
+        val destinations = panels.values.flatMap { it.results }.groupBy { it.importExternalId?.let(::drawId) }
+        // Take every draw's additions off before putting any on, since two draws can swap times.
+        originalResults.groupBy { it.panelUuid }.mapNotNull { (uuid, results) ->
+            val from = panels[uuid] ?: return@mapNotNull null
             val targets = results.mapNotNull { it.importExternalId?.let(::drawId) }
                 .flatMap { destinations[it].orEmpty() }.map { it.panelUuid }
-            if (targets.isEmpty() || uuid in targets) return@forEach
-            incoming.getOrPut(targets.first()) { mutableListOf() }.add(note)
-            state.panel = state.panel.copy(notes = null)
-        }
-        incoming.forEach { (uuid, notes) ->
-            val state = panels.getValue(uuid)
-            state.panel = state.panel.copy(notes = (listOfNotNull(state.panel.notes) + notes).joinToString("\n\n"))
+            if (targets.isEmpty() || uuid in targets) return@mapNotNull null
+            val note = from.panel.notes
+            val added = from.results.filter { it.isUserOwned() }
+            from.panel = from.panel.copy(notes = null)
+            from.results.removeAll(added)
+            Triple(from, panels.getValue(targets.first()), note to added)
+        }.forEach { (from, to, additions) ->
+            val (note, added) = additions
+            if (note != null) {
+                to.panel = to.panel.copy(notes = listOfNotNull(to.panel.notes, note).joinToString("\n\n"))
+            }
+            added.forEach { result ->
+                // Where one was added to that draw too, this one stays behind in its own panel.
+                val taken = to.results.any { it.isUserOwned() && it.isSameAnalyteAs(result) }
+                (if (taken) from else to).results += result
+            }
         }
     }
 
@@ -751,8 +746,11 @@ class ExternalImportService @Inject constructor(
         return importSourceApp == null && importExternalId == null
     }
 
-    // The schema allows one result per analyte per panel. One added in the app does not count: it
-    // is deleted when the file writes to its panel.
+    private fun BloodTestResultEntity.isSameAnalyteAs(other: BloodTestResultEntity): Boolean =
+        builtinAnalyteKey == other.builtinAnalyteKey && customAnalyteUuid == other.customAnalyteUuid
+
+    // The schema allows one result per analyte per panel. One added in the app does not count: the
+    // file's replaces it.
     private fun MutableImportedPanel.holdsImported(analyteKey: BloodAnalyteKey): Boolean =
         results.any { result -> !result.isUserOwned() && result.builtinAnalyteKey == analyteKey.storageValue }
 

@@ -101,7 +101,7 @@ data class ExternalImportPreview(
     val labRowsToUpdate: Int,
     val labRowsUnchanged: Int,
     // Results imported before of tests their record no longer holds, and results added in the
-    // app to a panel the file writes to.
+    // app of an analyte the file has for their panel.
     val labRowsToRemove: Int = 0,
     val importedMedicinesToCreate: List<ImportedMedicineIdentity>,
     val importedMedicinesToReuse: List<ImportedMedicineIdentity>,
