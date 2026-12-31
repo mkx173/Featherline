@@ -898,23 +898,23 @@ private val ExternalTrackerSourceApp.label: String
 private fun MedicationLogEntryEntity.appliedAt(): Instant = Instant.ofEpochMilli(appliedAtEpochMillis)
 
 /**
- * This imported patch, keeping the end that was set in the app on [existing], the record it
- * replaces (Remove now, Remove automatically, Still wearing it), unless the file gives it a
- * removal time: a wear time planned in the file is no removal. An end an earlier import gave it is
- * the file's to change or take away. Where it is not known which it was, an end is kept.
+ * This imported patch, keeping what was set in the app on [existing], the record it replaces, and
+ * the file does not have: a removal time where the file has none, a wear time where it has neither.
+ * An end an earlier import gave it is the file's to change or take away. Where it is not known
+ * which it was, an end is kept.
  */
 private fun MedicationLogEntryEntity.keepingEndOf(existing: MedicationLogEntryEntity?): MedicationLogEntryEntity {
     if (applicationType != MedicationApplicationType.PATCH_ON.name) return this
     val asInFile = copy(patchEndImported = true)
     if (existing == null || patchRemovedAtEpochMillis != null || existing.patchEndImported == true) return asInFile
     val storedRemoval = existing.patchRemovedAtEpochMillis
-    // The file now puts the patch on after it was removed.
-    if (storedRemoval != null && storedRemoval < appliedAtEpochMillis) return asInFile
-    if (existing.patchEndImported == null && storedRemoval == null &&
-        (existing.patchWearHours == null || existing.patchWearHours == patchWearHours)
-    ) {
-        return asInFile
+    val addedInApp = if (storedRemoval != null) {
+        // Not when the file now puts the patch on after it was removed.
+        storedRemoval >= appliedAtEpochMillis
+    } else {
+        patchWearHours == null && existing.patchWearHours != null
     }
+    if (!addedInApp) return asInFile
     return copy(
         patchRemovedAtEpochMillis = storedRemoval,
         patchWearHours = existing.patchWearHours,

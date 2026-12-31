@@ -838,7 +838,7 @@ class ExternalImportParser @Inject constructor() {
             ?: number(fields["dose"])
             ?: number(fields["amountMg"])
 
-        if (!isEstrogenCompatibleWithRoute(sourceApp, route, compoundKey)) {
+        if (!isEstrogenCompatibleWithRoute(route, compoundKey)) {
             warnings.addWarning(
                 reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                 externalId = externalId,
@@ -1662,7 +1662,6 @@ class ExternalImportParser @Inject constructor() {
     }
 
     private fun isEstrogenCompatibleWithRoute(
-        sourceApp: ExternalTrackerSourceApp,
         route: ExternalRoute,
         compoundKey: MedicationKey,
     ): Boolean {
@@ -1672,9 +1671,8 @@ class ExternalImportParser @Inject constructor() {
             -> compoundKey == MedicationKey.ESTRADIOL ||
                     compoundKey == MedicationKey.ESTRADIOL_VALERATE
 
-            ExternalRoute.INJECTION -> if (compoundKey == MedicationKey.ESTRADIOL) {
-                sourceApp == ExternalTrackerSourceApp.NOMTF
-            } else compoundKey in setOf(
+            // HRT Recorder also has plain estradiol. Featherline has only esters, and no curve for it.
+            ExternalRoute.INJECTION -> compoundKey in setOf(
                 MedicationKey.ESTRADIOL_VALERATE,
                 MedicationKey.ESTRADIOL_BENZOATE,
                 MedicationKey.ESTRADIOL_CYPIONATE,

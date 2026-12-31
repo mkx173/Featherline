@@ -557,9 +557,9 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun noMtfReconstructsEachEsterDoseAndSkipsUnsupportedEpp() {
+    fun noMtfReconstructsEachEsterDoseAndSkipsInjectionsTheAppDoesNotHave() {
         val masses = mapOf("EV" to 356.50, "EB" to 376.50, "EC" to 396.58, "EN" to 384.56, "EU" to 440.66,
-            "TC" to 412.61, "TE" to 400.59, "TU" to 456.70, "EPP" to 404.55)
+            "TC" to 412.61, "TE" to 400.59, "TU" to 456.70, "EPP" to 404.55, "E2" to 272.38)
         val rows = masses.entries.joinToString { (ester, mass) ->
             val testosterone = ester.startsWith("T")
             val category = if (testosterone) "testosterone" else "estradiol"
@@ -567,8 +567,8 @@ class ExternalImportParserTest {
             """{"id":"$ester","route":"injection","timeH":1,"doseMG":$active,"category":"$category","compound":"$ester"}"""
         }
         val parsed = parser.parse("""{"hrtRecorder":{"platform":"android-native"},"events":[$rows]}""")
-        assertEquals(listOf("EPP"), parsed.warnings.map { it.externalId })
-        assertEquals(masses.keys - "EPP", parsed.medicationDoses.map { it.provenance.externalId }.toSet())
+        assertEquals(listOf("EPP", "E2"), parsed.warnings.skippedRows().map { it.externalId })
+        assertEquals(masses.keys - setOf("EPP", "E2"), parsed.medicationDoses.map { it.provenance.externalId }.toSet())
         parsed.medicationDoses.forEach {
             val dose = assertIs<MedicinePreparation.ImportedInjection>(it.medicineIdentity!!.preparation)
             assertEquals(5.0, dose.administeredMg, 1e-9)

@@ -285,8 +285,9 @@ too, from the removal its source pairs with the patch
 (`PatchRemovalPairing.kt`). `patchEndImported` (v18) says whether an imported patch's
 end, its wear and removal times or having neither, is the file's; the DAO's two updates
 of them set it to false when they change that end. A re-import then follows the file,
-except that an end set in the app stays when the file gives the patch no removal, even
-if it plans a wear time. Null is a patch imported before v18: an end it has is kept.
+except for what it does not have: a removal time set in the app stays when the file gives the
+patch none, and a wear time set in the app when the file gives it neither. Null is a patch
+imported before v18: an end it has counts as set in the app.
 One rule ends every patch (`patchEnd`): at its removal time when it has one, whatever
 else is recorded; otherwise at its wear time, or at the first
 "Remove patch" (PATCH_OFF) record after it went on when that comes sooner

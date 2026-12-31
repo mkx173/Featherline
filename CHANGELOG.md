@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Backups made with this version can only be restored by this version or later.
 - A patch with a removal time of its own ends at that time, also when a “Remove patch” record comes before it.
-- Importing a file again keeps a removal or wear time you set in the app, unless the file has a removal for that patch. Before, a wear time planned in the file replaced yours.
+- Importing from HRT Recorder skips injections of plain estradiol, rather than of an ester such as estradiol valerate. The app has no such medication, and its estimate counted those doses as nothing.
 
 ### Fixed
 

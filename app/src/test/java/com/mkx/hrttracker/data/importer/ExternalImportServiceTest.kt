@@ -1100,32 +1100,44 @@ class ExternalImportServiceTest {
     }
 
     @Test
-    fun reImportKeepsAnEndSetInTheAppOverAPlannedWearTime() = runTest {
-        fun json(extra: String = "") = oyamaJson(
+    fun reImportFollowsTheFilesWearTimeButKeepsARemovalSetInTheApp() = runTest {
+        fun json(wearH: Int = 168, extra: String = "") = oyamaJson(
             events = """
                 { "id": "on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
-                  "extras": { "releaseRateUGPerDay": 50, "patchWearH": 168 } }$extra
+                  "extras": { "releaseRateUGPerDay": 50, "patchWearH": $wearH } }$extra
             """,
             labs = "",
         )
         val dao = database.medicationLogDao()
         suspend fun stored() = dao.getImportedEntry("oyama", "on")!!
-        service.commit(service.buildPreview(json(), now = NOW), now = NOW)
+        suspend fun import(json: String): Pair<Int, Int> {
+            val preview = service.buildPreview(json, now = NOW)
+            service.commit(preview, now = NOW)
+            return preview.medicationRowsToUpdate to preview.medicationRowsUnchanged
+        }
+        import(json())
         val planned = stored()
         assertEquals(168.0, planned.patchWearHours!!, 0.0)
 
-        // Remove automatically after 48 hours; Remove now, which clears the wear time; Still wearing it.
-        for ((wearHours, removedAtHour) in listOf(48.0 to null, null to 30, null to null)) {
-            val edited = setEndInApp(planned, wearHours, removedAtHour)
-            val same = service.buildPreview(json(), now = NOW)
-            assertEquals(0 to 1, same.medicationRowsToUpdate to same.medicationRowsUnchanged)
-            service.commit(same, now = NOW)
-            assertEquals(edited, stored())
+        // Remove automatically after 48 hours, and Still wearing it: the file has a wear time, and it wins.
+        for (wearHours in listOf(48.0, null)) {
+            setEndInApp(planned, wearHours)
+            assertEquals(1 to 0, import(json()))
+            assertEquals(planned, stored())
+            // Also where whose end it is was not recorded.
+            dao.insertEntry(planned.copy(patchWearHours = 48.0, patchEndImported = null))
+            assertEquals(1 to 0, import(json()))
+            assertEquals(planned, stored())
         }
 
+        // Remove now, which clears the wear time: the file has no removal, so it stays, whatever wear time it plans.
+        val removed = setEndInApp(planned, removedAtHour = 30)
+        assertEquals(0 to 1, import(json()))
+        assertEquals(0 to 1, import(json(wearH = 84)))
+        assertEquals(removed, stored())
+
         // A removal in the file wins over it.
-        val removal = """, { "id": "off", "timeH": 100, "route": "patchRemove", "ester": "E2", "doseMG": 0 }"""
-        service.commit(service.buildPreview(json(removal), now = NOW), now = NOW)
+        import(json(extra = """, { "id": "off", "timeH": 100, "route": "patchRemove", "ester": "E2", "doseMG": 0 }"""))
         assertEquals(100 * 3_600_000L, stored().patchRemovedAtEpochMillis)
     }
 
