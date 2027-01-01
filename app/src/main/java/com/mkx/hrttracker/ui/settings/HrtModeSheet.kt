@@ -19,6 +19,7 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.ui.components.HrtModeOptions
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
+import com.mkx.hrttracker.ui.components.rememberSheetSave
 import com.mkx.hrttracker.ui.hideBottomSheet
 
 /** Chooses the HRT mode: a tap selects, Save applies. */
@@ -26,13 +27,15 @@ import com.mkx.hrttracker.ui.hideBottomSheet
 @Composable
 internal fun HrtModeSheet(
     current: HrtMode,
-    onSave: (HrtMode) -> Unit,
+    /** Returns whether it went through. */
+    onSave: suspend (HrtMode) -> Boolean,
     onDismissRequest: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var choice by rememberSaveable { mutableStateOf(current) }
     val close = { hideBottomSheet(scope, sheetState, onDismissRequest) }
+    val save = rememberSheetSave(close)
 
     HrtSheetScaffold(
         title = stringResource(R.string.settings_hrt_mode),
@@ -41,11 +44,8 @@ internal fun HrtModeSheet(
         onDismissRequest = onDismissRequest,
         onCloseClick = close,
         fillAvailableHeight = false,
-        isSaving = false,
-        onConfirm = {
-            if (choice != current) onSave(choice)
-            close()
-        },
+        isSaving = save.isSaving,
+        onConfirm = { if (choice != current) save.run { onSave(choice) } else close() },
     ) {
         Text(
             text = stringResource(R.string.settings_hrt_mode_desc),

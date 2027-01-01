@@ -538,22 +538,23 @@ fun MilestonesScreen(
                         date = date,
                         paletteKey = paletteKey,
                         pinned = pinned,
-                    )
+                    ).await()
                 } else {
-                    viewModel.updateDate(
+                    val updated = viewModel.updateDate(
                         id = activeEditingAnchor.id,
                         name = name,
                         icon = icon,
                         date = date,
                         paletteKey = paletteKey,
-                    )
-                    if (pinned != initiallyPinned) {
+                    ).await()
+                    if (updated && pinned != initiallyPinned) {
                         viewModel.setPinned(activeEditingAnchor.id, pinned)
                     }
+                    updated
                 }
             },
             onDelete = activeEditingAnchor?.let { anchor ->
-                { viewModel.deleteDate(anchor.id) }
+                { viewModel.deleteDate(anchor.id).await() }
             },
         )
     }

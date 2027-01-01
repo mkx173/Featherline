@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.model.settings.SettingsState
@@ -37,12 +38,14 @@ import com.mkx.hrttracker.ui.security.HiddenUnderAppLock
 import com.mkx.hrttracker.ui.security.applyHideScreenContent
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
+import com.mkx.hrttracker.util.ToastManager
 import com.mkx.hrttracker.util.rememberAppLanguageContext
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -377,7 +380,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                                         }
                                     },
                                     onAddAnchor = { name, icon, date, paletteKey, pinned ->
-                                        appScope.launch {
+                                        appScope.async {
                                             runCatching {
                                                 journalRepository.addTrackedDate(
                                                     name = name,
@@ -395,8 +398,9 @@ class WidgetConfigActivity : AppCompatActivity() {
                                                     "anchor_config_add_failed",
                                                     throwable,
                                                 )
-                                            }
-                                        }
+                                                ToastManager.showMessageRes(R.string.journal_date_save_failed)
+                                            }.isSuccess
+                                        }.await()
                                     },
                                     onSave = { appearance ->
                                         if (isSaving) return@WidgetConfigScreen

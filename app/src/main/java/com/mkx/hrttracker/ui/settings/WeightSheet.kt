@@ -1,7 +1,6 @@
 package com.mkx.hrttracker.ui.settings
 
 import com.mkx.hrttracker.model.medication.readCommaByLocale
-import com.mkx.hrttracker.ui.components.sheetBottomPadding
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,24 +11,18 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
@@ -58,8 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
@@ -87,7 +78,8 @@ import com.mkx.hrttracker.model.personalization.WeightUnit
 import com.mkx.hrttracker.ui.components.AccessDenial
 import com.mkx.hrttracker.ui.components.FollowAccessDenial
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
-import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
+import com.mkx.hrttracker.ui.components.rememberSheetSave
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSection
@@ -194,8 +186,9 @@ internal fun WeightSheet(
     isSyncing: Boolean,
     readingProblem: ReadingProblem?,
     isInProgress: Boolean,
-    onSave: (Double, WeightUnit) -> Unit,
-    onClear: () -> Unit,
+    /** As [onClear], returns whether it went through: the sheet closes on it. */
+    onSave: suspend (Double, WeightUnit) -> Boolean,
+    onClear: suspend () -> Boolean,
     onSyncEnable: () -> Unit,
     onSyncDisable: () -> Unit,
     onSyncNow: () -> Unit,
@@ -212,12 +205,17 @@ internal fun WeightSheet(
     // sheet's content stretches edge to edge.
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     val close = { hideBottomSheet(scope, sheetState, onDismissRequest) }
-    HazeModalBottomSheet(
+    val save = rememberSheetSave(close)
+    val isSaving = isInProgress || save.isSaving
+    HrtSheetScaffold(
+        // The content draws its own title and buttons.
+        title = null,
         sheetState = sheetState,
-        // Not guarded by isInProgress: the sheet has already animated to hidden
-        // when this runs, so refusing would leave it composed but invisible.
+        confirmButtonText = null,
         onDismissRequest = onDismissRequest,
-        modifier = Modifier.consumeWindowInsets(WindowInsets.navigationBars),
+        onCloseClick = null,
+        fillAvailableHeight = false,
+        isSaving = isSaving,
     ) {
         WeightSheetContent(
             profile = profile,
@@ -225,27 +223,16 @@ internal fun WeightSheet(
             healthConnect = healthConnect,
             isSyncing = isSyncing,
             readingProblem = readingProblem,
-            isInProgress = isInProgress,
-            onSave = { value, unit ->
-                onSave(value, unit)
-                close()
-            },
+            isInProgress = isSaving,
+            onSave = { value, unit -> save.run { onSave(value, unit) } },
             onClearRequest = { showClearConfirm = true },
-            onClear = {
-                onClear()
-                close()
-            },
+            onClear = { save.run(onClear) },
             onSyncEnabledChange = sync.onSyncEnabledChange,
             onSyncNow = onSyncNow,
             onClose = close,
             showPermissionDenied = sync.showPermissionDenied,
             onOpenHealthConnect = sync.onOpenHealthConnect,
             onUnitChange = onUnitChange,
-            modifier = Modifier.padding(
-                start = dimensionResource(R.dimen.padding_large),
-                end = dimensionResource(R.dimen.padding_large),
-                bottom = sheetBottomPadding(),
-            ),
         )
     }
 
@@ -258,8 +245,7 @@ internal fun WeightSheet(
                 TextButton(
                     onClick = {
                         showClearConfirm = false
-                        onClear()
-                        close()
+                        save.run(onClear)
                     }
                 ) {
                     Text(text = stringResource(R.string.personalization_weight_dialog_clear))
@@ -345,17 +331,10 @@ internal fun WeightSheetContent(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
+        modifier = modifier.fillMaxWidth(),
         // 8dp between blocks; the title sits in the same 40dp header box as the other sheets.
         verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
     ) {
-        // On API 26 the sheet window auto-focuses the first text field and opens
-        // the IME on entry; parking focus on the (non-text) title avoids it, like
-        // AdjustStockSheet's anchor. On the title so it takes no spacedBy slot.
-        val dismissFocusAnchor = remember { FocusRequester() }
-        LaunchedEffect(Unit) { dismissFocusAnchor.requestFocus() }
         Box(
             modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight),
             contentAlignment = Alignment.CenterStart,
@@ -363,9 +342,6 @@ internal fun WeightSheetContent(
             Text(
                 text = stringResource(R.string.personalization_weight_dialog_title),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier
-                    .focusRequester(dismissFocusAnchor)
-                    .focusable(),
             )
         }
 

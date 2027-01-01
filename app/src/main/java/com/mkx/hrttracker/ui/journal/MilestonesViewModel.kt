@@ -10,7 +10,9 @@ import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.util.AppTimeSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -189,21 +191,16 @@ class MilestonesViewModel @Inject constructor(
         }
     }
 
+    /** As [updateDate] and [deleteDate], whether it went through: the sheet waits for it. */
     fun addDate(
         name: String,
         icon: String,
         date: LocalDate,
         paletteKey: String?,
         pinned: Boolean,
-    ) = viewModelScope.launch {
-        runCatching {
-            withContext(NonCancellable) {
-                journalRepository.addTrackedDate(name, icon, date, paletteKey, pinned)
-            }
-        }.onFailure {
-            if (it is CancellationException) throw it
-            if (it !is Exception) throw it
-            dateMutationError.value = MilestoneMutation.SAVE
+    ): Deferred<Boolean> = viewModelScope.async {
+        writeDate(MilestoneMutation.SAVE) {
+            journalRepository.addTrackedDate(name, icon, date, paletteKey, pinned)
         }
     }
 
@@ -213,7 +210,7 @@ class MilestonesViewModel @Inject constructor(
         icon: String,
         date: LocalDate,
         paletteKey: String?,
-    ) {
+    ): Deferred<Boolean> {
         // Convert the storage strings to model values the same way the Room mapper does,
         // so the overlay matches what observeTrackedDates will eventually emit.
         val edit = PendingDateEdit(
@@ -223,29 +220,31 @@ class MilestonesViewModel @Inject constructor(
             palette = MedicationGroupColorKey.fromStorageValueOrNull(paletteKey),
         )
         pendingEdits.update { it.copy(dateEdits = it.dateEdits + (id to edit)) }
-        viewModelScope.launch {
-            runCatching {
-                withContext(NonCancellable) {
-                    journalRepository.updateTrackedDate(id, name, icon, date, paletteKey)
-                }
+        return viewModelScope.async {
+            val updated = writeDate(MilestoneMutation.SAVE) {
+                journalRepository.updateTrackedDate(id, name, icon, date, paletteKey)
             }
-                .onSuccess { reconcilePendingAgainstSource() }
-                .onFailure {
-                    if (it is CancellationException) throw it
-                    if (it !is Exception) throw it
-                    pendingEdits.update { e -> e.copy(dateEdits = e.dateEdits - id) }
-                    dateMutationError.value = MilestoneMutation.SAVE
-                }
+            if (updated) {
+                reconcilePendingAgainstSource()
+            } else {
+                pendingEdits.update { e -> e.copy(dateEdits = e.dateEdits - id) }
+            }
+            updated
         }
     }
 
-    fun deleteDate(id: String) = viewModelScope.launch {
-        runCatching { withContext(NonCancellable) { journalRepository.deleteTrackedDate(id) } }
-            .onFailure {
-                if (it is CancellationException) throw it
-                if (it !is Exception) throw it
-                dateMutationError.value = MilestoneMutation.DELETE
-            }
+    fun deleteDate(id: String): Deferred<Boolean> = viewModelScope.async {
+        writeDate(MilestoneMutation.DELETE) { journalRepository.deleteTrackedDate(id) }
+    }
+
+    private suspend fun writeDate(mutation: MilestoneMutation, write: suspend () -> Unit): Boolean = try {
+        withContext(NonCancellable) { write() }
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        dateMutationError.value = mutation
+        false
     }
 
     fun consumeDateMutationError() {

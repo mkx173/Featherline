@@ -20,7 +20,9 @@ import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -157,17 +159,17 @@ class OnboardingViewModel @Inject constructor(
 
     fun clearWeight() = updateWeight { userProfileRepository.clearWeight() }
 
-    private fun updateWeight(block: suspend () -> Unit) {
-        viewModelScope.launch {
-            try {
-                block()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                mutationEvents.tryEmit(
-                    OnboardingMutationEvent.Failure(error, R.string.personalization_weight_update_failed)
-                )
-            }
+    private fun updateWeight(block: suspend () -> Unit): Deferred<Boolean> = viewModelScope.async {
+        try {
+            block()
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            mutationEvents.tryEmit(
+                OnboardingMutationEvent.Failure(error, R.string.personalization_weight_update_failed)
+            )
+            false
         }
     }
 

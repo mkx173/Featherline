@@ -52,6 +52,7 @@ class AddDateSheetTest {
                     onDismissRequest = {},
                     onConfirm = { name, icon, date, paletteKey, pinned ->
                         submitted = SubmittedDate(name, icon, date, paletteKey, pinned)
+                        true
                     },
                 )
             }
@@ -100,6 +101,7 @@ class AddDateSheetTest {
                     onDismissRequest = {},
                     onConfirm = { name, icon, date, paletteKey, pinned ->
                         submitted = SubmittedDate(name, icon, date, paletteKey, pinned)
+                        true
                     },
                 )
             }
@@ -128,7 +130,7 @@ class AddDateSheetTest {
                     anchor = null,
                     initiallyPinned = false,
                     onDismissRequest = {},
-                    onConfirm = { _, _, _, _, _ -> },
+                    onConfirm = { _, _, _, _, _ -> true },
                 )
             }
         }
@@ -160,8 +162,8 @@ class AddDateSheetTest {
                     anchor = anchor,
                     initiallyPinned = true,
                     onDismissRequest = {},
-                    onConfirm = { _, _, _, _, _ -> },
-                    onDelete = { deleted = true },
+                    onConfirm = { _, _, _, _, _ -> true },
+                    onDelete = { deleted = true; true },
                 )
             }
         }

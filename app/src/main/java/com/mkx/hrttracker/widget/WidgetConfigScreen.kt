@@ -176,13 +176,14 @@ internal fun WidgetConfigScreen(
         anchorId: String,
         backgroundFlag: PrideFlag?,
     ) -> Unit = { _, _, _ -> },
-    onAddAnchor: (
+    /** Returns whether it went through: the sheet waits for it. */
+    onAddAnchor: suspend (
         name: String,
         icon: String,
         date: java.time.LocalDate,
         paletteKey: String?,
         pinned: Boolean,
-    ) -> Unit = { _, _, _, _, _ -> },
+    ) -> Boolean = { _, _, _, _, _ -> true },
     onSave: (WidgetAppearance) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
