@@ -210,7 +210,7 @@ class MilestonesViewModel @Inject constructor(
         icon: String,
         date: LocalDate,
         paletteKey: String?,
-        /** Null leaves it pinned or not. In the same write, which a screen that goes away can't cut. */
+        /** Null leaves it pinned or not. */
         pinned: Boolean? = null,
     ): Deferred<Boolean> {
         // Convert the storage strings to model values the same way the Room mapper does,
@@ -229,9 +229,7 @@ class MilestonesViewModel @Inject constructor(
         }
         return viewModelScope.async {
             val updated = writeDate(MilestoneMutation.SAVE) {
-                journalRepository.updateTrackedDate(id, name, icon, date, paletteKey)
-                // Two writes: if this one fails, the sheet stays open and its Save writes both again.
-                if (pinned != null) journalRepository.setPinned(id, pinned)
+                journalRepository.updateTrackedDate(id, name, icon, date, paletteKey, pinned)
             }
             if (updated) {
                 reconcilePendingAgainstSource()

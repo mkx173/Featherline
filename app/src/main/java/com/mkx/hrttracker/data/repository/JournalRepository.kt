@@ -2,6 +2,7 @@ package com.mkx.hrttracker.data.repository
 
 import androidx.room.withTransaction
 import com.mkx.hrttracker.data.local.DatabaseHolder
+import com.mkx.hrttracker.data.local.JournalDao
 import com.mkx.hrttracker.data.local.NoteEntity
 import com.mkx.hrttracker.data.local.TrackedDateEntity
 import com.mkx.hrttracker.di.AppScope
@@ -382,6 +383,8 @@ class JournalRepository @Inject constructor(
         icon: String,
         date: LocalDate,
         paletteKey: String?,
+        /** As [setPinned], in the one transaction; null leaves it pinned or not. */
+        pinned: Boolean? = null,
     ) {
         val database = databaseHolder.get()
         homeSnapshotRepository.runHomeDataMutation {
@@ -397,6 +400,7 @@ class JournalRepository @Inject constructor(
                         updatedAtEpochMillis = clock.millis(),
                     )
                 )
+                if (pinned != null) writePinned(dao, id, pinned)
             }
         }
     }
@@ -409,36 +413,37 @@ class JournalRepository @Inject constructor(
     suspend fun setPinned(id: String, pinned: Boolean) {
         val database = databaseHolder.get()
         homeSnapshotRepository.runHomeDataMutation {
-            database.withTransaction {
-                val dao = database.journalDao()
-                val all = dao.getTrackedDates()
-                val target = all.firstOrNull { it.uuid == id } ?: return@withTransaction
-                if (pinned) {
-                    if (target.pinnedOrder != null) return@withTransaction
-                    dao.updatePinnedOrder(
-                        id,
-                        PinOrder.appendOrderAfterMax(dao.getMaxPinnedOrder()),
-                        clock.millis(),
-                    )
-                } else {
-                    if (target.pinnedOrder == null) return@withTransaction
-                    val now = clock.millis()
-                    dao.updatePinnedOrder(id, null, now)
-                    val remaining = all
-                        .filter { it.pinnedOrder != null && it.uuid != id }
-                        .sortedWith(
-                            compareBy<TrackedDateEntity> { it.pinnedOrder ?: Int.MAX_VALUE }
-                                .thenBy { it.dateIso }
-                                .thenBy { it.createdAtEpochMillis }
-                                .thenBy { it.uuid }
-                        )
-                    val normalized = PinOrder.normalize(remaining.map { it.uuid })
-                    remaining.forEach { row ->
-                        val order = normalized.getValue(row.uuid)
-                        if (row.pinnedOrder != order) {
-                            dao.updatePinnedOrder(row.uuid, order, now)
-                        }
-                    }
+            database.withTransaction { writePinned(database.journalDao(), id, pinned) }
+        }
+    }
+
+    private suspend fun writePinned(dao: JournalDao, id: String, pinned: Boolean) {
+        val all = dao.getTrackedDates()
+        val target = all.firstOrNull { it.uuid == id } ?: return
+        if (pinned) {
+            if (target.pinnedOrder != null) return
+            dao.updatePinnedOrder(
+                id,
+                PinOrder.appendOrderAfterMax(dao.getMaxPinnedOrder()),
+                clock.millis(),
+            )
+        } else {
+            if (target.pinnedOrder == null) return
+            val now = clock.millis()
+            dao.updatePinnedOrder(id, null, now)
+            val remaining = all
+                .filter { it.pinnedOrder != null && it.uuid != id }
+                .sortedWith(
+                    compareBy<TrackedDateEntity> { it.pinnedOrder ?: Int.MAX_VALUE }
+                        .thenBy { it.dateIso }
+                        .thenBy { it.createdAtEpochMillis }
+                        .thenBy { it.uuid }
+                )
+            val normalized = PinOrder.normalize(remaining.map { it.uuid })
+            remaining.forEach { row ->
+                val order = normalized.getValue(row.uuid)
+                if (row.pinnedOrder != order) {
+                    dao.updatePinnedOrder(row.uuid, order, now)
                 }
             }
         }

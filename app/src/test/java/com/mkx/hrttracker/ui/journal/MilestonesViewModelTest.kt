@@ -638,8 +638,8 @@ class MilestonesViewModelTest {
         )
         every { repository.observeTrackedDatesWithSnapshotSeed() } returns MutableStateFlow(listOf(a))
         every { repository.observePinnedTrackedDates() } returns flowOf(emptyList())
-        coEvery { repository.updateTrackedDate(any(), any(), any(), any(), any()) } returns Unit
-        coEvery { repository.setPinned("a", true) } throws IllegalStateException("disk full") andThen Unit
+        coEvery { repository.updateTrackedDate("a", any(), any(), any(), any(), pinned = true) } throws
+            IllegalStateException("disk full") andThen Unit
         val viewModel = MilestonesViewModel(repository, appTimeSource)
         advanceUntilIdle()
 
@@ -651,7 +651,7 @@ class MilestonesViewModelTest {
 
         // Nothing but the one result is waited for: no screen has to be there in between.
         assertEquals(true, save().await())
-        coVerify(exactly = 2) { repository.setPinned("a", true) }
+        coVerify(exactly = 0) { repository.setPinned(any(), any()) }
         advanceUntilIdle()
         assertEquals(listOf("Anchor B"), viewModel.uiState.value.pinnedTray.map { it.name })
     }
