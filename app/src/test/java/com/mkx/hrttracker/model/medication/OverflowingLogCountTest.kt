@@ -149,7 +149,7 @@ class OverflowingLogCountTest {
         )
     }
 
-    private fun Restored.slot() = MedicationGroupSlotKey(plan.schedule.timeSlots.single().uuid, slotAt)
+    private fun Restored.status() = testDoseStatus(plan, slotAt, records, plan.schedule.timeSlots.single().uuid, zone)
     private fun Restored.signature() = MedicationSignature.fromGroupMedication(plan.medications.single())
 
     @Test
@@ -157,8 +157,8 @@ class OverflowingLogCountTest {
         val restored = restore(Int.MAX_VALUE, Int.MAX_VALUE)
         assertEquals(listOf(Int.MAX_VALUE, Int.MAX_VALUE), restored.records.map { it.count })
 
-        assertEquals(emptyMap<MedicationSignature, Int>(), missingSlotCounts(restored.plan, restored.slot(), restored.records))
-        assertEquals(true, isSlotFulfilled(restored.plan, restored.slot(), restored.records, zone))
+        assertEquals(emptyMap<MedicationSignature, Int>(), restored.status().missing)
+        assertEquals(true, restored.status().isFulfilled)
 
         // Home at 08:10: the dose is Done.
         val row = buildMainDoseSections(
@@ -186,7 +186,7 @@ class OverflowingLogCountTest {
             emptyList<Int>(),
             buildMissingScheduledLogEntries(
                 group = restored.plan,
-                slot = MedicationReminderSlot(restored.plan.uuid, slotAt, restored.slot().scheduleTimeUuid),
+                slot = MedicationReminderSlot(restored.plan.uuid, slotAt, restored.plan.schedule.timeSlots.single().uuid),
                 entries = restored.records,
                 appliedAt = today.atTime(8, 10).atZone(zone).toInstant(),
                 zoneId = zone,
@@ -210,7 +210,7 @@ class OverflowingLogCountTest {
         // The next day's dose is untouched.
         assertEquals(
             mapOf(restored.signature() to 1),
-            missingSlotCounts(restored.plan, restored.slot().copy(scheduledFor = slotAt.plusDays(1)), restored.records),
+            testDoseStatus(restored.plan, slotAt.plusDays(1), restored.records, restored.plan.schedule.timeSlots.single().uuid).missing,
         )
     }
 
@@ -218,8 +218,8 @@ class OverflowingLogCountTest {
     @Test
     fun intMaxAndOne_readsAsNothingMissingAndFulfilled() {
         val restored = restore(Int.MAX_VALUE, 1)
-        assertEquals(emptyMap<MedicationSignature, Int>(), missingSlotCounts(restored.plan, restored.slot(), restored.records))
-        assertEquals(true, isSlotFulfilled(restored.plan, restored.slot(), restored.records, zone))
+        assertEquals(emptyMap<MedicationSignature, Int>(), restored.status().missing)
+        assertEquals(true, restored.status().isFulfilled)
     }
 
     // One record of Int.MAX_VALUE, the most the app's own writers can leave on a dose (a save is
@@ -227,8 +227,8 @@ class OverflowingLogCountTest {
     @Test
     fun oneRecordOfIntMax_isFine() {
         val restored = restore(Int.MAX_VALUE)
-        assertEquals(emptyMap<MedicationSignature, Int>(), missingSlotCounts(restored.plan, restored.slot(), restored.records))
-        assertEquals(true, isSlotFulfilled(restored.plan, restored.slot(), restored.records, zone))
+        assertEquals(emptyMap<MedicationSignature, Int>(), restored.status().missing)
+        assertEquals(true, restored.status().isFulfilled)
     }
 
     private companion object {

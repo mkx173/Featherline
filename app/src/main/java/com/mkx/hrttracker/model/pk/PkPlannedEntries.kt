@@ -5,12 +5,13 @@ import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotOccurrence
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.instantAsOf
-import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
-import com.mkx.hrttracker.model.medication.recordedCount
+import com.mkx.hrttracker.model.medication.PlannedDose
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.statusOf
+import com.mkx.hrttracker.model.medication.DoseRecordIndex
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.LocalDateTime
@@ -57,41 +58,20 @@ internal fun buildHormonePkSimulationEntries(
         return EstradiolPkSimulationEntries(real = realEntries, planned = emptyList())
     }
 
-    // Multiset of logged units per (slot, signature) across real entries that
-    // reference a future slot. We only count entries that point at a slot
-    // (sourceGroupUuid + scheduleTimeUuid + scheduledFor all present); manual
-    // entries don't fulfill scheduled slots.
-    val loggedCount: Map<SlotMedKey, Int> = realEntries.asSequence()
-        .filter { it.category == category || it.applicationType == MedicationApplicationType.PATCH_OFF }
-        .mapNotNull { entry ->
-            val groupUuid = entry.sourceGroupUuid ?: return@mapNotNull null
-            val scheduleTimeUuid = entry.scheduleTimeUuid ?: return@mapNotNull null
-            val scheduledFor = entry.scheduledFor ?: return@mapNotNull null
-            val key = SlotMedKey(
-                groupUuid = groupUuid,
-                scheduleTimeUuid = scheduleTimeUuid,
-                scheduledFor = scheduledFor,
-                signature = MedicationSignature.fromLogEntry(entry),
-            )
-            key to entry
-        }
-        .groupBy(keySelector = { (key, _) -> key }, valueTransform = { (_, entry) -> entry })
-        .mapValues { (_, entries) -> entries.recordedCount() }
+    val recordIndex = DoseRecordIndex(
+        realEntries.filter { it.category == category || it.applicationType == MedicationApplicationType.PATCH_OFF },
+    )
 
     val planned = activeGroups.asSequence()
         .flatMap { group ->
-            group.occurrencesBetweenInPlanWindow(
-                startDate = now.toLocalDate(),
-                endDate = horizon.toLocalDate(),
-                zoneId = zoneId,
-            ).asSequence()
+            val timeline = group.timeline
+            // `horizon` is an exclusive upper bound; callers pass midnight
+            // after the final time they want projected into the window.
+            timeline.dosesBetween(from = now.toLocalDate().atStartOfDay(), until = horizon)
                 // Between instants: on the second pass of a repeated hour, a dose on its first has passed.
-                .filter { occurrence -> occurrence.scheduledFor.atZone(zoneId).toInstant().isAfter(nowInstant) }
-                // `horizon` is an exclusive upper bound; callers pass midnight
-                // after the final time they want projected into the window.
-                .filter { occurrence -> occurrence.scheduledFor.isBefore(horizon) }
-                .flatMap { occurrence ->
-                    group.virtualEntriesForOccurrence(category, occurrence, loggedCount, zoneId)
+                .filter { dose -> dose.scheduledFor.atZone(zoneId).toInstant().isAfter(nowInstant) }
+                .flatMap { dose ->
+                    dose.virtualEntries(category, timeline.statusOf(dose, recordIndex.near(dose), zoneId).missing, zoneId)
                         .asSequence()
                 }
         }
@@ -105,20 +85,13 @@ internal data class EstradiolPkSimulationEntries(
     val planned: List<MedicationLogEntry>,
 )
 
-private data class SlotMedKey(
-    val groupUuid: UUID,
-    val scheduleTimeUuid: UUID,
-    val scheduledFor: LocalDateTime,
-    val signature: MedicationSignature,
-)
-
-private fun MedicationGroup.virtualEntriesForOccurrence(
+/** What is [missing] of this dose, as records of it taken on time. */
+private fun PlannedDose.virtualEntries(
     category: MedicationCategory,
-    occurrence: MedicationGroupSlotOccurrence,
-    loggedCount: Map<SlotMedKey, Int>,
+    missing: Map<MedicationSignature, Int>,
     zoneId: ZoneId,
 ): List<MedicationLogEntry> {
-    val appliedAt = occurrence.scheduledFor.atZone(zoneId).toInstant()
+    val appliedAt = scheduledFor.atZone(zoneId).toInstant()
     // Group medications by signature so two MedicationGroupMedication
     // instances with identical signatures (rare but possible) merge into a
     // single virtual entry whose count == their summed planned count.
@@ -127,22 +100,14 @@ private fun MedicationGroup.virtualEntriesForOccurrence(
         .groupBy(MedicationSignature::fromGroupMedication)
 
     return plannedBySignature.mapNotNull { (signature, contributingMeds) ->
-        val plannedQty = contributingMeds.sumOf(MedicationGroupMedication::count)
-        val key = SlotMedKey(
-            groupUuid = uuid,
-            scheduleTimeUuid = occurrence.scheduleTimeUuid,
-            scheduledFor = occurrence.scheduledFor,
-            signature = signature,
-        )
-        val remaining = (plannedQty - (loggedCount[key] ?: 0)).coerceAtLeast(0)
-        if (remaining == 0) return@mapNotNull null
+        val remaining = missing[signature] ?: return@mapNotNull null
 
         val templateMedication = contributingMeds.first()
         MedicationLogEntry(
             uuid = virtualEntryUuid(
-                groupUuid = uuid,
-                scheduleTimeUuid = occurrence.scheduleTimeUuid,
-                scheduledFor = occurrence.scheduledFor,
+                groupUuid = planUuid,
+                scheduleTimeUuid = scheduleTimeUuid,
+                scheduledFor = scheduledFor,
                 medicationUuid = templateMedication.uuid,
             ),
             medicine = templateMedication.medicine,
@@ -157,13 +122,13 @@ private fun MedicationGroup.virtualEntriesForOccurrence(
                     doseInstruction = templateMedication.doseInstruction,
                 )
             },
-            sourceGroupUuid = uuid,
+            sourceGroupUuid = planUuid,
             appliedAt = appliedAt,
             appliedAtTimeZoneId = zoneId.id,
-            scheduledFor = occurrence.scheduledFor,
+            scheduledFor = scheduledFor,
             count = remaining,
             patchWearHours = templateMedication.patchWearHours,
-            scheduleTimeUuid = occurrence.scheduleTimeUuid,
+            scheduleTimeUuid = scheduleTimeUuid,
             isSubcutaneous = templateMedication.isSubcutaneous,
         )
     }
@@ -171,7 +136,7 @@ private fun MedicationGroup.virtualEntriesForOccurrence(
 
 private fun virtualEntryUuid(
     groupUuid: UUID,
-    scheduleTimeUuid: UUID,
+    scheduleTimeUuid: UUID?,
     scheduledFor: LocalDateTime,
     medicationUuid: UUID,
 ): UUID {

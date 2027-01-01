@@ -13,7 +13,6 @@ import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationDaySectionSource
 import com.mkx.hrttracker.model.medication.MedicationDayTimeRange
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
@@ -30,14 +29,12 @@ import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
 import com.mkx.hrttracker.model.medication.findLastEstradiolEntry
 import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.isArchived
-import com.mkx.hrttracker.model.medication.missingSlotCounts
 import com.mkx.hrttracker.model.medication.comingUpTimeRange
 import com.mkx.hrttracker.model.medication.isComingUpVisible
-import com.mkx.hrttracker.model.medication.nextScheduledForAfter
-import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
-import com.mkx.hrttracker.model.medication.previousScheduledForBefore
 import com.mkx.hrttracker.model.medication.scheduleFulfillmentAllowedOffset
 import com.mkx.hrttracker.model.medication.scheduleOffsetMinutes
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.statusOf
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkHormone
@@ -1111,14 +1108,8 @@ private fun buildMainTodayRows(
             groupColorKey = scheduledEntry.groupColorKey,
             scheduleTimeUuid = scheduledEntry.scheduleTimeUuid,
             scheduledAt = scheduledAt,
-            sourceGroupPreviousScheduledFor = group?.previousScheduledForBefore(
-                scheduledFor = scheduledAt,
-                zoneId = zoneId,
-            ),
-            sourceGroupNextScheduledFor = group?.nextScheduledForAfter(
-                scheduledFor = scheduledAt,
-                zoneId = zoneId,
-            ),
+            sourceGroupPreviousScheduledFor = group?.timeline?.previousDoseAt(scheduledAt, zoneId),
+            sourceGroupNextScheduledFor = group?.timeline?.nextDoseAt(scheduledAt),
             medication = scheduledEntry.medication,
             status = when {
                 scheduledEntry.isFulfilled -> MainTodayDoseStatus.DONE
@@ -1237,10 +1228,7 @@ internal fun buildMainUpcomingSection(
     // its last record, so the scan below ends after the dosing days already logged ahead.
     val dosingGroups = groups.filter { group -> group.medications.isNotEmpty() }
     fun nextDosingDate(from: LocalDate): LocalDate? = dosingGroups.mapNotNull { group ->
-        val boundary = group.schedule.dayBoundary
-        group.occurrencesInPlanWindowFrom(start = medicationDayStart(from, boundary))
-            .firstOrNull()
-            ?.let { occurrence -> medicationDay(occurrence.scheduledFor, boundary) }
+        group.timeline.dosesFrom(medicationDayStart(from, group.schedule.dayBoundary)).firstOrNull()?.medicationDay
     }.minOrNull()
 
     // A date after every plan's own tomorrow, so the rows and the header name the same day.
@@ -1290,11 +1278,9 @@ private fun mainPreviewEntriesForDate(
         .filter { row ->
             // A record logged early or late still takes the dose off the list, as on the Plan
             // screen's upcoming list and in reminders.
-            MedicationSignature.fromGroupMedication(row.medication) in missingSlotCounts(
-                group = groupsByUuid.getValue(row.groupUuid),
-                slot = MedicationGroupSlotKey(row.scheduleTimeUuid, row.scheduledFor),
-                entries = entries,
-            )
+            val timeline = groupsByUuid.getValue(row.groupUuid).timeline
+            val dose = timeline.doseNamed(row.scheduleTimeUuid, row.scheduledFor)
+            MedicationSignature.fromGroupMedication(row.medication) in timeline.statusOf(dose, entries, zoneId).missing
         }
 }
 
@@ -1371,23 +1357,14 @@ private fun MedicationGroup.nextMainAntiandrogenDueSlot(
     zoneId: ZoneId,
 ): MainAntiandrogenDueSlot? {
     // No horizon, as reminders; the first slot past the medication's last record ends the scan.
-    return occurrencesInPlanWindowFrom(
-        start = now.toLocalDate().minusDays(MainAntiandrogenDueLookbackDays).atStartOfDay(),
-    )
-        .firstNotNullOfOrNull { occurrence ->
-            val scheduledAt = occurrence.scheduledFor
-            val slot = MedicationGroupSlotKey(
-                scheduleTimeUuid = occurrence.scheduleTimeUuid,
-                scheduledFor = scheduledAt,
-            )
+    val timeline = timeline
+    val signature = MedicationSignature.fromGroupMedication(medication)
+    return timeline.dosesFrom(now.toLocalDate().minusDays(MainAntiandrogenDueLookbackDays).atStartOfDay())
+        .firstNotNullOfOrNull { dose ->
+            val scheduledAt = dose.scheduledFor
             // A dose taken early or late, outside its window, is taken: Home doesn't
             // ask for it again, as reminders don't.
-            val isTaken = missingSlotCounts(
-                group = this,
-                slot = slot,
-                entries = entries,
-                medications = listOf(medication),
-            ).isEmpty()
+            val isTaken = signature !in timeline.statusOf(dose, entries, zoneId).missing
             if (isTaken) {
                 return@firstNotNullOfOrNull null
             }
@@ -1402,10 +1379,7 @@ private fun MedicationGroup.nextMainAntiandrogenDueSlot(
             } else {
                 val pastDueWindow = scheduleFulfillmentAllowedOffset(
                     scheduledFor = scheduledAt,
-                    adjacentScheduledFor = nextScheduledForAfter(
-                        scheduledFor = scheduledAt,
-                        zoneId = zoneId,
-                    ),
+                    adjacentScheduledFor = timeline.nextDoseAt(scheduledAt),
                     zoneId = zoneId,
                 )
                 if (!nowInstant.isAfter(scheduledInstant.plus(pastDueWindow))) {

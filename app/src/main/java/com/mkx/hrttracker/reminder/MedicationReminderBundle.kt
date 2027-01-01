@@ -2,14 +2,12 @@ package com.mkx.hrttracker.reminder
 
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.isActive
-import com.mkx.hrttracker.model.medication.missingSlotCounts
-import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
-import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
 import com.mkx.hrttracker.model.medication.toStorageValue
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.statusOf
 import java.nio.charset.StandardCharsets
 import java.time.LocalDateTime
 import java.util.UUID
@@ -105,26 +103,14 @@ internal fun buildMedicationReminderBundle(
     if (!group.isActive() || !group.notificationsEnabled || group.medications.isEmpty()) {
         return null
     }
-    val items = group
-        .occurrencesBetweenInPlanWindow(
-            startDate = scheduledAt.toLocalDate(),
-            endDate = scheduledAt.toLocalDate(),
-        )
-        .asSequence()
-        .filter { occurrence -> occurrence.scheduledFor == scheduledAt }
-        .mapNotNull { occurrence ->
-            val missingCounts = missingSlotCounts(
-                group = group,
-                slot = MedicationGroupSlotKey(
-                    scheduleTimeUuid = occurrence.scheduleTimeUuid,
-                    scheduledFor = occurrence.scheduledFor,
-                ),
-                entries = entries,
-            )
+    val timeline = group.timeline
+    val items = timeline.dosesAt(scheduledAt)
+        .mapNotNull { dose ->
+            val missingCounts = timeline.statusOf(dose, entries).missing
             // A dose logged late, outside its window, is taken: only what the slot
             // still misses is reminded, and nothing once it misses nothing. One row per
             // medication, with what is left of it, as Log now writes.
-            val displayedMedications = group.medications
+            val displayedMedications = dose.medications
                 .distinctBy(MedicationSignature::fromGroupMedication)
                 .mapNotNull { medication ->
                     missingCounts[MedicationSignature.fromGroupMedication(medication)]
@@ -136,8 +122,8 @@ internal fun buildMedicationReminderBundle(
             MedicationReminderBundleItem(
                 slot = MedicationReminderSlot(
                     groupUuid = group.uuid,
-                    scheduledAt = occurrence.scheduledFor,
-                    scheduleTimeUuid = occurrence.scheduleTimeUuid,
+                    scheduledAt = dose.scheduledFor,
+                    scheduleTimeUuid = dose.scheduleTimeUuid,
                 ),
                 groupName = group.name,
                 medications = displayedMedications,
@@ -184,13 +170,13 @@ internal fun remainingMedicationReminderBundle(
  * ones don't pile up. v1.4.2's snooze lifetime, the same bound.
  */
 internal fun MedicationGroup.doseLifetimeEnded(slot: MedicationReminderSlot, now: LocalDateTime): Boolean =
-    // Up to now only: the occurrences never end for an active plan, and a slot whose schedule
+    // Up to now only: the doses never end for an active plan, and a slot whose schedule
     // time an edit removed never comes again.
-    occurrencesInPlanWindowFrom(start = slot.scheduledAt)
-        .takeWhile { occurrence -> !occurrence.scheduledFor.isAfter(now) }
-        .any { occurrence ->
-            occurrence.scheduledFor.isAfter(slot.scheduledAt) &&
-                    (slot.scheduleTimeUuid == null || occurrence.scheduleTimeUuid == slot.scheduleTimeUuid)
+    timeline.dosesFrom(slot.scheduledAt)
+        .takeWhile { dose -> !dose.scheduledFor.isAfter(now) }
+        .any { dose ->
+            dose.scheduledFor.isAfter(slot.scheduledAt) &&
+                    (slot.scheduleTimeUuid == null || dose.scheduleTimeUuid == slot.scheduleTimeUuid)
         }
 
 internal fun medicationReminderNotificationTag(slots: List<MedicationReminderSlot>): String {

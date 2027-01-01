@@ -3,12 +3,11 @@ package com.mkx.hrttracker.ui.log
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
-import com.mkx.hrttracker.model.medication.isEntryWithinScheduleFulfillmentWindow
-import com.mkx.hrttracker.model.medication.nextScheduledForAfter
-import com.mkx.hrttracker.model.medication.previousScheduledForBefore
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.isOnTime
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.Instant
@@ -66,8 +65,8 @@ class EditSheetSnapshotNeighborTest {
                     sourceGroup = plan,
                     sourceGroupName = plan.name,
                     // What Home's row holds: its neighbours in the device zone.
-                    sourceGroupPreviousScheduledFor = plan.previousScheduledForBefore(slot, zoneId = tokyo),
-                    sourceGroupNextScheduledFor = plan.nextScheduledForAfter(slot, zoneId = tokyo),
+                    sourceGroupPreviousScheduledFor = plan.timeline.previousDoseAt(slot, zoneId = tokyo),
+                    sourceGroupNextScheduledFor = plan.timeline.nextDoseAt(slot),
                 )
             )
             return sheet.shouldWarnScheduleWillNotBeFulfilled()
@@ -82,11 +81,11 @@ class EditSheetSnapshotNeighborTest {
     fun onThePlansFirstDay_theSheetAgreesWithHome() {
         val plan = plan(since = day)
         val slot = day.atTime(3, 5)
-        assertEquals(null, plan.previousScheduledForBefore(slot, zoneId = newYork))
-        assertEquals(day.atTime(2, 10), plan.previousScheduledForBefore(slot, zoneId = tokyo))
+        assertEquals(null, plan.timeline.previousDoseAt(slot, zoneId = newYork))
+        assertEquals(day.atTime(2, 10), plan.timeline.previousDoseAt(slot, zoneId = tokyo))
 
         // Home, Plan and History: on time (the early side falls back to the next dose, 23 h away).
-        assertEquals(true, isEntryWithinScheduleFulfillmentWindow(plan, recordAt0302(plan), tokyo))
+        assertEquals(true, plan.timeline.isOnTime(recordAt0302(plan), tokyo))
         // The sheet: Home's 02:10 does not stand in for the missing neighbour.
         assertEquals(false, warnsOnSave(plan))
     }
@@ -96,7 +95,7 @@ class EditSheetSnapshotNeighborTest {
     @Test
     fun onAnyLaterDay_theSheetAgreesWithHome() {
         val plan = plan(since = day.minusDays(1))
-        assertEquals(true, isEntryWithinScheduleFulfillmentWindow(plan, recordAt0302(plan), tokyo))
+        assertEquals(true, plan.timeline.isOnTime(recordAt0302(plan), tokyo))
         assertEquals(false, warnsOnSave(plan))
     }
 
@@ -109,7 +108,7 @@ class EditSheetSnapshotNeighborTest {
             archivedAt = slot.plusHours(1).atZone(newYork).toInstant(),
             archivedAtLocal = slot.plusHours(1),
         )
-        assertEquals(null, plan.nextScheduledForAfter(slot, zoneId = newYork))
+        assertEquals(null, plan.timeline.nextDoseAt(slot))
 
         val sheet = requireNotNull(
             buildEditingUiState(

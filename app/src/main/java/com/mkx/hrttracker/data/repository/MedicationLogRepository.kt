@@ -19,6 +19,7 @@ import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.isCompatibleWith
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
 import com.mkx.hrttracker.reminder.hasReminderOccurrence
@@ -761,7 +762,8 @@ class MedicationLogRepository @Inject internal constructor(
             }
             missing[signature] = missing.getValue(signature) - count
             // A patch logged for a plan slot comes off when the plan says, unless the caller set it.
-            val planWearHours = groups[slot.groupUuid]?.medications
+            val planWearHours = groups[slot.groupUuid]?.timeline
+                ?.doseNamed(slot.scheduleTimeUuid, slot.scheduledAt)?.medications
                 ?.firstOrNull { medication -> MedicationSignature.fromGroupMedication(medication) == signature }
                 ?.patchWearHours
             entry.copy(count = count, patchWearHours = entry.patchWearHours ?: planWearHours)

@@ -37,8 +37,8 @@ import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
-import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.ui.components.TimePickerModal
@@ -440,7 +440,7 @@ class MedicationGroupEditorRecordLockTest {
         assertNull(copy.recreatedFromGroupUuid)
         assertEquals(
             listOf(now.toLocalDate().atTime(12, 15)),
-            copy.occurrencesBetweenInPlanWindow(now.toLocalDate(), now.toLocalDate()).map { it.scheduledFor },
+            copy.timeline.dosesBetween(now.toLocalDate().atStartOfDay(), now.toLocalDate().plusDays(1).atStartOfDay()).map { it.scheduledFor }.toList(),
         )
     }
 
@@ -469,7 +469,7 @@ class MedicationGroupEditorRecordLockTest {
             assertEquals(
                 "$nightOwl",
                 listOf(cutoff.toLocalDate().atTime(8, 0)),
-                copy.occurrencesBetweenInPlanWindow(cutoff.toLocalDate(), cutoff.toLocalDate()).map { it.scheduledFor },
+                copy.timeline.dosesBetween(cutoff.toLocalDate().atStartOfDay(), cutoff.toLocalDate().plusDays(1).atStartOfDay()).map { it.scheduledFor }.toList(),
             )
         }
     }
@@ -569,7 +569,7 @@ class MedicationGroupEditorRecordLockTest {
         )
         val saved = checkNotNull(repository.getGroup(groupUuid))
         assertEquals(since, saved.schedule.since)
-        fun MedicationGroup.doseDays() = occurrencesBetweenInPlanWindow(since, since.plusDays(30)).map { it.scheduledFor.toLocalDate() }
+        fun MedicationGroup.doseDays() = timeline.dosesBetween(since.atStartOfDay(), since.plusDays(30).plusDays(1).atStartOfDay()).map { it.scheduledFor.toLocalDate() }.toList()
         assertEquals(listOf(6, 11, 16, 21, 26, 31).map { since.plusDays(it - 1L) }, saved.doseDays())
         for (edit in listOf("untouched", "time confirmed", "time 13:00")) {
             val viewModel = editor(groupUuid)
@@ -845,7 +845,7 @@ class MedicationGroupEditorRecordLockTest {
         assertTrue(
             "Record at $scheduledFor lost its slot ${record.scheduleTimeUuid}: " +
                     "the plan's slots are now ${plan.schedule.timeSlots}",
-            plan.occurrencesBetweenInPlanWindow(scheduledFor.toLocalDate(), scheduledFor.toLocalDate())
+            plan.timeline.dosesBetween(scheduledFor.toLocalDate().atStartOfDay(), scheduledFor.toLocalDate().plusDays(1).atStartOfDay())
                 .any { occurrence ->
                     occurrence.scheduleTimeUuid.toString() == record.scheduleTimeUuid &&
                             occurrence.scheduledFor == scheduledFor

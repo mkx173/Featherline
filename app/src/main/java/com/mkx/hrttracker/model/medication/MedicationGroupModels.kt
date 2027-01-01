@@ -120,6 +120,15 @@ data class MedicationGroupScheduleTime(
     val effectiveFrom: LocalDateTime,
 )
 
+/** The slot and time a record was logged for, for the editor's rule on what a plan with records can change. */
+internal data class MedicationGroupSlotKey(
+    val scheduleTimeUuid: UUID?,
+    val scheduledFor: LocalDateTime,
+)
+
+internal val MedicationGroupSlotKey.time: LocalTime
+    get() = scheduledFor.toLocalTime()
+
 private fun defaultScheduleTimeUuid(
     index: Int,
     time: LocalTime,

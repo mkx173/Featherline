@@ -13,11 +13,12 @@ import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
-import com.mkx.hrttracker.model.medication.isEntryWithinScheduleFulfillmentWindow
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.testCustomMedicine
 import com.mkx.hrttracker.model.medication.testInstant
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.isOnTime
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -743,7 +744,7 @@ class PlanCalendarDayUiStateTest {
     }
 
     @Test
-    fun isEntryWithinScheduleFulfillmentWindow_uses_entry_timezone_instead_of_system_default() {
+    fun isOnTime_uses_entry_timezone_instead_of_system_default() {
         val tokyoZone = ZoneId.of("Asia/Tokyo")
         val laZone = ZoneId.of("America/Los_Angeles")
         val scheduledFor = LocalDateTime.of(2026, 4, 16, 8, 0)
@@ -791,15 +792,12 @@ class PlanCalendarDayUiStateTest {
         )
 
         assertTrue(
-            isEntryWithinScheduleFulfillmentWindow(
-                group = group,
-                entry = entry,
-            )
+            group.timeline.isOnTime(entry)
         )
     }
 
     @Test
-    fun isEntryWithinScheduleFulfillmentWindow_rejects_entry_outside_window_in_own_timezone() {
+    fun isOnTime_rejects_entry_outside_window_in_own_timezone() {
         val tokyoZone = ZoneId.of("Asia/Tokyo")
         val scheduledFor = LocalDateTime.of(2026, 4, 16, 8, 0)
 
@@ -842,10 +840,7 @@ class PlanCalendarDayUiStateTest {
         )
 
         assertFalse(
-            isEntryWithinScheduleFulfillmentWindow(
-                group = group,
-                entry = entry,
-            )
+            group.timeline.isOnTime(entry)
         )
     }
 

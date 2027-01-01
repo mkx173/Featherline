@@ -10,7 +10,7 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
-import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
+import com.mkx.hrttracker.model.medication.timeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -325,16 +325,13 @@ class MedicineStockRepository @Inject constructor(
         val horizonEnd = nowLocal.toLocalDate().plusDays(ScheduledRunwayCalculator.HORIZON_DAYS)
         val dates = activeGroups
             .asSequence()
-            .filter { group -> group.medications.any { slot -> slot.medicine?.uuid == medicine.uuid } }
-            .flatMap { group ->
-                group.occurrencesBetweenInPlanWindow(
-                    startDate = nowLocal.toLocalDate(),
-                    endDate = horizonEnd,
-                    zoneId = zoneId,
-                ).asSequence()
+            .map(MedicationGroup::timeline)
+            .filter { timeline -> timeline.asksFor(medicine.uuid) }
+            .flatMap { timeline ->
+                timeline.dosesBetween(from = nowLocal, until = horizonEnd.plusDays(1).atStartOfDay())
             }
-            .filter { occurrence -> !occurrence.scheduledFor.isBefore(nowLocal) }
-            .map { occurrence -> occurrence.scheduledFor.toLocalDate() }
+            .filter { dose -> dose.medications.any { medication -> medication.medicineUuid == medicine.uuid } }
+            .map { dose -> dose.scheduledFor.toLocalDate() }
             .toSortedSet()
             .toList()
         if (dates.size < 2) return null

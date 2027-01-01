@@ -3,13 +3,13 @@ package com.mkx.hrttracker.ui.plan
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicinePreparation
-import com.mkx.hrttracker.model.medication.missingSlotCounts
+import com.mkx.hrttracker.model.medication.DoseStatus
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.testDoseStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.Instant
@@ -20,7 +20,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 /**
- * Batch Add on a partly logged dose time adds only what it misses, as [missingSlotCounts] (and so
+ * Batch Add on a partly logged dose time adds only what it misses, as [DoseStatus.missing] (and so
  * the write clamp, reminders and runway) counts it; a fully logged time is still skipped.
  */
 class PlanBatchAddPartlyLoggedSlotTest {
@@ -132,11 +132,7 @@ class PlanBatchAddPartlyLoggedSlotTest {
     }
 
     private fun missing(plan: MedicationGroup, logged: List<com.mkx.hrttracker.model.medication.MedicationLogEntry>) =
-        missingSlotCounts(
-            group = plan,
-            slot = MedicationGroupSlotKey(plan.schedule.timeSlots.single().uuid, slotAt),
-            entries = logged,
-        ).values.sum()
+        testDoseStatus(plan, slotAt, logged, scheduleTimeUuid = plan.schedule.timeSlots.single().uuid).missing.values.sum()
 
     private fun record(plan: MedicationGroup, medicine: com.mkx.hrttracker.model.medication.Medicine, count: Int) =
         testMedicationLogEntry(

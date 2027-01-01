@@ -3,13 +3,14 @@ package com.mkx.hrttracker.ui.plan
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.dayBoundary
-import com.mkx.hrttracker.model.medication.hasMatchingSlotRecord
 import com.mkx.hrttracker.model.medication.isPastDue
 import com.mkx.hrttracker.model.medication.isPlanOffPlanEntry
-import com.mkx.hrttracker.model.medication.isSlotFulfilled
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.scheduledGroupsForPlanDay
-import com.mkx.hrttracker.model.medication.scheduledSlotsForPlanDay
+import com.mkx.hrttracker.model.medication.statusOf
+import com.mkx.hrttracker.model.medication.DoseStatus
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.dosesForPlanDay
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -70,43 +71,29 @@ fun buildPlanCalendarDayUiState(
         val scheduledGroups = groups.scheduledGroupsForPlanDay(
             date = currentDate,
             entries = dayEntries,
-            zoneId = zoneId,
         )
         val hasOffPlanRecord = dayEntries.any { entry ->
             isPlanOffPlanEntry(
                 entry = entry,
                 scheduledGroups = scheduledGroups,
                 date = currentDate,
-                zoneId = zoneId,
             )
         }
-        val scheduledSlotsByGroup = scheduledGroups.associateWith { group ->
-            group.scheduledSlotsForPlanDay(
+        val doseStatuses = scheduledGroups.flatMap { group ->
+            val timeline = group.timeline
+            group.dosesForPlanDay(
                 date = currentDate,
                 entries = dayEntries,
-                zoneId = zoneId,
                 includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
                 unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
-            )
+            ).map { dose -> timeline.statusOf(dose, dayEntries, zoneId) }
         }
-        val expectedOccurrenceCount = scheduledSlotsByGroup.values.sumOf { slots -> slots.size }
-        val hasMatchingScheduledRecord = scheduledSlotsByGroup.any { (group, slots) ->
-            slots.any { slot ->
-                hasMatchingSlotRecord(
-                    group = group,
-                    slot = slot,
-                    entries = dayEntries,
-                    zoneId = zoneId,
-                )
-            }
-        }
-        // Each slot's fulfilment is checked once: it is the costly part, and both counts need it.
-        val unfulfilledSlots = scheduledSlotsByGroup.flatMap { (group, slots) ->
-            slots.filterNot { slot -> isSlotFulfilled(group, slot, dayEntries, zoneId) }
-        }
-        val matchedOccurrenceCount = (expectedOccurrenceCount - unfulfilledSlots.size)
+        val expectedOccurrenceCount = doseStatuses.size
+        val hasMatchingScheduledRecord = doseStatuses.any(DoseStatus::hasOnTimeRecord)
+        val unfulfilledDoses = doseStatuses.filterNot(DoseStatus::isFulfilled).map(DoseStatus::dose)
+        val matchedOccurrenceCount = (expectedOccurrenceCount - unfulfilledDoses.size)
             .coerceAtMost(expectedOccurrenceCount)
-        val pendingOccurrenceCount = unfulfilledSlots.count { slot -> !isPastDue(slot.scheduledFor, now, zoneId) }
+        val pendingOccurrenceCount = unfulfilledDoses.count { dose -> !isPastDue(dose.scheduledFor, now, zoneId) }
 
         dayStates[currentDate] = PlanCalendarDayUiState(
             expectedOccurrenceCount = expectedOccurrenceCount,

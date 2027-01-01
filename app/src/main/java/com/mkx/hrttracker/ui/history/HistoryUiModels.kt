@@ -3,8 +3,9 @@ package com.mkx.hrttracker.ui.history
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.dayBoundary
-import com.mkx.hrttracker.model.medication.isEntryWithinScheduleFulfillmentWindow
 import com.mkx.hrttracker.model.medication.planCalendarDate
+import com.mkx.hrttracker.model.medication.isOnTime
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.ui.plan.PlanCalendarDayStatus
 import com.mkx.hrttracker.ui.plan.PlanCalendarDayUiState
 import com.mkx.hrttracker.ui.plan.buildPlanCalendarDayUiState
@@ -322,11 +323,7 @@ private fun isHistoryAppliedDateOffPlanRecord(
         return false
     }
     val group = groups.firstOrNull { group -> group.uuid == sourceGroupUuid } ?: return false
-    return !isEntryWithinScheduleFulfillmentWindow(
-        group = group,
-        entry = entry,
-        zoneId = zoneId,
-    )
+    return !group.timeline.isOnTime(entry, zoneId)
 }
 
 internal fun groupHistoryEntriesByDate(

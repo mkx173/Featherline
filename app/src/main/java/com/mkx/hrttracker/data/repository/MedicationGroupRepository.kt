@@ -20,7 +20,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
-import com.mkx.hrttracker.model.medication.isScheduledAt
+import com.mkx.hrttracker.model.medication.isDosingDay
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.time
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
@@ -497,7 +497,7 @@ class MedicationGroupRepository @Inject constructor(
 
                             // effectiveFrom marks when this time was added (now),
                             // not the start date. `since` already gates generation
-                            // via isScheduledAt, so a future start needs nothing
+                            // in PlanTimeline, so a future start needs nothing
                             // more here — and pinning effectiveFrom to `since`
                             // would orphan slots if the start is later edited
                             // earlier (the preserved future effectiveFrom would
@@ -757,7 +757,7 @@ private fun MedicationGroupScheduleInput.keepsRecordsOf(
             }
         if (
             savedSlot == null ||
-            !saved.isScheduledAt(record.scheduledFor) ||
+            !saved.isDosingDay(medicationDay(record.scheduledFor, saved.dayBoundary)) ||
             record.scheduledFor.isBefore(savedSlot.effectiveFrom)
         ) {
             // Not an occurrence of a slot now, so a save can't take it off one.
@@ -772,7 +772,7 @@ private fun MedicationGroupScheduleInput.keepsRecordsOf(
             saved.dayBoundary.dateTimeOn(medicationDay(record.scheduledFor, saved.dayBoundary), time)
         }
         // Not before the plan's start, nor before the slot's own (a slot added later starts then).
-        edited.isScheduledAt(scheduledFor) && !scheduledFor.isBefore(maxOf(start, savedSlot.effectiveFrom))
+        edited.isDosingDay(medicationDay(scheduledFor, dayBoundary)) && !scheduledFor.isBefore(maxOf(start, savedSlot.effectiveFrom))
     }
 }
 

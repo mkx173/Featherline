@@ -20,7 +20,6 @@ import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
-import com.mkx.hrttracker.model.medication.ownsUnloggedOccurrence
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationSelectionKind
 import com.mkx.hrttracker.model.medication.MedicineIdentityKey
@@ -913,8 +912,8 @@ class MedicationGroupRepositoryTest {
         // effectiveFrom marks when the schedule-time row was added (now), NOT the
         // start date. Pinning it to a future `since` would orphan slots if the
         // start is later edited earlier: the preserve-on-edit rule would keep the
-        // future effectiveFrom, so isScheduledOn(newStart) is true but
-        // ownsUnloggedOccurrence filters the slot. `since` alone gates generation.
+        // future effectiveFrom, so isDosingDay(newStart) is true but
+        // the slot's effectiveFrom filters its doses. `since` alone gates generation.
         val savedTimes = slot<List<MedicationGroupScheduleTimeEntity>>()
         val now = Instant.parse("2026-04-25T10:00:00Z")
         val expectedEffectiveFrom = now.atZone(ZoneId.systemDefault())

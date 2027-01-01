@@ -7,15 +7,14 @@ import com.mkx.hrttracker.data.repository.MedicineStockRepository
 import com.mkx.hrttracker.data.repository.PatchWriteRefusedException
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.model.medication.MedicationGroup
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.lowStockSeverityRank
-import com.mkx.hrttracker.model.medication.missingSlotCounts
-import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.statusOf
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import kotlinx.coroutines.CancellationException
 import java.time.Instant
@@ -255,36 +254,25 @@ internal fun buildMissingScheduledLogEntries(
     appliedAt: Instant,
     zoneId: ZoneId = ZoneId.systemDefault(),
     restrictToSignatures: Set<MedicationSignature>? = null,
+    restrictToMedicationUuid: UUID? = null,
 ): List<MedicationLogEntryInput> {
     // Archive / notification state is intentionally not gated here — callers decide. Both
     // explicit log actions (widget quick-log and the reminder's Log now) log archived or
     // notifications-disabled groups on purpose, e.g. re-logging a deleted dose.
-    if (group.medications.isEmpty()) {
-        return emptyList()
-    }
+    val timeline = group.timeline
+    val dose = timeline.doseNamed(slot.scheduleTimeUuid, slot.scheduledAt)
 
     // When the caller pins the writable set (notification "Log all" with
-    // shipped signatures), trim to medications the user actually saw. Null =
-    // no restriction → log everything missing.
-    val candidateMedications = if (restrictToSignatures == null) {
-        group.medications
-    } else {
-        group.medications.filter { medication ->
-            MedicationSignature.fromGroupMedication(medication) in restrictToSignatures
-        }
-    }
-    if (candidateMedications.isEmpty()) {
-        return emptyList()
+    // shipped signatures, the widget's tapped row), trim to medications the user
+    // actually saw. Null = no restriction → log everything missing.
+    val candidateMedications = dose.medications.filter { medication ->
+        (restrictToSignatures == null || MedicationSignature.fromGroupMedication(medication) in restrictToSignatures) &&
+                (restrictToMedicationUuid == null || medication.uuid == restrictToMedicationUuid)
     }
 
     // A late (out-of-window) record proves the dose was logged too: writing another one
     // on a repeated tap would double the record and deduct stock twice.
-    val missingCounts = missingSlotCounts(
-        group = group,
-        slot = slot.toMedicationGroupSlotKey(),
-        entries = entries,
-        medications = candidateMedications,
-    )
+    val missingCounts = timeline.statusOf(dose.copy(medications = candidateMedications), entries, zoneId).missing
 
     return candidateMedications
         .groupBy(MedicationSignature::fromGroupMedication)
@@ -295,7 +283,7 @@ internal fun buildMissingScheduledLogEntries(
                 medicineUuid = templateMedication.medicineUuid,
                 applicationType = templateMedication.applicationType,
                 doseInstruction = templateMedication.doseInstruction,
-                sourceGroupUuid = group.uuid,
+                sourceGroupUuid = dose.planUuid,
                 scheduleTimeUuid = slot.scheduleTimeUuid,
                 appliedAt = appliedAt,
                 scheduledFor = slot.scheduledAt,
@@ -311,20 +299,9 @@ internal fun buildMissingScheduledLogEntries(
  * interval, start, day ending) can drop it while its notification is still showing.
  */
 internal fun MedicationGroup.hasReminderOccurrence(slot: MedicationReminderSlot): Boolean =
-    occurrencesBetweenInPlanWindow(
-        startDate = slot.scheduledAt.toLocalDate(),
-        endDate = slot.scheduledAt.toLocalDate(),
-    ).any { occurrence ->
-        occurrence.scheduledFor == slot.scheduledAt &&
-                (slot.scheduleTimeUuid == null || occurrence.scheduleTimeUuid == slot.scheduleTimeUuid)
+    timeline.dosesAt(slot.scheduledAt).any { dose ->
+        slot.scheduleTimeUuid == null || dose.scheduleTimeUuid == slot.scheduleTimeUuid
     }
-
-internal fun MedicationReminderSlot.toMedicationGroupSlotKey(): MedicationGroupSlotKey {
-    return MedicationGroupSlotKey(
-        scheduleTimeUuid = scheduleTimeUuid,
-        scheduledFor = scheduledAt,
-    )
-}
 
 /**
  * Snapshots each medicine's current stock state, keyed by UUID, for use as the

@@ -49,8 +49,7 @@ class SpringForwardWindowNeighborTest {
 
     /** The predicate every status reader uses (Home rows, Plan, History). */
     private fun inWindow(plan: MedicationGroup, slot: LocalTime, loggedAt: LocalTime): Boolean =
-        isEntryWithinScheduleFulfillmentWindow(
-            group = plan,
+        plan.timeline.isOnTime(
             entry = testMedicationLogEntry(
                 medicine = medicine,
                 sourceGroupUuid = plan.uuid,
@@ -67,11 +66,11 @@ class SpringForwardWindowNeighborTest {
         val slot0305 = day.atTime(3, 5)
 
         // 03:05's neighbours skip the 02:10 gap dose: the 7th's 03:05 before, the 9th's 02:10 after.
-        assertEquals(day.minusDays(1).atTime(3, 5), plan.previousScheduledForBefore(slot0305, zoneId = newYork))
-        assertEquals(day.plusDays(1).atTime(2, 10), plan.nextScheduledForAfter(slot0305, zoneId = newYork))
+        assertEquals(day.minusDays(1).atTime(3, 5), plan.timeline.previousDoseAt(slot0305, zoneId = newYork))
+        assertEquals(day.plusDays(1).atTime(2, 10), plan.timeline.nextDoseAt(slot0305))
         // The gap dose keeps its neighbours.
-        assertEquals(day.minusDays(1).atTime(3, 5), plan.previousScheduledForBefore(day.atTime(2, 10), zoneId = newYork))
-        assertEquals(slot0305, plan.nextScheduledForAfter(day.atTime(2, 10), zoneId = newYork))
+        assertEquals(day.minusDays(1).atTime(3, 5), plan.timeline.previousDoseAt(day.atTime(2, 10), zoneId = newYork))
+        assertEquals(slot0305, plan.timeline.nextDoseAt(day.atTime(2, 10)))
 
         // The 03:05 dose logged three minutes early, and three minutes after its reminder: inside.
         assertEquals(true, inWindow(plan, LocalTime.of(3, 5), LocalTime.of(3, 2)))
@@ -95,7 +94,7 @@ class SpringForwardWindowNeighborTest {
             appliedAtTimeZoneId = newYork.id,
             scheduledFor = day.atTime(3, 5),
         )
-        assertEquals(true, isEntryWithinScheduleFulfillmentWindow(plan, record, ZoneId.of("Asia/Tokyo")))
+        assertEquals(true, plan.timeline.isOnTime(record, ZoneId.of("Asia/Tokyo")))
         val deviceZone = TimeZone.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
         try {
@@ -124,10 +123,10 @@ class SpringForwardWindowNeighborTest {
     fun aGapDoseThatRings_stillBoundsItsNeighbours() {
         val plan = plan(LocalTime.of(2, 10), LocalTime.of(3, 30))
 
-        assertEquals(day.atTime(2, 10), plan.previousScheduledForBefore(day.atTime(3, 30), zoneId = newYork))
+        assertEquals(day.atTime(2, 10), plan.timeline.previousDoseAt(day.atTime(3, 30), zoneId = newYork))
         // 03:30 logged at 03:15: ten real minutes are allowed (half of 03:10..03:30), so outside.
         assertEquals(false, inWindow(plan, LocalTime.of(3, 30), LocalTime.of(3, 15)))
-        assertEquals(day.atTime(2, 10), plan.nextScheduledForAfter(day.minusDays(1).atTime(3, 30), zoneId = newYork))
+        assertEquals(day.atTime(2, 10), plan.timeline.nextDoseAt(day.minusDays(1).atTime(3, 30)))
     }
 
     // Two gap doses: the later one's previous is the earlier one (neither silences the other).
@@ -135,7 +134,7 @@ class SpringForwardWindowNeighborTest {
     fun twoGapDoses_theLatersPreviousIsTheEarlier() {
         val plan = plan(LocalTime.of(2, 10), LocalTime.of(2, 50))
 
-        assertEquals(day.atTime(2, 10), plan.previousScheduledForBefore(day.atTime(2, 50), zoneId = newYork))
+        assertEquals(day.atTime(2, 10), plan.timeline.previousDoseAt(day.atTime(2, 50), zoneId = newYork))
     }
 
     // A once-daily dose in the skipped hour rings at 03:30 EDT: the days either side are as before.
@@ -143,8 +142,8 @@ class SpringForwardWindowNeighborTest {
     fun aSingleDailyDoseInTheGap_leavesTheDaysEitherSideAsBefore() {
         val plan = plan(LocalTime.of(2, 30))
 
-        assertEquals(day.atTime(2, 30), plan.nextScheduledForAfter(day.minusDays(1).atTime(2, 30), zoneId = newYork))
-        assertEquals(day.atTime(2, 30), plan.previousScheduledForBefore(day.plusDays(1).atTime(2, 30), zoneId = newYork))
+        assertEquals(day.atTime(2, 30), plan.timeline.nextDoseAt(day.minusDays(1).atTime(2, 30)))
+        assertEquals(day.atTime(2, 30), plan.timeline.previousDoseAt(day.plusDays(1).atTime(2, 30), zoneId = newYork))
     }
 
     /**
@@ -193,24 +192,24 @@ class SpringForwardWindowNeighborTest {
                             weekdays = DayOfWeek.entries.shuffled(random).take(random.nextInt(1, 8)).toSet(),
                         )
                     }
-                    for (occurrence in plan.occurrencesBetweenInPlanWindow(transitionDay.minusDays(8), transitionDay.plusDays(8), zone)) {
+                    for (occurrence in plan.timeline.dosesBetween(transitionDay.minusDays(8).atStartOfDay(), transitionDay.plusDays(8).plusDays(1).atStartOfDay())) {
                         val slot = occurrence.scheduledFor
-                        val before = wallClockPrevious(plan, slot, zone)
-                        val after = wallClockNext(plan, slot, zone)
+                        val before = wallClockPrevious(plan, slot)
+                        val after = wallClockNext(plan, slot)
                         cases++
                         if (listOfNotNull(slot, before, after).any { isInGap(it, zone) }) gapNeighbours++
                         if (transition?.isOverlap == true && slot.toLocalDate() == transitionDay) fallBackDays++
-                        assertEquals("$zone $slot next", after, plan.nextScheduledForAfter(slot, zoneId = zone))
+                        assertEquals("$zone $slot next", after, plan.timeline.nextDoseAt(slot))
                         val expectedPrevious = if (before != null && silences(slot, before, zone)) {
                             silenced++
-                            plan.occurrencesBetweenInPlanWindow(slot.toLocalDate().minusDays(90), slot.toLocalDate(), zone)
-                                .map(MedicationGroupSlotOccurrence::scheduledFor)
+                            plan.timeline.dosesBetween(slot.toLocalDate().minusDays(90).atStartOfDay(), slot.toLocalDate().plusDays(1).atStartOfDay())
+                                .map(PlannedDose::scheduledFor)
                                 .filter { it.isBefore(slot) && !silences(slot, it, zone) }
                                 .maxOrNull()
                         } else {
                             before
                         }
-                        assertEquals("$zone $slot previous", expectedPrevious, plan.previousScheduledForBefore(slot, zoneId = zone))
+                        assertEquals("$zone $slot previous", expectedPrevious, plan.timeline.previousDoseAt(slot, zoneId = zone))
                     }
                 }
             }
@@ -226,14 +225,14 @@ class SpringForwardWindowNeighborTest {
         isInGap(other, zone) && !other.atZone(zone).toInstant().isBefore(slot.atZone(zone).toInstant())
 
     /** The rule before this change: the doses either side on the wall clock. */
-    private fun wallClockPrevious(plan: MedicationGroup, slot: LocalDateTime, zone: ZoneId): LocalDateTime? =
-        plan.occurrencesBetweenInPlanWindow(slot.toLocalDate().minusDays(90), slot.toLocalDate(), zone)
-            .map(MedicationGroupSlotOccurrence::scheduledFor)
+    private fun wallClockPrevious(plan: MedicationGroup, slot: LocalDateTime): LocalDateTime? =
+        plan.timeline.dosesBetween(slot.toLocalDate().minusDays(90).atStartOfDay(), slot.toLocalDate().plusDays(1).atStartOfDay())
+            .map(PlannedDose::scheduledFor)
             .filter { it.isBefore(slot) }
             .maxOrNull()
 
-    private fun wallClockNext(plan: MedicationGroup, slot: LocalDateTime, zone: ZoneId): LocalDateTime? =
-        plan.nextOccurrencesInPlanWindowFrom(slot.plusNanos(1), limit = 1, zoneId = zone).firstOrNull()?.scheduledFor
+    private fun wallClockNext(plan: MedicationGroup, slot: LocalDateTime): LocalDateTime? =
+        plan.timeline.dosesFrom(slot.plusNanos(1)).firstOrNull()?.scheduledFor
 
     private fun isInGap(dateTime: LocalDateTime, zone: ZoneId) = zone.rules.getValidOffsets(dateTime).isEmpty()
 }

@@ -59,10 +59,10 @@ import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.pk.windowStart
-import com.mkx.hrttracker.model.medication.nextOccurrencesFrom
 import com.mkx.hrttracker.widget.WidgetDoseChip
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.reminder.REMINDER_CHANNEL_ID
 import com.mkx.hrttracker.testing.E2eEntryPoint
@@ -361,12 +361,12 @@ class MedicationDayE2eTest {
         assertEquals(
             listOf(monday.plusDays(1).atTime(1, 0)),
             io { entryPoint.medicationGroupRepository().getGroup(nightOwlPlan.uuid)!! }
-                .schedule.nextOccurrencesFrom(monday.atTime(20, 0), limit = 1),
+                .timeline.dosesFrom(monday.atTime(20, 0)).take(1).map { dose -> dose.scheduledFor }.toList(),
         )
         assertEquals(
             listOf(monday.plusDays(7).atTime(1, 0)),
             io { entryPoint.medicationGroupRepository().getGroup(midnightPlan.uuid)!! }
-                .schedule.nextOccurrencesFrom(monday.atTime(20, 0), limit = 1),
+                .timeline.dosesFrom(monday.atTime(20, 0)).take(1).map { dose -> dose.scheduledFor }.toList(),
         )
     }
 

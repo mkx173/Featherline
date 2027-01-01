@@ -73,48 +73,25 @@ fun buildPlanDaySchedule(
     val scheduledGroups = groups.scheduledGroupsForPlanDay(
         date = date,
         entries = dayEntries,
-        zoneId = zoneId,
     )
     val scheduledEntries = scheduledGroups
         .flatMap { group ->
-            val medicationsBySignature = group.medications
-                .withIndex()
-                .groupBy { indexedMedication ->
-                    MedicationSignature.fromGroupMedication(indexedMedication.value)
-                }
-            group.scheduledSlotsForPlanDay(
+            val timeline = group.timeline
+            group.dosesForPlanDay(
                 date = date,
                 entries = entries,
-                zoneId = zoneId,
                 includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
                 unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
-            ).flatMap { slot ->
-                val slotDateTime = slot.scheduledFor
-                val matchingSlotLogs = entries.filter { entry ->
-                    isEntryForPlanSlot(
-                        group = group,
-                        slot = slot,
-                        entry = entry,
-                    )
-                }
-                val slotLogs = matchingSlotLogs.filter { entry ->
-                    isEntryFulfillingPlanSlot(
-                        group = group,
-                        slot = slot,
-                        entry = entry,
-                        zoneId = zoneId,
-                    )
-                }
-                val logsBySignature = slotLogs.groupBy(MedicationSignature::fromLogEntry)
-                val outsideWindowLogsBySignature = matchingSlotLogs
-                    .filter { entry ->
-                        !isEntryWithinScheduleFulfillmentWindow(
-                            group = group,
-                            entry = entry,
-                            zoneId = zoneId,
-                        )
+            ).flatMap { dose ->
+                val slotDateTime = dose.scheduledFor
+                val medicationsBySignature = dose.medications
+                    .withIndex()
+                    .groupBy { indexedMedication ->
+                        MedicationSignature.fromGroupMedication(indexedMedication.value)
                     }
-                    .groupBy(MedicationSignature::fromLogEntry)
+                val status = timeline.statusOf(dose, entries, zoneId)
+                val logsBySignature = status.onTimeRecords.groupBy(MedicationSignature::fromLogEntry)
+                val outsideWindowLogsBySignature = status.otherRecords.groupBy(MedicationSignature::fromLogEntry)
                 val isDueSoonSlot = isDueSoon(slotDateTime, now, zoneId, clockNow)
 
                 medicationsBySignature.map { (signature, indexedMedicationsForSignature) ->
@@ -138,9 +115,9 @@ fun buildPlanDaySchedule(
                         groupName = group.name,
                         groupColorKey = group.colorKey,
                         groupCreatedAt = group.createdAt,
-                        scheduleTimeUuid = slot.scheduleTimeUuid,
+                        scheduleTimeUuid = dose.scheduleTimeUuid,
                         scheduledFor = slotDateTime,
-                        scheduledTime = slot.time,
+                        scheduledTime = dose.scheduledFor.toLocalTime(),
                         medication = indexedMedicationsForSignature.first().value.copy(count = requiredCount),
                         medicationSortOrder = medicationSortOrder,
                         fulfillingEntryUuids = matchingLogs.map { it.uuid },
@@ -190,7 +167,6 @@ fun buildPlanDaySchedule(
                 entry = entry,
                 scheduledGroups = scheduledGroups,
                 date = date,
-                zoneId = zoneId,
             )
         }
         .sortedBy { it.appliedAt }

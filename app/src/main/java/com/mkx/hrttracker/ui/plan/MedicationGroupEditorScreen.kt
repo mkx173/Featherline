@@ -108,8 +108,8 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.instantAsOf
-import com.mkx.hrttracker.model.medication.occurrencesFrom
-import com.mkx.hrttracker.model.medication.ownedOccurrencesFrom
+import com.mkx.hrttracker.model.medication.PlannedDose
+import com.mkx.hrttracker.model.medication.draftTimeline
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.reminder.shouldShowNotificationPermissionRecoveryToast
@@ -1926,11 +1926,12 @@ internal fun buildMedicationGroupEditorUpcomingOccurrences(
     val startInstant = start.instantAsOf(clockNow, zoneId)
     return schedule
         // Between instants, as Plan's list: from a day back (each slot bounded by the
-        // effectiveFrom the save writes, as ownsUnloggedOccurrence), since a dose the clocks
+        // effectiveFrom the save writes), since a dose the clocks
         // skipped comes after its wall time, and one on a repeated hour's first pass has passed on
         // its second.
-        .ownedOccurrencesFrom(start = start.minusDays(1))
-        .map { (_, occurrence) -> occurrence }
+        .draftTimeline()
+        .dosesFrom(start.minusDays(1))
+        .map(PlannedDose::scheduledFor)
         .filterNot { occurrence -> occurrence.atZone(zoneId).toInstant().isBefore(startInstant) }
         // By instant, not wall time: at most a day's times are out of place across a spring-forward gap.
         .take(limit + schedule.timeSlots.size)
@@ -2284,14 +2285,18 @@ internal fun hasPastScheduleOptionWindow(
 ): Boolean {
     if (uiState.startsNow) return false
     val start = uiState.scheduleStartAt(referenceTime)
-    val schedule = uiState.toEditorSchedule(referenceTime)
+    // Every dose from the start, whichever of them the save keeps.
+    val schedule = uiState.toEditorSchedule(referenceTime).let { schedule ->
+        schedule.copy(timeSlots = schedule.timeSlots.map { slot -> slot.copy(effectiveFrom = start) })
+    }
     val referenceInstant = referenceTime.instantAsOf(clockNow, zoneId)
     // Between instants: a dose in a spring-forward gap comes after later wall times on the same
     // day, so scan past a single day's slots rather than stopping at the first wall time.
     return schedule
-        .occurrencesFrom(start = start)
+        .draftTimeline()
+        .dosesFrom(start)
         .take(schedule.times.size + 1)
-        .any { occurrence -> occurrence.atZone(zoneId).toInstant().isBefore(referenceInstant) }
+        .any { dose -> dose.scheduledFor.atZone(zoneId).toInstant().isBefore(referenceInstant) }
 }
 
 private data class DailyTimeEditRequest(

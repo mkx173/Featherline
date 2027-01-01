@@ -84,7 +84,7 @@ sequenceDiagram
 
 - `reminderAlerts(dosesFrom, entries, repeats, skippedThrough)` — every
   alert of a plan's doses from a time on, in instant order. A dose rings while
-  `missingSlotCounts` says it misses some medication (a dose logged
+  `DoseStatus.missing` says it misses some medication (a dose logged
   early or late, even outside its window, is taken) and it is after the
   plan's skip watermark. Its alerts are the dose time plus k × the
   interval, k = 0..count, before the plan's next dose (`withNextDoseAt`):

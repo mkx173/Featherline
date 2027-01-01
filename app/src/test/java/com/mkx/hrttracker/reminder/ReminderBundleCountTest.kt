@@ -6,14 +6,13 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
-import com.mkx.hrttracker.model.medication.missingSlotCounts
 import com.mkx.hrttracker.model.medication.testInstant
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.testDoseStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.Instant
@@ -71,11 +70,9 @@ class ReminderBundleCountTest {
     }
 
     private fun missingUnits(group: MedicationGroup, bundle: MedicationReminderBundle, entries: List<MedicationLogEntry>) =
-        missingSlotCounts(
-            group = group,
-            slot = bundle.slots.single().let { slot -> MedicationGroupSlotKey(slot.scheduleTimeUuid, slot.scheduledAt) },
-            entries = entries,
-        ).values.toList()
+        bundle.slots.single().let { slot ->
+            testDoseStatus(group, slot.scheduledAt, entries, slot.scheduleTimeUuid).missing
+        }.values.toList()
 
     /** What the reminder's Log now records, with the signatures its PendingIntent carries. */
     private fun logNowCounts(group: MedicationGroup, bundle: MedicationReminderBundle, entries: List<MedicationLogEntry>) =

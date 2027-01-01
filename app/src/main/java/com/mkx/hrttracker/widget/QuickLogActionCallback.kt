@@ -5,6 +5,7 @@ import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
 import com.mkx.hrttracker.model.medication.isArchived
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
 import com.mkx.hrttracker.reminder.captureStockStatesForLog
@@ -91,30 +92,26 @@ class QuickLogActionCallback internal constructor(
             // uuid that no longer resolves means the snapshot is stale (e.g. the
             // medication was removed) — refresh and bail rather than logging the
             // remaining siblings.
-            val targetGroup = if (medicationUuid != null) {
-                val match = group.medications.firstOrNull { it.uuid == medicationUuid }
-                if (match == null) {
-                    diagnosticsLogger.warning(
-                        TAG,
-                        "widget_quick_log_medication_not_found uuid=$medicationUuid"
-                    )
-                    updateAllHrtWidgets(appContext)
-                    return
-                }
-                group.copy(medications = listOf(match))
-            } else {
-                group
+            val dose = group.timeline.doseNamed(slot.scheduleTimeUuid, slot.scheduledAt)
+            if (medicationUuid != null && dose.medications.none { it.uuid == medicationUuid }) {
+                diagnosticsLogger.warning(
+                    TAG,
+                    "widget_quick_log_medication_not_found uuid=$medicationUuid"
+                )
+                updateAllHrtWidgets(appContext)
+                return
             }
 
             // Load entries from scheduledAt onward — same approach used by the reminder action handler.
             val entries = logRepository.getScheduledGroupEntriesSince(scheduledAt)
 
             val missingEntries = buildMissingScheduledLogEntries(
-                group = targetGroup,
+                group = group,
                 slot = slot,
                 entries = entries,
                 appliedAt = appliedAt,
                 zoneId = zoneId,
+                restrictToMedicationUuid = medicationUuid,
             )
 
             // Snapshot stock before the deduction so the toast only fires for

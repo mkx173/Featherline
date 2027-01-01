@@ -1,12 +1,11 @@
 package com.mkx.hrttracker.reminder
 
 import com.mkx.hrttracker.model.medication.MedicationGroup
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotOccurrence
+import com.mkx.hrttracker.model.medication.PlannedDose
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.isActive
-import com.mkx.hrttracker.model.medication.missingSlotCounts
-import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.statusOf
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import java.time.Duration
 import java.time.Instant
@@ -134,16 +133,13 @@ internal fun MedicationGroup.reminderAlerts(
     repeats: ReminderRepeats,
     skippedThrough: LocalDateTime?,
     zone: ZoneId = ZoneId.systemDefault(),
-): Sequence<ReminderAlert> =
-    occurrencesInPlanWindowFrom(start = dosesFrom).withNextDoseAt(zone).flatMap { (dose, nextDose) ->
+): Sequence<ReminderAlert> {
+    val timeline = timeline
+    return timeline.dosesFrom(dosesFrom).withNextDoseAt(zone).flatMap { (dose, nextDose) ->
         val doseAt = dose.scheduledFor
         val rings = (skippedThrough == null || doseAt.isAfter(skippedThrough)) &&
                 // A dose logged early or late, even outside its window, is taken.
-                missingSlotCounts(
-                    group = this,
-                    slot = MedicationGroupSlotKey(scheduleTimeUuid = dose.scheduleTimeUuid, scheduledFor = doseAt),
-                    entries = entries,
-                ).isNotEmpty()
+                timeline.statusOf(dose, entries, zone).missing.isNotEmpty()
         if (!rings) {
             emptySequence()
         } else {
@@ -153,6 +149,7 @@ internal fun MedicationGroup.reminderAlerts(
                 .takeWhile { alert -> nextDose == null || alert.alertAt.isBefore(nextDose) }
         }
     }
+}
 
 /**
  * Whether [alertAt] is one of the dose at [doseAt]'s alerts, as [reminderAlerts] rings them: so
@@ -170,14 +167,14 @@ internal fun MedicationGroup.isAlertOfDose(
         .any { alert -> alert.alertAt == alertAt }
 
 /**
- * Each occurrence with the earliest instant of the plan's doses after it in wall time, or null
+ * Each dose with the earliest instant of the plan's doses after it in wall time, or null
  * past its last.
  */
-private fun Sequence<MedicationGroupSlotOccurrence>.withNextDoseAt(zone: ZoneId):
-        Sequence<Pair<MedicationGroupSlotOccurrence, Instant?>> = sequence {
+private fun Sequence<PlannedDose>.withNextDoseAt(zone: ZoneId):
+        Sequence<Pair<PlannedDose, Instant?>> = sequence {
     val source = iterator()
-    val ahead = ArrayDeque<MedicationGroupSlotOccurrence>()
-    fun at(index: Int): MedicationGroupSlotOccurrence? =
+    val ahead = ArrayDeque<PlannedDose>()
+    fun at(index: Int): PlannedDose? =
         ahead.getOrNull(index) ?: if (source.hasNext()) source.next().also(ahead::addLast) else null
     while (true) {
         val dose = at(0) ?: break

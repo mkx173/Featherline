@@ -127,7 +127,7 @@ waits include the Compose semantics tree in the failure message.
 - **Compose UI render tests** → fast JVM tests in `app/src/test/` via Robolectric (`@RunWith(RobolectricTestRunner)` + `@GraphicsMode(NATIVE)` + `createComposeRule()`) for layout/structure assertions (e.g. `HrtSectionRenderTest`); tests that need a real device stay in `app/src/androidTest/` with `ComposeRule` from `androidx.compose.ui.test.junit4`.
 - **BroadcastReceiver / AlarmManager / notification tests** → `app/src/test/` via Robolectric, which shadows `AlarmManager` and `NotificationManager` (e.g. `PatchRemovalReminderTest`); use `app/src/androidTest/` when the behaviour needs a real device.
 
-Test class naming follows `<ClassUnderTest>Test` — for example, `BloodTestCatalogTest`, `MedicationGroupSlotFulfillmentTest`, `BackupRestoreValidationTest`. Unit tests use JUnit 4 (`@Test`), [mockk](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml#L67) for mocks, [`kotlinx-coroutines-test`](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml#L69) for coroutine dispatchers.
+Test class naming follows `<ClassUnderTest>Test` — for example, `BloodTestCatalogTest`, `PlanTimelineTest`, `BackupRestoreValidationTest`. Unit tests use JUnit 4 (`@Test`), [mockk](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml#L67) for mocks, [`kotlinx-coroutines-test`](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml#L69) for coroutine dispatchers.
 
 ## Tests in CI
 
