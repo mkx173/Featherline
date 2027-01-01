@@ -379,7 +379,7 @@ class JournalRepositoryTest {
             val databaseState = MutableStateFlow<HrtTrackerDatabase?>(null)
             val databaseHolder = mockk<DatabaseHolder> {
                 every { databaseFlow } returns databaseState
-                every { get() } throws IllegalStateException("cannot open")
+                coEvery { get() } throws IllegalStateException("cannot open")
             }
             val repository = repository(databaseHolder, mockk(relaxed = true))
 
@@ -394,7 +394,7 @@ class JournalRepositoryTest {
             val databaseState = MutableStateFlow<HrtTrackerDatabase?>(null)
             val databaseHolder = mockk<DatabaseHolder> {
                 every { databaseFlow } returns databaseState
-                every { get() } throws IllegalStateException("cannot open")
+                coEvery { get() } throws IllegalStateException("cannot open")
             }
             val snapshotStore = mockk<AnchorSnapshotStore>(relaxed = true) {
                 coEvery { read() } returns listOf(trackedDate("snap-1").toModel())

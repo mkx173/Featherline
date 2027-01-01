@@ -21,8 +21,10 @@ import com.mkx.hrttracker.shared.toNfc
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -52,14 +54,14 @@ class BloodTestRepository @Inject constructor(
         return cachePanels(mapPanels(panels = panels, dao = dao))
     }
 
-    fun observePanels(): Flow<List<BloodTestPanel>> {
+    fun observePanels(): Flow<List<BloodTestPanel>> = flow<List<BloodTestPanel>?> {
         val dao = databaseHolder.get().bloodTestDao()
-        return dao.observePanels()
-            .mapNotNull { panels ->
+        emitAll(
+            dao.observePanels().map { panels ->
                 // A restore committing between the panel query and the
                 // custom-analyte resolve pairs a stale panel list with the
                 // already-swapped custom_analytes table and mapPanels() throws.
-                // Suppress that single inconsistent emission (null -> mapNotNull)
+                // Suppress that single inconsistent emission (null -> filterNotNull)
                 // instead of replaying the warm cache: a replayed pre-restore
                 // list re-renders stale panels for one frame before the
                 // consistent emission lands.
@@ -75,13 +77,13 @@ class BloodTestRepository @Inject constructor(
                     null
                 }
             }
-            .catch { error ->
-                if (error is CancellationException) throw error
-                if (error !is Exception) throw error
-                diagnosticsLogger.warning(TAG, "panels_flow_room_error", error)
-                emit(cachedPanelFallback())
-            }
+        )
     }
+        // A failed open or read: it reads again, and what is shown stays.
+        .retryRecoverableDatabaseError(null) { error ->
+            diagnosticsLogger.warning(TAG, "panels_flow_room_error", error)
+        }
+        .filterNotNull()
 
     suspend fun getPanel(uuid: UUID): BloodTestPanel? {
         val dao = databaseHolder.get().bloodTestDao()
@@ -357,10 +359,6 @@ class BloodTestRepository @Inject constructor(
         cachedPanels = panels
         hasCachedPanelList = true
         return panels
-    }
-
-    private fun cachedPanelFallback(): List<BloodTestPanel> {
-        return cachedPanels.takeIf { hasCachedPanelList } ?: emptyList()
     }
 
     private fun cachePanel(panel: BloodTestPanel) {

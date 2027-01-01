@@ -48,7 +48,7 @@ class BloodTestRepositoryTest {
 
     @Before
     fun setUp() {
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.bloodTestDao() } returns dao
         coEvery { dao.getPanel(any()) } returns null
         coEvery { homeSnapshotRepository.runHomeDataMutation<Any?>(any()) } coAnswers {

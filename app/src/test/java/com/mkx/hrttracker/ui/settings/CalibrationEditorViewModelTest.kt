@@ -49,6 +49,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -322,6 +323,23 @@ class CalibrationEditorViewModelTest {
 
         assertNull(viewModel.uiState.value.timeSinceLastEstradiolDoseMillis)
         coVerify(exactly = 0) { medicationLogRepository.getLatestEstradiolEntryOnOrBefore(any()) }
+    }
+
+    @Test
+    fun aPanelThatCannotBeRead_keepsLoading() = runTest {
+        // The database didn't open: this read used to crash the app.
+        val panelUuid = UUID.fromString("f791a95e-f0e0-495d-a1ce-0f41150eed2e")
+        coEvery { repository.getPanel(panelUuid) } throws IOException("database open failed")
+
+        val editor = CalibrationEditorViewModel(
+            repository, medicationLogRepository, settingsRepository,
+            SavedStateHandle(mapOf(CalibrationEditorViewModel.PANEL_ID_ARG to panelUuid.toString())),
+            pkStorageRepository, e2EstimateRepository, appTimeSource,
+        )
+        advanceUntilIdle()
+
+        assertTrue(editor.uiState.value.isLoading)
+        editor.viewModelScope.cancel()
     }
 
     @Test

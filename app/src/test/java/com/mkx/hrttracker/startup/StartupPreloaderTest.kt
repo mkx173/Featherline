@@ -68,7 +68,7 @@ class StartupPreloaderTest {
         val database: HrtTrackerDatabase = mockk()
         val openHelper: SupportSQLiteOpenHelper = mockk()
         val writableDatabase: SupportSQLiteDatabase = mockk()
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.openHelper } returns openHelper
         every { openHelper.writableDatabase } returns writableDatabase
         coEvery { medicationGroupRepository.getGroups() } returns emptyList()
@@ -131,7 +131,7 @@ class StartupPreloaderTest {
                 now = any(),
             )
         }
-        verify(exactly = 0) { databaseHolder.get() }
+        coVerify(exactly = 0) { databaseHolder.get() }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -167,7 +167,7 @@ class StartupPreloaderTest {
             coVerify(exactly = 0) {
                 medicationReminderScheduler.rescheduleFromHomeSnapshot(any(), any())
             }
-            verify(exactly = 0) { databaseHolder.get() }
+            coVerify(exactly = 0) { databaseHolder.get() }
         }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -315,7 +315,7 @@ class StartupPreloaderTest {
             timeout = 1_000,
             exactly = 1
         ) { medicationReminderScheduler.rescheduleAll(any(), any()) }
-        verify(exactly = 0) { databaseHolder.get() }
+        coVerify(exactly = 0) { databaseHolder.get() }
         coVerify(exactly = 0) { medicationGroupRepository.getGroups() }
         coVerify(exactly = 0) { medicationLogRepository.getEntries() }
         coVerify(exactly = 0) { userProfileRepository.getCurrentProfile() }

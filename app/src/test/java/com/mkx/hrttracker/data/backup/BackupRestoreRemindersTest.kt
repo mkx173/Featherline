@@ -111,7 +111,7 @@ class BackupRestoreRemindersTest {
         every { context.packageName } returns "com.mkx.hrttracker"
         every { context.getSystemService(AlarmManager::class.java) } returns alarmManager
         every { alarmManager.canScheduleExactAlarms() } returns true
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         coEvery { databaseHolder.runTransaction(any()) } coAnswers {
             firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
         }

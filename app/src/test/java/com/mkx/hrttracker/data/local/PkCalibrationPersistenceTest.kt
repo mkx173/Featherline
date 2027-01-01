@@ -356,7 +356,7 @@ class PkCalibrationPersistenceTest {
         homeSnapshotRepository: HomeSnapshotRepository = homeSnapshotRepository(),
     ): PkCalibrationStorageRepository {
         val databaseHolder: DatabaseHolder = mockk()
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         coEvery { databaseHolder.withTransaction<Unit>(any()) } coAnswers {
             database.withTransaction {
                 firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)

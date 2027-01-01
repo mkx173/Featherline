@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
+import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
 import kotlinx.coroutines.delay
 import android.os.SystemClock
@@ -823,7 +824,15 @@ class CalibrationEditorViewModel @Inject constructor(
 
     private fun loadPanelForEditing(panelUuid: UUID) {
         viewModelScope.launch {
-            val panel = bloodTestRepository.getPanel(panelUuid)
+            val panel = try {
+                bloodTestRepository.getPanel(panelUuid)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The database didn't open: it goes on loading. An editor open on no panel would
+                // save an empty one over it.
+                return@launch
+            }
             if (panel == null) {
                 _uiState.update { state ->
                     state.copy(isLoading = false)
@@ -875,8 +884,9 @@ class CalibrationEditorViewModel @Inject constructor(
                 viewModelScope.launch {
                     val elapsedMillis = timeSinceEntryMillis(
                         target = targetCollectedAt,
-                        entry = medicationLogRepository
-                            .getLatestEstradiolEntryOnOrBefore(targetCollectedAt),
+                        entry = entryOrNullOnFailure {
+                            medicationLogRepository.getLatestEstradiolEntryOnOrBefore(targetCollectedAt)
+                        },
                     )
                     updateTimeSinceLastEstradiolDose(
                         targetCollectedAt = targetCollectedAt,
@@ -907,8 +917,9 @@ class CalibrationEditorViewModel @Inject constructor(
                 viewModelScope.launch {
                     val elapsedMillis = timeSinceEntryMillis(
                         target = targetCollectedAt,
-                        entry = medicationLogRepository
-                            .getLatestTestosteroneEntryOnOrBefore(targetCollectedAt),
+                        entry = entryOrNullOnFailure {
+                            medicationLogRepository.getLatestTestosteroneEntryOnOrBefore(targetCollectedAt)
+                        },
                     )
                     updateTimeSinceLastTestosteroneDose(
                         targetCollectedAt = targetCollectedAt,
@@ -917,6 +928,15 @@ class CalibrationEditorViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** With the database not open, the field has no time since the last dose, as with no dose. */
+    private suspend fun entryOrNullOnFailure(read: suspend () -> MedicationLogEntry?): MedicationLogEntry? = try {
+        read()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
     }
 
     private fun updateTimeSinceLastEstradiolDose(

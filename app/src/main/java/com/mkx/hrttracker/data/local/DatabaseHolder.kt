@@ -6,19 +6,17 @@ import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.launch
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -48,46 +46,52 @@ class DatabaseHolder @Inject constructor(
     // uncancellably through a stalled or failed open.
     private val _openedDatabase = MutableStateFlow<HrtTrackerDatabase?>(null)
 
-    fun get(): HrtTrackerDatabase {
-        _databaseFlow.value?.let { return it }
+    // The attempt under way, shared by everyone who waits for the database.
+    private var opening: Deferred<HrtTrackerDatabase>? = null
 
-        return synchronized(this) {
-            _databaseFlow.value ?: buildDatabase().also { _databaseFlow.value = it }
-        }
-    }
+    /**
+     * The opened database, for every read and write: what the user does before it is open waits
+     * here, whatever the caller's thread. It used to build on that thread, and a slow Keystore
+     * read or library load froze the app.
+     */
+    suspend fun get(): HrtTrackerDatabase = awaitOpen()
 
     fun warmUp() {
-        // Clear a stale failure synchronously, before the retry launches: awaitOpen and
-        // the journal's await/seeded flows subscribe to openFailed right after this call,
-        // and a leftover true from an earlier attempt must not be consumed as THIS
-        // attempt's outcome. ponytail: last-write-wins across overlapping attempts;
-        // version attempts if overlapping opens ever show up in practice.
-        _openFailed.value = false
-        scope.launch {
-            runCatching {
-                openAndSignal()
-            }.onFailure { throwable ->
-                // Swallowed by contract (warm-up must never crash startup), but recorded so
-                // the failure is diagnosable; openAndSignal already flipped openFailed.
-                diagnosticsLogger.warning(TAG, "database_warmup_failed", throwable)
-            }
+        // Clears a stale failure before it returns: the journal's await/seeded flows
+        // subscribe to openFailed right after this call, and a leftover true from an
+        // earlier attempt must not be consumed as THIS attempt's outcome.
+        // A failure is swallowed by contract (warm-up must never crash startup): it is
+        // logged, and openAndSignal flips openFailed.
+        startOpening()
+    }
+
+    private fun startOpening(): Deferred<HrtTrackerDatabase> = synchronized(scope) {
+        opening?.takeIf { it.isActive } ?: run {
+            _openFailed.value = false
+            scope.async {
+                try {
+                    openAndSignal()
+                } catch (throwable: Throwable) {
+                    diagnosticsLogger.warning(TAG, "database_warmup_failed", throwable)
+                    throw throwable
+                }
+            }.also { opening = it }
         }
     }
 
-    // Cancellable open for suspend paths that must respect a caller's timeout: get()
-    // blocks uninterruptibly through a stuck SQLCipher open, so a withTimeoutOrNull
-    // around it is illusory (see JournalRepository.awaitTrackedDates). Runs the open on
-    // this holder's scope and awaits an actually-OPENED database (never the merely-built
-    // instance databaseFlow carries); warmUp's synchronous reset guarantees the failure
-    // arm reflects this attempt, not a stale earlier one.
+    // Cancellable, so a caller's timeout works: the open runs on this holder's scope, and
+    // this awaits an actually-OPENED database (never the merely-built instance databaseFlow
+    // carries). Throws when the attempt it waited for fails; the next call tries again.
     suspend fun awaitOpen(): HrtTrackerDatabase {
         _openedDatabase.value?.let { return it }
-        warmUp()
-        val database = merge(
-            _openedDatabase.filterNotNull(),
-            openFailed.filter { it }.map<Boolean, HrtTrackerDatabase?> { null },
-        ).first()
-        return database ?: throw java.io.IOException("database open failed")
+        return try {
+            startOpening().await()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            // An Error too (a library that doesn't load): callers handle an Exception.
+            throw IOException("database open failed", error)
+        }
     }
 
     // Blocking build + open shared by EVERY warm-up path (the async warmUp above, the

@@ -66,7 +66,7 @@ class JournalRepositoryTest {
         ).build()
         databaseFlow = MutableStateFlow(db)
         databaseHolder = mockk()
-        every { databaseHolder.get() } returns db
+        coEvery { databaseHolder.get() } returns db
         every { databaseHolder.databaseFlow } returns databaseFlow
         homeSnapshotRepository = mockk(relaxed = true)
         // The gate runs each tracked-date write; its generation bump is covered by the
@@ -529,7 +529,7 @@ class JournalRepositoryTest {
         val database = mockk<HrtTrackerDatabase>()
         every { database.journalDao() } returns journalDao
         val holder = mockk<DatabaseHolder>()
-        every { holder.get() } returns database
+        coEvery { holder.get() } returns database
         // The warm caches observe databaseFlow at construction; a null source
         // keeps them dormant so they don't touch the narrowly-mocked dao here.
         every { holder.databaseFlow } returns MutableStateFlow(null)

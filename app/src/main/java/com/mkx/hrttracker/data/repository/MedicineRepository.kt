@@ -49,7 +49,7 @@ class MedicineRepository @Inject internal constructor(
                     flowOf<List<Medicine>?>(null)
                 } else {
                     database.medicineDao().observeAllActive()
-                        .map { entities ->
+                        .map<List<MedicineEntity>, List<Medicine>?> { entities ->
                             // Map per ROW so a single malformed row (e.g. an unparseable
                             // enum or UUID introduced by a restore) drops only itself
                             // instead of blanking the whole list. Blanking would also
@@ -77,16 +77,13 @@ class MedicineRepository @Inject internal constructor(
                                 .toList()
                         }
                         // Per-row mapping above recovers from a malformed row; this
-                        // terminal catch separately guards the Room flow
-                        // itself failing (DB corruption / I/O error). Without it an
-                        // upstream error would reach the Eagerly, app-scoped stateIn
-                        // collector and crash the process — appScope is a SupervisorJob
-                        // with no CoroutineExceptionHandler.
-                        .catch { error ->
-                            if (error is CancellationException) throw error
-                            if (error !is Exception) throw error
-                            emit(emptyList())
-                        }
+                        // separately guards the Room flow itself failing (a failed open,
+                        // DB corruption, I/O error). Without it an upstream error would
+                        // reach the Eagerly, app-scoped stateIn collector and crash the
+                        // process — appScope is a SupervisorJob with no
+                        // CoroutineExceptionHandler. Null, not an empty list, which reads
+                        // as "no medications", and it reads again.
+                        .retryRecoverableDatabaseError(null)
                 }
             }
             .stateIn(
@@ -128,13 +125,13 @@ class MedicineRepository @Inject internal constructor(
      * + terminal `.catch` above: a malformed row drops only itself (so an
      * unrelated untracked bad row can't blank these tracked rows), and a raw
      * `.map(toMedicineModel)` here would instead throw upstream of the home stock
-     * combine and freeze the home screen until the app process is rebuilt. Maps
-     * the pre-first-emission `null` to an empty list so the home combine still
-     * fires immediately.
+     * combine and freeze the home screen until the app process is rebuilt. Emits
+     * nothing before the medicines are loaded: an empty list there read as "no low
+     * stock", and Home cleared the warnings acknowledged by folding its section.
      */
     fun observeAllActiveTracked(): Flow<List<Medicine>> {
-        return observeAllActiveOrNull().map { medicines ->
-            medicines.orEmpty().filter { medicine -> medicine.stock.trackingEnabled }
+        return observeAllActive().map { medicines ->
+            medicines.filter { medicine -> medicine.stock.trackingEnabled }
         }
     }
 

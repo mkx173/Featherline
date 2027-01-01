@@ -148,7 +148,7 @@ class BackupRestoreServiceTest {
         every { database.pkCalibrationDao() } returns pkCalibrationDao
         every { database.userProfileDao() } returns userProfileDao
         every { database.journalDao() } returns journalDao
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         coEvery { medicationLogDao.getEntries() } returns emptyList()
         coEvery { bloodTestDao.getPanels() } returns emptyList()
         coEvery { homeSnapshotRepository.runHomeDataMutation<Unit>(any()) } coAnswers {

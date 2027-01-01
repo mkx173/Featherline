@@ -49,7 +49,7 @@ class NamedMedicineIdentityTest {
             ApplicationProvider.getApplicationContext(),
             HrtTrackerDatabase::class.java,
         ).allowMainThreadQueries().build()
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
         coEvery { databaseHolder.withTransaction<Any?>(any()) } coAnswers {
             database.withTransaction { firstArg<suspend (HrtTrackerDatabase) -> Any?>().invoke(database) }

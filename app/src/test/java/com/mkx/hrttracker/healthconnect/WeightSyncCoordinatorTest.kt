@@ -51,7 +51,7 @@ class WeightSyncCoordinatorTest {
         val database: HrtTrackerDatabase = mockk()
         val homeSnapshotRepository: HomeSnapshotRepository = mockk(relaxed = true)
         every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.userProfileDao() } returns dao
         coEvery { homeSnapshotRepository.runHomeDataMutation<Any?>(any()) } coAnswers {
             firstArg<suspend () -> Any?>().invoke()

@@ -173,7 +173,14 @@ class MedicineDetailViewModel @Inject constructor(
 
     fun refreshLockState() {
         viewModelScope.launch {
-            isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
+            try {
+                isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The database didn't open. Opening the edit sheet asks again, and a save
+                // checks the lock itself.
+            }
         }
     }
 

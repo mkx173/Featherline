@@ -51,7 +51,7 @@ class MedicationLogRepositoryTest {
     @Before
     fun setUp() {
         every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.medicationLogDao() } returns dao
         every { database.medicineDao() } returns medicineDao
         coEvery { homeSnapshotRepository.runHomeDataMutation<Unit>(any()) } coAnswers {
@@ -642,7 +642,7 @@ class MedicationLogRepositoryTest {
         appScope: CoroutineScope,
     ): MedicationLogRepository {
         every { databaseHolder.databaseFlow } returns MutableStateFlow<HrtTrackerDatabase?>(database)
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.medicationLogDao() } returns dao
         every { database.medicineDao() } returns medicineDao
         every { dao.observeEntries() } returns MutableStateFlow(entries)

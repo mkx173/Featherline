@@ -46,7 +46,7 @@ class MedicineRepositoryConcurrencyTest {
             .build()
 
         every { databaseHolder.databaseFlow } returns MutableStateFlow(database)
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         coEvery { databaseHolder.withTransaction<Medicine>(any()) } coAnswers {
             database.withTransaction {
                 firstArg<suspend (HrtTrackerDatabase) -> Medicine>().invoke(database)

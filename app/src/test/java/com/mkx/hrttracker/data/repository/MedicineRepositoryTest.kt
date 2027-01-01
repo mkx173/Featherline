@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -71,7 +72,7 @@ class MedicineRepositoryTest {
         mockkObject(ToastManager)
         every { ToastManager.showMessageRes(any()) } just Runs
         every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.medicineDao() } returns dao
         coEvery { homeSnapshotRepository.runHomeDataMutation<Medicine>(any()) } coAnswers {
             firstArg<suspend () -> Medicine>().invoke()
@@ -1025,18 +1026,19 @@ class MedicineRepositoryTest {
 
     // Companion to the malformed-row test above, guarding the OTHER failure surface:
     // an error from the Room flow ITSELF (not the per-row mapping) — e.g. a corrupt
-    // database or disk I/O fault surfacing the query as an exception. The terminal
-    // `.catch` must degrade that to an empty list. Without it the exception reaches
+    // database or disk I/O fault surfacing the query as an exception. It must degrade
+    // to null ("not usable"), never an empty list, and read again. Without that the exception reaches
     // the Eagerly, app-scoped stateIn collector running in appScope (a SupervisorJob
     // with no CoroutineExceptionHandler) and crashes the process instead of leaving a
     // stale/empty screen.
     @kotlinx.coroutines.ExperimentalCoroutinesApi
     @Test
-    fun observeAllActive_degradesToEmptyWhenRoomFlowErrors() = runTest {
+    fun observeAllActive_readsAgainWhenRoomFlowErrors_andNeverReadsAsEmpty() = runTest {
         every { databaseHolder.databaseFlow } returns MutableStateFlow(database)
+        var reads = 0
         every { dao.observeAllActive() } returns flow {
+            if (++reads == 1) throw IllegalStateException("simulated Room query failure")
             emit(listOf(medicineEntity()))
-            throw IllegalStateException("simulated Room query failure")
         }
 
         val freshRepository = MedicineRepository(
@@ -1053,12 +1055,12 @@ class MedicineRepositoryTest {
             freshRepository.observeAllActiveOrNull().collect { emissions += it }
         }
 
-        advanceUntilIdle()
+        // The failing Room flow must not propagate out of the app-scoped collector (which
+        // would otherwise fail this test with the uncaught IllegalStateException).
+        assertEquals(listOf<List<Medicine>?>(null), emissions)
 
-        // The failing Room flow must surface as an empty list, not propagate out of
-        // the app-scoped collector (which would otherwise fail this test with the
-        // uncaught IllegalStateException).
-        assertEquals(emptyList<Medicine>(), emissions.last())
+        advanceTimeBy(DB_READ_RETRY_DELAY_MS + 1)
+        assertEquals(1, emissions.last()?.size)
     }
 
     @kotlinx.coroutines.ExperimentalCoroutinesApi

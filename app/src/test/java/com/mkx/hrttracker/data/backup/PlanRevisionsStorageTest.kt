@@ -78,7 +78,7 @@ class PlanRevisionsStorageTest {
     @Before
     fun setUp() {
         room = Room.inMemoryDatabaseBuilder(context, HrtTrackerDatabase::class.java).build()
-        every { databaseHolder.get() } returns room
+        coEvery { databaseHolder.get() } returns room
         every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
         coEvery { databaseHolder.withTransaction<Any?>(any()) } coAnswers {
             room.withTransaction { firstArg<suspend (HrtTrackerDatabase) -> Any?>().invoke(room) }

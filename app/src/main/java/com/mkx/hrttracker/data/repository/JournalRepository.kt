@@ -246,7 +246,8 @@ class JournalRepository @Inject constructor(
     fun observeTrackedDates(): Flow<List<TrackedDate>> =
         databaseHolder.databaseFlow.flatMapLatest { db ->
             if (db == null) {
-                flowOf(emptyList())
+                // Nothing yet: an empty list here reads as "no dates".
+                emptyFlow()
             } else {
                 db.journalDao()
                     .observeTrackedDates()
@@ -259,7 +260,9 @@ class JournalRepository @Inject constructor(
     fun observePinnedTrackedDates(): Flow<List<TrackedDate>> =
         databaseHolder.databaseFlow.flatMapLatest { db ->
             if (db == null) {
-                flowOf(emptyList())
+                // As above. Home takes over from its snapshot on this flow's first list, and
+                // would drop the pinned date for a moment.
+                emptyFlow()
             } else {
                 db.journalDao()
                     .observePinnedTrackedDates()
@@ -527,40 +530,9 @@ class JournalRepository @Inject constructor(
     }
 }
 
-// Terminal catch guards Room/SQLCipher flow failures during restore or database
-// swaps without swallowing cancellation or fatal VM errors.
-private fun <T> Flow<T>.catchRecoverableDatabaseError(fallback: T): Flow<T> =
-    catch { error ->
-        if (error is CancellationException) throw error
-        if (error !is Exception) throw error
-        emit(fallback)
-    }
-
-// For the app-lifetime stateIn caches: catch alone COMPLETES the flow after one
-// recoverable error, and since databaseFlow never re-emits, the eagerly-shared cache
-// would freeze at the fallback for the rest of the process — every anchor surface and
-// the Milestones screen degrading permanently on a single transient read error. Emit
-// the fallback (consumers read it as "not usable"), then resubscribe the DAO flow.
-// The observe* flows use it too: the Journal and All Notes ViewModels share them Eagerly for
-// their own lives, so a flow that completed on its fallback would never read again.
-// ponytail: 5 fixed retries per process, per subscription for observe* (retryWhen's attempt
-// never resets on success);
-// add reset-on-success bookkeeping if errors spread over a process lifetime show up.
-private fun <T> Flow<T>.retryRecoverableDatabaseError(fallback: T): Flow<T> =
-    retryWhen { error, attempt ->
-        if (error is CancellationException) throw error
-        if (error !is Exception) throw error
-        emit(fallback)
-        (attempt < DB_READ_MAX_RETRIES).also { retry ->
-            if (retry) delay(DB_READ_RETRY_DELAY_MS)
-        }
-    }.catchRecoverableDatabaseError(fallback)
-
 // 5 s, 10 s, 20 s, 40 s, then 60 s.
 internal fun noteReadRetryDelayMs(failuresBefore: Int): Long =
     (DB_READ_RETRY_DELAY_MS shl minOf(failuresBefore, 4)).coerceAtMost(NOTE_READ_MAX_RETRY_DELAY_MS)
 
 private const val TAG = "JournalRepository"
 private const val NOTE_READ_MAX_RETRY_DELAY_MS = 60_000L
-private const val DB_READ_MAX_RETRIES = 5L
-private const val DB_READ_RETRY_DELAY_MS = 5_000L
