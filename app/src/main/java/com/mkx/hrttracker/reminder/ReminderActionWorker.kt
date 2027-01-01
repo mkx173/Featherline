@@ -37,7 +37,7 @@ class ReminderActionWorker(
         val entryPoint = EntryPointAccessors.fromApplication(applicationContext, ReminderActionEntryPoint::class.java)
         return runReminderAction(
             sealedInput = inputData,
-            crypto = AndroidAnchorSnapshotCrypto(),
+            crypto = AndroidAnchorSnapshotCrypto,
             actionHandler = entryPoint.medicationReminderActionHandler(),
             homeSnapshotRepository = entryPoint.homeSnapshotRepository(),
             diagnosticsLogger = entryPoint.diagnosticsLogger(),
@@ -70,7 +70,7 @@ class ReminderActionWorker(
         )
 
         private suspend fun enqueue(context: Context, key: String, input: Data) {
-            val sealed = input.sealed(AndroidAnchorSnapshotCrypto())
+            val sealed = input.sealed(AndroidAnchorSnapshotCrypto)
             WorkManager.getInstance(context).enqueueUniqueWork(
                 // Hashed: a tag names the dose's time.
                 "reminder-action:${UUID.nameUUIDFromBytes(key.toByteArray())}",

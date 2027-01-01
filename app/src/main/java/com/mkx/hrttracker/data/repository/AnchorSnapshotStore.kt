@@ -63,8 +63,11 @@ internal interface AnchorSnapshotCrypto {
     fun decrypt(ciphertext: ByteArray): ByteArray
 }
 
-/** Also of a reminder action that waits for the database (ReminderActionWorker). */
-internal class AndroidAnchorSnapshotCrypto : AnchorSnapshotCrypto {
+/**
+ * Also of a reminder action that waits for the database (ReminderActionWorker). One object, so that
+ * the lock on making its key is too: two made at once, and what the first encrypted can't be read.
+ */
+internal object AndroidAnchorSnapshotCrypto : AnchorSnapshotCrypto {
     override fun encrypt(plaintext: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
@@ -118,7 +121,7 @@ internal class AndroidAnchorSnapshotCrypto : AnchorSnapshotCrypto {
 
 internal val Context.anchorSnapshotDataStore: DataStore<AnchorSnapshotState> by dataStore(
     fileName = "anchor_snapshot.pb",
-    serializer = AnchorSnapshotSerializer(AndroidAnchorSnapshotCrypto()),
+    serializer = AnchorSnapshotSerializer(AndroidAnchorSnapshotCrypto),
     corruptionHandler = ReplaceFileCorruptionHandler { AnchorSnapshotState.Empty },
 )
 
