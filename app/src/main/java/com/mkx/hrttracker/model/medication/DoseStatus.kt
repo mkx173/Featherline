@@ -2,6 +2,7 @@ package com.mkx.hrttracker.model.medication
 
 import com.mkx.hrttracker.util.displayZoneOf
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
 
@@ -88,6 +89,12 @@ internal fun PlannedDose.asksFor(entry: MedicationLogEntry): Boolean {
     val signature = MedicationSignature.fromLogEntry(entry)
     return medications.any { medication -> MedicationSignature.fromGroupMedication(medication) == signature }
 }
+
+/**
+ * From when to load records to have every one that can be for a dose at [doseAt] or later: one for
+ * its slot can be anywhere in its medication day ([PlanTimeline.isFor]), which can begin the date before.
+ */
+internal fun recordsFrom(doseAt: LocalDateTime): LocalDateTime = doseAt.toLocalDate().minusDays(1).atStartOfDay()
 
 /**
  * Records by plan and date, for a reader that goes over many doses: [near] holds every record that

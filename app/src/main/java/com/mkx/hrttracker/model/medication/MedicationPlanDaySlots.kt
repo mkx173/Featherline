@@ -41,54 +41,51 @@ internal fun MedicationLogEntry.planCalendarDate(
     )
 }
 
-internal fun List<MedicationGroup>.scheduledGroupsForPlanDay(
-    date: LocalDate,
-    entries: List<MedicationLogEntry>,
-): List<MedicationGroup> {
-    return filter { group ->
-        val timeline = group.timeline
-        timeline.dosesOn(date).isNotEmpty() || entries.any { entry ->
-            timeline.doseOf(entry)?.let { dose -> dose.medicationDay == date && dose.asksFor(entry) } == true
-        }
-    }
-}
+/** A day's doses, each with its records, and the day's records that are for none of them. */
+internal class PlanDayDoses(
+    val doses: List<PlanDayDose>,
+    val offPlanEntries: List<MedicationLogEntry>,
+)
 
-internal fun isPlanOffPlanEntry(
-    entry: MedicationLogEntry,
-    scheduledGroups: List<MedicationGroup>,
-    date: LocalDate,
-): Boolean {
-    val dose = scheduledGroups.firstOrNull { scheduledGroup -> scheduledGroup.uuid == entry.sourceGroupUuid }
-        ?.timeline?.doseOf(entry)
-        ?: return true
-    return dose.medicationDay != date || !dose.asksFor(entry)
-}
+internal class PlanDayDose(val group: MedicationGroup, val status: DoseStatus)
 
-/** The plan's doses on medication day [date], and those logged on it that the plan no longer has. */
-internal fun MedicationGroup.dosesForPlanDay(
+/**
+ * The doses these plans have on medication day [date], with those logged on it that a plan no
+ * longer has, by plan and then time. Each of [dayEntries], the day's records of every plan and of
+ * none, is in exactly one place: under the one dose it was logged for, or off the plan. That is
+ * where a record of something its dose doesn't ask for is too, or of a plan that isn't here.
+ */
+internal fun List<MedicationGroup>.dosesForPlanDay(
     date: LocalDate,
-    entries: List<MedicationLogEntry>,
+    dayEntries: List<MedicationLogEntry>,
+    zoneId: ZoneId = ZoneId.systemDefault(),
     includeUnloggedArchivedSlots: Boolean = true,
     unloggedArchivedSlotCutoff: LocalDateTime? = null,
-): List<PlannedDose> {
-    val timeline = timeline
-    val visibleDoses = timeline.dosesOn(date).filter { dose ->
-        isArchivedUnloggedPlanSlotVisible(
-            slotDateTime = dose.scheduledFor,
-            includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
-            unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
-        )
-    }
-    val loggedDoses = entries.mapNotNull { entry ->
-        timeline.doseOf(entry)?.takeIf { dose ->
-            dose.medicationDay == date && dose.asksFor(entry) &&
-                    (entry.scheduleTimeUuid == null || visibleDoses.none { visible -> timeline.isFor(entry, visible) })
+): PlanDayDoses {
+    val placed = mutableSetOf<UUID>()
+    val doses = flatMap { group ->
+        val timeline = group.timeline
+        val visibleDoses = timeline.dosesOn(date).filter { dose ->
+            group.isArchivedUnloggedPlanSlotVisible(
+                slotDateTime = dose.scheduledFor,
+                includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
+                unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
+            )
         }
+        val recordsByDose = visibleDoses.mapTo(mutableListOf()) { dose -> dose to mutableListOf<MedicationLogEntry>() }
+        dayEntries.forEach { entry ->
+            val named = timeline.doseOf(entry)?.takeIf { dose -> dose.medicationDay == date } ?: return@forEach
+            val (dose, records) = recordsByDose.firstOrNull { (dose, _) -> timeline.isFor(entry, dose) }
+                ?: (named to mutableListOf())
+            if (!dose.asksFor(entry)) return@forEach
+            if (records.isEmpty() && dose === named) recordsByDose += dose to records
+            records += entry
+            placed += entry.uuid
+        }
+        recordsByDose.sortedBy { (dose, _) -> dose.scheduledFor }
+            .map { (dose, records) -> PlanDayDose(group, timeline.statusOf(dose, records, zoneId)) }
     }
-
-    return (visibleDoses + loggedDoses)
-        .distinctBy(PlannedDose::scheduledFor)
-        .sortedBy(PlannedDose::scheduledFor)
+    return PlanDayDoses(doses, offPlanEntries = dayEntries.filterNot { entry -> entry.uuid in placed })
 }
 
 private fun MedicationGroup.isArchivedUnloggedPlanSlotVisible(

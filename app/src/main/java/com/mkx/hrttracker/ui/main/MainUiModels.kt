@@ -656,18 +656,21 @@ internal fun buildMainAntiandrogenCards(
                     .filter { entry -> entry.matchesGroupLinkedAntiandrogenName(group, nameKey) }
                     .maxByOrNull { entry -> entry.appliedAt }
                 val onlySignature = medicationsForName.map(MedicationSignature::fromGroupMedication).distinct().singleOrNull()
-                // What a dose with [medications], maybe from before a change, has for the row of
-                // [signature]: that, or, when the plan had and has one dose type of this name, the
-                // one it had. Null for nothing.
+                // A dose type that, whenever the plan had it, was its only one of this name became
+                // the only one it has now: one row. Every other has a row of its own, so each dose
+                // type of each revision is in exactly one row.
+                val signaturesByRevision = medicationsByRevision
+                    .map { medications -> medications.map(MedicationSignature::fromGroupMedication).distinct() }
+                val replacedSignatures = if (onlySignature == null) emptySet() else {
+                    signaturesByRevision.flatten().toSet() - signaturesByRevision.filter { it.size > 1 }.flatten().toSet() - onlySignature
+                }
+                val rowSignatures = signaturesByRevision.flatten().distinct() - replacedSignatures
+                // What a dose with [medications] has for the row of [signature]; null for nothing.
                 fun signatureFor(signature: MedicationSignature, medications: List<MedicationGroupMedication>): MedicationSignature? {
                     val asked = medications.filter(::isOfTheName).mapTo(mutableSetOf(), MedicationSignature::fromGroupMedication)
-                    return signature.takeIf { it in asked } ?: asked.singleOrNull()?.takeIf { signature == onlySignature }
+                    return signature.takeIf { it in asked }
+                        ?: asked.singleOrNull()?.takeIf { signature == onlySignature && it in replacedSignatures }
                 }
-                // A row for each dose type any of them has, but one that the only row stands for.
-                val rowSignatures = medicationsByRevision.flatMap { medications ->
-                    medications.map(MedicationSignature::fromGroupMedication)
-                        .filter { signature -> onlySignature?.let { signatureFor(it, medications) } != signature || signature == onlySignature }
-                }.distinct()
                 val planRows = rowSignatures
                     .mapNotNull { signature ->
                         val nextDose = timeline.nextMainAntiandrogenDueSlot(
@@ -1318,9 +1321,7 @@ private fun mainPreviewEntriesForDate(
         .filter { row ->
             // A record logged early or late still takes the dose off the list, as on the Plan
             // screen's upcoming list and in reminders.
-            val timeline = groupsByUuid.getValue(row.groupUuid).timeline
-            val dose = timeline.doseNamed(row.scheduleTimeUuid, row.scheduledFor)
-            MedicationSignature.fromGroupMedication(row.medication) in timeline.statusOf(dose, entries, zoneId).missing
+            row.isMissing
         }
 }
 

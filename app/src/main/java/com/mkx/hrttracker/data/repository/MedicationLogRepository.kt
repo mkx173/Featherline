@@ -20,6 +20,8 @@ import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.isCompatibleWith
 import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.DoseRecordIndex
+import com.mkx.hrttracker.model.medication.recordsFrom
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
 import com.mkx.hrttracker.reminder.hasReminderOccurrence
@@ -285,10 +287,11 @@ class MedicationLogRepository @Inject internal constructor(
         }
     }
 
-    suspend fun getScheduledGroupEntriesSince(since: LocalDateTime): List<MedicationLogEntry> {
+    /** Every record that can be for a dose at [doseAt] or later, which takes in some from before it ([recordsFrom]). */
+    suspend fun getScheduledGroupEntriesSince(doseAt: LocalDateTime): List<MedicationLogEntry> {
         val database = databaseHolder.get()
         val entities = database.medicationLogDao()
-            .getScheduledGroupEntriesSince(since.toString())
+            .getScheduledGroupEntriesSince(recordsFrom(doseAt).toString())
         val medicinesByUuid = database.resolveMedicinesForEntries(entities)
         return entities.map { it.toMedicationLogEntryModel(medicinesByUuid) }
     }
@@ -720,20 +723,18 @@ class MedicationLogRepository @Inject internal constructor(
         entries: Collection<MedicationLogEntryInput>,
         requirePlannedOccurrence: Boolean,
     ): List<MedicationLogEntryInput> {
-        val slotDates = entries
+        val doseTimes = entries
             .filter { entry -> entry.sourceGroupUuid != null }
-            .mapNotNull { entry -> entry.scheduledFor?.toLocalDate() }
-        if (slotDates.isEmpty()) return entries.toList()
-        // A record matches its slot by schedule time and calendar date. A backfill covers many
-        // slots of one plan: read the plan, and the records over the batch's dates, once.
+            .mapNotNull { entry -> entry.scheduledFor }
+        if (doseTimes.isEmpty()) return entries.toList()
+        // A backfill covers many slots of one plan: read the plan, and the records over the
+        // batch's medication days, once.
         val recordEntities = medicationLogDao().getScheduledEntriesInWindow(
-            scheduledStartIso = slotDates.min().atStartOfDay().toString(),
-            scheduledEndIso = slotDates.max().plusDays(1).atStartOfDay().toString(),
+            scheduledStartIso = recordsFrom(doseTimes.min()).toString(),
+            scheduledEndIso = doseTimes.max().toLocalDate().plusDays(2).atStartOfDay().toString(),
         )
         val recordMedicines = resolveMedicinesForEntries(recordEntities)
-        val recordsByDate = recordEntities
-            .map { entity -> entity.toMedicationLogEntryModel(recordMedicines) }
-            .groupBy { record -> record.scheduledFor?.toLocalDate() }
+        val recordIndex = DoseRecordIndex(recordEntities.map { entity -> entity.toMedicationLogEntryModel(recordMedicines) })
         val missingBySlot = mutableMapOf<MedicationReminderSlot, MutableMap<MedicationSignature, Int>>()
         val groups = mutableMapOf<UUID, MedicationGroup?>()
         return entries.mapNotNull { entry ->
@@ -751,7 +752,7 @@ class MedicationLogRepository @Inject internal constructor(
                 missingCountsAt(
                     group = group,
                     slot = slot,
-                    records = recordsByDate[slot.scheduledAt.toLocalDate()].orEmpty(),
+                    recordIndex = recordIndex,
                     requirePlannedOccurrence = requirePlannedOccurrence,
                 )
             }
@@ -770,11 +771,11 @@ class MedicationLogRepository @Inject internal constructor(
         }
     }
 
-    /** What [slot] misses, from [records], the records on its calendar date. */
+    /** What [slot] misses, from the records in [recordIndex]. */
     private fun missingCountsAt(
         group: MedicationGroup?,
         slot: MedicationReminderSlot,
-        records: List<MedicationLogEntry>,
+        recordIndex: DoseRecordIndex,
         requirePlannedOccurrence: Boolean,
     ): MutableMap<MedicationSignature, Int> {
         if (group == null) return mutableMapOf()
@@ -784,7 +785,7 @@ class MedicationLogRepository @Inject internal constructor(
         return buildMissingScheduledLogEntries(
             group = group,
             slot = slot,
-            entries = records,
+            entries = recordIndex.near(group.timeline.doseNamed(slot.scheduleTimeUuid, slot.scheduledAt)),
             appliedAt = slot.scheduledAt.atZone(ZoneId.systemDefault()).toInstant(),
         ).associateTo(mutableMapOf()) { missing -> missing.signature() to missing.count }
     }
