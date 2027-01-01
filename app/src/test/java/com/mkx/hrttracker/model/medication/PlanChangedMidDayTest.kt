@@ -122,6 +122,36 @@ class PlanChangedMidDayTest {
         assertToday(again, "00:15" to OLD, "22:00" to NEW)
     }
 
+    /** Only of a plan that doses every day: any other's 00:15 was that day's own dose, and a second would be one too many. */
+    @Test
+    fun anotherRhythmsDoseAfterMidnightMovedToTonightWaitsForItsNextDay() {
+        val weekday = today.dayOfWeek
+        fun MedicationGroupSchedule.weekly(vararg days: DayOfWeek) = copy(type = MedicationGroupScheduleType.WEEKLY, weeklyDaysOfWeek = days.toSet())
+        val daily = { schedule: MedicationGroupSchedule -> schedule }
+        val weekly = { schedule: MedicationGroupSchedule -> schedule.weekly(weekday) }
+        val everySevenDays = { schedule: MedicationGroupSchedule -> schedule.copy(interval = 7, since = today.minusDays(7)) }
+        val everyOtherDay = { schedule: MedicationGroupSchedule -> schedule.copy(interval = 2, since = today.minusDays(8)) }
+        val weekdays = { schedule: MedicationGroupSchedule -> schedule.weekly(*DayOfWeek.entries.take(5).toTypedArray()) }
+        val allWeek = { schedule: MedicationGroupSchedule -> schedule.weekly(*DayOfWeek.entries.toTypedArray()) }
+        fun moved(before: (MedicationGroupSchedule) -> MedicationGroupSchedule, after: (MedicationGroupSchedule) -> MedicationGroupSchedule) =
+            edit(evening to "20:00", before = listOf(evening to "00:15")).let { plan ->
+                val earlier = plan.earlierRevisions.single()
+                plan.copy(schedule = after(plan.schedule), earlierRevisions = listOf(earlier.copy(schedule = before(earlier.schedule))))
+            }
+        for ((rhythm, nextIn) in listOf(weekly to 7L, everySevenDays to 7L, everyOtherDay to 2L, weekdays to 1L)) {
+            val plan = moved(rhythm, rhythm)
+            assertEquals(listOf("00:15" to OLD), plan.dosesOn(today))
+            val next = today.plusDays(nextIn).atTime(20, 0)
+            val taken = record(today.atTime(0, 15), evening, tablets(OLD))
+            assertEquals(next, plan.nextReminderAlert(testInstant(noon), listOf(taken), ReminderRepeats(count = 0), null, zone)?.doseAt)
+        }
+        // From or to another rhythm, as well.
+        assertEquals(listOf("00:15" to OLD), moved(weekly, daily).dosesOn(today))
+        assertEquals(listOf("00:15" to OLD), moved(daily, weekly).dosesOn(today))
+        // Every weekday is every day.
+        assertEquals(listOf("00:15" to OLD, "20:00" to NEW), moved(allWeek, daily).dosesOn(today))
+    }
+
     @Test
     fun aDayThePlanDidntDoseOnStartsAfterTheEdit() {
         val everyOther = schedule(listOf(morning to "08:00", evening to "20:00")).copy(interval = 2, since = today.minusDays(1))

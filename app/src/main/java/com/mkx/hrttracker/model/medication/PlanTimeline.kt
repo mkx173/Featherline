@@ -5,6 +5,7 @@ import com.mkx.hrttracker.util.dateTimeOn
 import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.medicationDayStart
 import com.mkx.hrttracker.util.timeOfDayOrder
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -110,7 +111,8 @@ class PlanTimeline internal constructor(
      * The doses of medication day [day], on which the plan changed, each with the revision it is of.
      * At each change:
      * - what was due before it stays as it was, taken or not, and its slot has had its dose today,
-     *   unless that was last night's: 00:15 moved to 23:30 is due tonight too ([nightOf]);
+     *   unless that was last night's, of a plan that doses every day: 00:15 moved to 23:30 is due
+     *   tonight too ([nightOf]). Another rhythm's was that day's own, as a weekly one's;
      * - a slot whose dose was still to come has it at its new time, also when that has passed: a
      *   dose moved from tonight to this morning is overdue, not gone;
      * - any other slot, as one added, starts with its first time after the change.
@@ -123,9 +125,10 @@ class PlanTimeline internal constructor(
             val changedAt = checkNotNull(revisions[index].until)
             val (kept, toCome) = doses.partition { (_, dose) -> dose.scheduledFor.isBefore(changedAt) }
             doses = kept + revisions[index + 1].dosesToday().filter { (_, dose) ->
-                kept.none { (_, had) ->
-                    had.scheduledFor == dose.scheduledFor ||
-                            had.scheduleTimeUuid == dose.scheduleTimeUuid && nightOf(had.scheduledFor) == nightOf(dose.scheduledFor)
+                kept.none { (hadIn, had) ->
+                    val wasLastNights = nightOf(had.scheduledFor) != nightOf(dose.scheduledFor) &&
+                            hadIn.schedule.dosesEveryDay() && revisions[index + 1].schedule.dosesEveryDay()
+                    had.scheduledFor == dose.scheduledFor || had.scheduleTimeUuid == dose.scheduleTimeUuid && !wasLastNights
                 } &&
                         (!dose.scheduledFor.isBefore(changedAt) ||
                                 toCome.any { (_, had) -> had.scheduleTimeUuid == dose.scheduleTimeUuid })
@@ -328,6 +331,9 @@ internal fun MedicationGroupSchedule.draftTimeline(): PlanTimeline =
  */
 internal fun MedicationGroupSchedule.isDosingDay(day: LocalDate): Boolean =
     !day.isBefore(since) && dosingDaysFrom(day).firstOrNull() == day
+
+private fun MedicationGroupSchedule.dosesEveryDay(): Boolean = interval <= 1 &&
+        (type == MedicationGroupScheduleType.DAILY || weeklyDaysOfWeek.size == DayOfWeek.entries.size)
 
 /** The days after which the rhythm repeats. */
 private fun MedicationGroupSchedule.daysInARound(): Long =
