@@ -8,10 +8,12 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.dateLabelFormatter
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -22,6 +24,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** The editor's start rows, and whether it keeps showing a new plan as one. */
 @RunWith(RobolectricTestRunner::class)
@@ -31,6 +34,81 @@ class MedicationGroupEditorStartRowTest {
     val composeRule = createComposeRule()
 
     private val date = LocalDate.of(2026, 11, 8)
+
+    @Test
+    fun editableStartUsesPlainDateWithoutWeekdayAndShortLabels() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dateLabel = context.getString(R.string.group_schedule_since).uppercase()
+        val timeLabel = context.getString(R.string.group_schedule_start_time).uppercase()
+        val formatter = dateLabelFormatter(Locale.US, date)
+
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                ScheduleStartEditor(
+                    sinceDate = date,
+                    startsNow = false,
+                    start = date.atTime(9, 30),
+                    effectiveFrom = null,
+                    dateFormatter = formatter,
+                    timeFormatter = DateTimeFormatter.ofPattern("HH:mm"),
+                    onDateClick = {},
+                    onTimeClick = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(dateLabel).assertExists()
+        composeRule.onNodeWithText(timeLabel).assertExists()
+        composeRule.onNodeWithText("Nov 8").assertExists()
+        composeRule.onNodeWithText("Sun", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("09:30").assertExists()
+    }
+
+    @Test
+    fun lockedStartMergesDateAndTime_hidesMidnight_andNotifiesOnLockClick() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dateLabel = context.getString(R.string.group_schedule_since).uppercase()
+        val timeLabel = context.getString(R.string.group_schedule_start_time).uppercase()
+        val lockMessage = context.getString(R.string.group_locked_banner)
+        val formatter = dateLabelFormatter(Locale.US, date)
+        var start by mutableStateOf(date.atTime(9, 30))
+        var lockClicks = 0
+
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                ScheduleStartEditor(
+                    sinceDate = date,
+                    startsNow = false,
+                    start = start,
+                    effectiveFrom = null,
+                    dateFormatter = formatter,
+                    timeFormatter = DateTimeFormatter.ofPattern("HH:mm"),
+                    onDateClick = {},
+                    onTimeClick = {},
+                    enabled = false,
+                    shapeLocked = true,
+                    mergeLockedStart = true,
+                    onLockedStartClick = { lockClicks++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(dateLabel).assertDoesNotExist()
+        composeRule.onNodeWithText(timeLabel).assertExists()
+        composeRule.onNodeWithText("Nov 8 09:30").assertExists()
+
+        composeRule.onNodeWithContentDescription(lockMessage).performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, lockClicks)
+
+        // 00:00 is hidden, leaving only the date and switching the overline label to Date.
+        start = date.atStartOfDay()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(dateLabel).assertExists()
+        composeRule.onNodeWithText(timeLabel).assertDoesNotExist()
+        composeRule.onNodeWithText("Nov 8").assertExists()
+        composeRule.onNodeWithText("00:00", substring = true).assertDoesNotExist()
+    }
 
     @Test
     fun aPlanInEffectFromLaterShowsThatInPlaceOfItsStartTime() {

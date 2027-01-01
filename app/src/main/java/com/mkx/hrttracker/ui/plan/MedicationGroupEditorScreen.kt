@@ -175,6 +175,7 @@ fun MedicationGroupEditorScreen(
     unsavedChangesUntilDisposed: Boolean = false,
     /** Shows a message of its own in the host's snackbar, which has room for it. */
     onErrorMessage: (String) -> Unit,
+    onInfoMessage: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val navigateBackAskingFirst = unsavedChangesBack(
@@ -439,6 +440,7 @@ fun MedicationGroupEditorScreen(
         },
         onSaveMedicationGroupResultConsumed = viewModel::consumeSaveMedicationGroupResult,
         onErrorMessage = onErrorMessage,
+        onInfoMessage = onInfoMessage,
         onDeleteRelatedEntriesClick = viewModel::showDeleteRelatedEntriesConfirmation,
         onDeleteRelatedEntriesDismiss = viewModel::dismissDeleteRelatedEntriesConfirmation,
         onDeleteRelatedEntriesConfirm = viewModel::deleteRelatedEntries,
@@ -517,6 +519,7 @@ private fun MedicationGroupEditorScreenContent(
     onSaveClick: () -> Unit,
     onSaveMedicationGroupResultConsumed: () -> Unit,
     onErrorMessage: (String) -> Unit = {},
+    onInfoMessage: (String) -> Unit = {},
     onDeleteRelatedEntriesClick: () -> Unit,
     onDeleteRelatedEntriesDismiss: () -> Unit,
     onDeleteRelatedEntriesConfirm: () -> Unit,
@@ -563,10 +566,10 @@ private fun MedicationGroupEditorScreenContent(
     val dateFormatter = remember(appLocale, currentDate) {
         medicationGroupScheduleDateFormatter(appLocale, currentDate)
     }
-    // Archive end-date follows the plain date convention (year only when it
-    // differs from this year, no weekday), unlike schedule rows which append
-    // the weekday via medicationGroupScheduleDateFormatter.
-    val archiveDateFormatter = remember(appLocale, currentDate) {
+    // Start date and archive end-date follow the plain date convention (year
+    // only when it differs from this year, no weekday), unlike the upcoming
+    // preview which appends the weekday via medicationGroupScheduleDateFormatter.
+    val plainDateFormatter = remember(appLocale, currentDate) {
         dateLabelFormatter(appLocale, currentDate)
     }
     val notificationSupportState = resolveNotificationSupportState(
@@ -593,6 +596,7 @@ private fun MedicationGroupEditorScreenContent(
         stringResource(R.string.archive_medication_group_blocked_by_planned_slots)
     val deleteMedicationGroupFailureMessage =
         stringResource(R.string.delete_medication_group_failure)
+    val groupLockedMessage = stringResource(R.string.group_locked_banner)
     val scheduleOptions = remember {
         listOf(
             MedicationGroupScheduleType.DAILY,
@@ -1051,7 +1055,7 @@ private fun MedicationGroupEditorScreenContent(
                                     selectedArchiveDateValue == null ->
                                         stringResource(R.string.archive_medication_group_end_date_now)
 
-                                    else -> archiveDateFormatter(selectedArchiveDateValue)
+                                    else -> plainDateFormatter(selectedArchiveDateValue)
                                 },
                                 onClick = if (uiState.archiveDateWindow.isSelectable) {
                                     {
@@ -1549,7 +1553,7 @@ private fun MedicationGroupEditorScreenContent(
                             startsNow = uiState.startsNow,
                             start = uiState.scheduleStartAt(resolvedOccurrenceReferenceTime),
                             effectiveFrom = uiState.effectiveFrom,
-                            dateFormatter = dateFormatter,
+                            dateFormatter = plainDateFormatter,
                             timeFormatter = timeFormatter,
                             onDateClick = { pendingSinceDate = uiState.sinceDate },
                             onTimeClick = {
@@ -1561,6 +1565,12 @@ private fun MedicationGroupEditorScreenContent(
                             onPastScheduleOptionSelected = onPastScheduleOptionSelected,
                             enabled = !areFieldsRenderedLocked && !uiState.areDaysLocked,
                             shapeLocked = areFieldsRenderedLocked || uiState.areDaysLocked,
+                            mergeLockedStart = uiState.isArchived || uiState.hasPast,
+                            onLockedStartClick = if (uiState.hasPast && !uiState.isArchived) {
+                                { onInfoMessage(groupLockedMessage) }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
