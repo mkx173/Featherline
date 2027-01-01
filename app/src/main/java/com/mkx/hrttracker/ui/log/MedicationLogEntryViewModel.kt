@@ -895,9 +895,13 @@ class MedicationLogEntryViewModel @Inject constructor(
         _uiState.update { it.copy(postLogStockWarning = null) }
     }
 
-    /** Starts a session for the sheet [key], unless that sheet's session is still busy. */
+    /**
+     * Starts a session for the sheet [key], unless that sheet's session is still busy. One whose
+     * load failed is still loading with nothing under way: opened again, it reads again.
+     */
     private fun beginSession(key: List<Any?>): Boolean {
-        if (session?.key == key && isMedicationLogEntryBusy(_uiState.value)) {
+        val loadFailed = _uiState.value.isLoading && loadEntryJob?.isActive != true
+        if (session?.key == key && isMedicationLogEntryBusy(_uiState.value) && !loadFailed) {
             return false
         }
         session = SheetSession(key)

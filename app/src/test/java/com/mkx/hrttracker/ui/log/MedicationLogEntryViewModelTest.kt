@@ -3009,6 +3009,31 @@ class MedicationLogEntryViewModelTest {
     }
 
     @Test
+    fun editSheet_openedAgainAfterItsRecordCouldNotBeRead_readsItAgain() = runTest(dispatcher) {
+        // As History opens it, by ID: it stayed on its loading indicator.
+        coEvery { medicationLogRepository.getEntries(listOf(patchId)) } throws
+            IOException("database open failed") andThen listOf(patchEntry)
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        viewModel.initialize(listOf(patchId.toString()))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        viewModel.initialize(listOf(patchId.toString()))
+        // While that read is under way, the same sheet keeps it.
+        viewModel.initialize(listOf(patchId.toString()))
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isLoading)
+        coVerify(exactly = 2) { medicationLogRepository.getEntries(any()) }
+    }
+
+    @Test
     fun patchSheet_removeNowFromHistoryWhileLoading_preservesApplicationTime() = runTest(dispatcher) {
         // History already has the patch, but opens the sheet by ID while its own read is pending.
         val worn = patchEntry.copy(patchWearHours = 120.0)
