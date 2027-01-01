@@ -210,6 +210,8 @@ class MilestonesViewModel @Inject constructor(
         icon: String,
         date: LocalDate,
         paletteKey: String?,
+        /** Null leaves it pinned or not. In the same write, which a screen that goes away can't cut. */
+        pinned: Boolean? = null,
     ): Deferred<Boolean> {
         // Convert the storage strings to model values the same way the Room mapper does,
         // so the overlay matches what observeTrackedDates will eventually emit.
@@ -219,15 +221,27 @@ class MilestonesViewModel @Inject constructor(
             date = date,
             palette = MedicationGroupColorKey.fromStorageValueOrNull(paletteKey),
         )
-        pendingEdits.update { it.copy(dateEdits = it.dateEdits + (id to edit)) }
+        pendingEdits.update {
+            it.copy(
+                dateEdits = it.dateEdits + (id to edit),
+                pinnedState = if (pinned == null) it.pinnedState else it.pinnedState + (id to pinned),
+            )
+        }
         return viewModelScope.async {
             val updated = writeDate(MilestoneMutation.SAVE) {
                 journalRepository.updateTrackedDate(id, name, icon, date, paletteKey)
+                // Two writes: if this one fails, the sheet stays open and its Save writes both again.
+                if (pinned != null) journalRepository.setPinned(id, pinned)
             }
             if (updated) {
                 reconcilePendingAgainstSource()
             } else {
-                pendingEdits.update { e -> e.copy(dateEdits = e.dateEdits - id) }
+                pendingEdits.update { e ->
+                    e.copy(
+                        dateEdits = e.dateEdits - id,
+                        pinnedState = if (pinned == null) e.pinnedState else e.pinnedState - id,
+                    )
+                }
             }
             updated
         }

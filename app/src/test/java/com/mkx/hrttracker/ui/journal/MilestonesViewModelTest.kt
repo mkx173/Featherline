@@ -630,6 +630,33 @@ class MilestonesViewModelTest {
     // commits. The tray and hero must reflect the pin immediately so it doesn't lag the
     // rename/icon edit applied in the same gesture (which already shows optimistically).
     @Test
+    fun updateDate_withAPinChange_writesBothBeforeTheSheetCloses_orSaysNeitherWentThrough() = runTest {
+        // The screen wrote the pin after the date: one recreated during the wait lost it.
+        val a = trackedDate(
+            id = "a", name = "Anchor A", icon = AnchorIcon.MEDICATION,
+            date = LocalDate.of(2024, 4, 1), pinnedOrder = null,
+        )
+        every { repository.observeTrackedDatesWithSnapshotSeed() } returns MutableStateFlow(listOf(a))
+        every { repository.observePinnedTrackedDates() } returns flowOf(emptyList())
+        coEvery { repository.updateTrackedDate(any(), any(), any(), any(), any()) } returns Unit
+        coEvery { repository.setPinned("a", true) } throws IllegalStateException("disk full") andThen Unit
+        val viewModel = MilestonesViewModel(repository, appTimeSource)
+        advanceUntilIdle()
+
+        fun save() = viewModel.updateDate("a", "Anchor B", AnchorIcon.MEDICATION.storageKey, a.date, null, pinned = true)
+        assertEquals(false, save().await())
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.pinnedTray.isEmpty())
+        assertEquals(MilestoneMutation.SAVE, viewModel.uiState.value.dateMutationError)
+
+        // Nothing but the one result is waited for: no screen has to be there in between.
+        assertEquals(true, save().await())
+        coVerify(exactly = 2) { repository.setPinned("a", true) }
+        advanceUntilIdle()
+        assertEquals(listOf("Anchor B"), viewModel.uiState.value.pinnedTray.map { it.name })
+    }
+
+    @Test
     fun setPinned_reflectsPinBeforeRepositoryFlowReemits() = runTest {
         val a = trackedDate(
             id = "a", name = "Anchor A", icon = AnchorIcon.MEDICATION,
