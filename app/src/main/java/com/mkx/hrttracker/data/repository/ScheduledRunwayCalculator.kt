@@ -30,8 +30,6 @@ object ScheduledRunwayCalculator {
         now: Instant,
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): RunwayProjection {
-        if (!medicine.stock.trackingEnabled) return RunwayProjection.NoSchedule
-
         val nowLocal = now.atZone(zoneId).toLocalDateTime()
         val today = nowLocal.toLocalDate()
         val doses = enumerateUnfulfilledOccurrencesForMedicine(
@@ -42,6 +40,15 @@ object ScheduledRunwayCalculator {
             horizonEnd = today.plusDays(HORIZON_DAYS),
             zoneId = zoneId,
         )
+        return runwayOf(medicine, doses, today)
+    }
+
+    /** How long the stock lasts for [doses], those still owed from [today] on. */
+    internal fun runwayOf(
+        medicine: Medicine,
+        doses: List<MedicineDoseOccurrence>,
+        today: LocalDate,
+    ): RunwayProjection {
         if (doses.isEmpty()) return RunwayProjection.NoSchedule
 
         var stock = initialSimulatedStock(medicine)
@@ -124,26 +131,6 @@ object ScheduledRunwayCalculator {
                 .thenBy { dose -> dose.scheduleTimeUuid.toString() }
                 .thenBy { dose -> dose.signatureKey }
         )
-    }
-
-    /** The largest dose the plans ask for from the start of [nowLocal]'s day on, pending changes' too. */
-    internal fun maxPerAdministration(
-        medicine: Medicine,
-        activeGroups: List<MedicationGroup>,
-        nowLocal: LocalDateTime,
-    ): Double {
-        return activeGroups
-            .asSequence()
-            .flatMap { group -> group.timeline.revisionsFrom(nowLocal.toLocalDate().atStartOfDay()) }
-            .flatMap { revision ->
-                requiredDosesBySignature(medicine = medicine, medications = revision.medications)
-                    .asSequence()
-                    .map { (_, requirement) ->
-                        requirement.perAdministration * requirement.requiredCount.toDouble()
-                    }
-            }
-            .maxOrNull()
-            ?: 0.0
     }
 
     private fun requiredDosesBySignature(

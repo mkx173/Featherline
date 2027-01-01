@@ -233,19 +233,19 @@ class MedicineStockRepository @Inject constructor(
         val total = computeTotalStock(medicine)
         val nowLocal = now.atZone(zoneId).toLocalDateTime()
         val rate = computeDosesPerDayMagnitude(medicine, activeGroups, nowLocal)
-        val runway = ScheduledRunwayCalculator.computeScheduledRunway(
+        val today = nowLocal.toLocalDate()
+        val owedDoses = ScheduledRunwayCalculator.enumerateUnfulfilledOccurrencesForMedicine(
             medicine = medicine,
             activeGroups = activeGroups,
             logEntries = logEntries,
-            now = now,
+            nowLocal = nowLocal,
+            horizonEnd = today.plusDays(ScheduledRunwayCalculator.HORIZON_DAYS),
             zoneId = zoneId,
         )
+        val runway = ScheduledRunwayCalculator.runwayOf(medicine, owedDoses, today)
         val intervalDays = computeIntervalDays(medicine, activeGroups, now, zoneId)
-        val maxPerAdministration = ScheduledRunwayCalculator.maxPerAdministration(
-            medicine = medicine,
-            activeGroups = activeGroups,
-            nowLocal = nowLocal,
-        )
+        // Of the doses still owed: what a changed plan asked for before is not ahead any more.
+        val maxPerAdministration = owedDoses.maxOfOrNull(MedicineDoseOccurrence::perDose) ?: 0.0
         val imminentDoseCount = simulateNDoses(
             state = initialSimulatedStock(medicine),
             n = 2,

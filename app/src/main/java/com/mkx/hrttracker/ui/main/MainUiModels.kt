@@ -209,6 +209,21 @@ data class MainAntiandrogenCardUiState(
     val isNextDosePastDue: Boolean = false,
     /** The plan's day ending, for the next dose's day label. */
     val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
+) {
+    /**
+     * The dose the card describes: the next one, beside its time, as the last one can be from
+     * before a change to the plan. With none ahead, as on a manual row, the last one taken.
+     */
+    val shownDose: LastDoseDisplay
+        get() = lastDose?.takeIf { nextDoseAt == null } ?: medication.toDoseDisplay()
+}
+
+internal fun MedicationGroupMedication.toDoseDisplay() = LastDoseDisplay(
+    medicine = medicine,
+    applicationType = applicationType,
+    doseInstruction = doseInstruction,
+    count = count,
+    patchWearHours = patchWearHours,
 )
 
 data class MainTodayDoseRowUiState(

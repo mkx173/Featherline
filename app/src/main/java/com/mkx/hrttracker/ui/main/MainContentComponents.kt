@@ -3435,37 +3435,27 @@ private fun MainAntiandrogenMedicationSubCard(
     timeFormatter: DateTimeFormatter,
     modifier: Modifier = Modifier
 ) {
-    // The last logged dose, if any, is the most accurate; else fall back to the
-    // slot definition. A null medicine means PATCH_OFF — no dose line.
-    val displayedMedicine = card.lastDose?.medicine ?: card.medication.medicine
-    val displayedApplicationType = card.lastDose?.applicationType
-        ?: card.medication.applicationType
-    val displayedDoseInstruction = card.lastDose?.doseInstruction
-        ?: card.medication.doseInstruction
-    val displayedCount = card.lastDose?.count ?: card.medication.count
+    // A null medicine means PATCH_OFF — no dose line.
+    val shownDose = card.shownDose
     // A manual row is an ad-hoc dose, not part of the plan, so it drops the
     // group color and uses the neutral "manual" scheme (the null colorKey),
     // matching how manual records render elsewhere.
     val groupColorScheme = rememberMedicationGroupColorScheme(
         colorKey = if (card.isManualRow) null else card.groupColorKey
     )
-    val medicationName = medicationEntryTitle(displayedMedicine, displayedApplicationType)
-    val routeLabel = medicationRouteLabel(displayedMedicine, displayedApplicationType)
-    val doseSummary = displayedMedicine?.let {
+    val medicationName = medicationEntryTitle(shownDose.medicine, shownDose.applicationType)
+    val routeLabel = medicationRouteLabel(shownDose.medicine, shownDose.applicationType)
+    val doseSummary = shownDose.medicine?.let {
         doseInstructionSummary(
             medicine = it,
-            instruction = displayedDoseInstruction,
-            count = displayedCount,
-            doseAmountDelta = card.lastDose?.doseAmountDelta,
+            instruction = shownDose.doseInstruction,
+            count = shownDose.count,
+            doseAmountDelta = shownDose.doseAmountDelta,
         )
     }
     val summaryText = listOfNotNull(
         doseSummary,
-        // The record's own wear time; before the first record, the plan item's.
-        patchWearText(
-            displayedApplicationType,
-            if (card.lastDose != null) card.lastDose.patchWearHours else card.medication.patchWearHours,
-        ),
+        patchWearText(shownDose.applicationType, shownDose.patchWearHours),
     ).joinToString(separator = " · ")
     val supportingText = listOfNotNull(
         routeLabel,
@@ -3519,9 +3509,9 @@ private fun MainAntiandrogenMedicationSubCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 MainRouteIconSurface(
-                    applicationType = displayedApplicationType,
+                    applicationType = shownDose.applicationType,
                     groupColorScheme = groupColorScheme,
-                    medicine = displayedMedicine,
+                    medicine = shownDose.medicine,
                 )
 
                 Column(
@@ -4943,7 +4933,7 @@ internal fun buildMainContentPreviewUiState(): MainUiState {
             changeSinceYesterday = 8.0,
             targetMin = 100.0,
             targetMax = 200.0,
-            lastDose = estradiolTablet.toPreviewLastDose(),
+            lastDose = estradiolTablet.toDoseDisplay(),
             lastDoseAt = now.minusHours(2).minusMinutes(25).atZone(ZoneId.systemDefault()).toInstant()
         ),
         e2Chart = MainE2ChartUiState(
@@ -4959,7 +4949,7 @@ internal fun buildMainContentPreviewUiState(): MainUiState {
                         groupName = "Antiandrogen",
                         groupColorKey = MedicationGroupColorKey.INDIGO,
                         medication = spironolactone,
-                        lastDose = spironolactone.toPreviewLastDose(),
+                        lastDose = spironolactone.toDoseDisplay(),
                         lastDoseAt = now.minusHours(1).minusMinutes(10).atZone(ZoneId.systemDefault()).toInstant(),
                         nextDoseAt = now.plusHours(11).plusMinutes(30)
                     )
@@ -5103,15 +5093,6 @@ private fun previewMedication(
         applicationType = applicationType,
         doseInstruction = doseInstruction,
         count = count
-    )
-}
-
-private fun MedicationGroupMedication.toPreviewLastDose(): LastDoseDisplay {
-    return LastDoseDisplay(
-        medicine = medicine,
-        applicationType = applicationType,
-        doseInstruction = doseInstruction,
-        count = count,
     )
 }
 

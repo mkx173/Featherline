@@ -261,8 +261,31 @@ class ChangedPlanReadersTest {
         )
         card(listOf(taken)).let { card -> assertEquals(changeDay.atTime(20, 0) to 1, card.nextDoseAt to card.medication.count) }
 
-        fun largest(at: LocalDateTime) = ScheduledRunwayCalculator.maxPerAdministration(spiro, listOf(tonight), at)
+        fun largest(at: LocalDateTime) = ScheduledRunwayCalculator.enumerateUnfulfilledOccurrencesForMedicine(
+            medicine = spiro, activeGroups = listOf(tonight), logEntries = emptyList(), nowLocal = at, horizonEnd = at.toLocalDate().plusDays(30),
+        ).maxOf { it.perDose }
         assertEquals(listOf(3.0, 1.0), listOf(largest(now), largest(changeDay.atTime(12, 0))))
+    }
+
+    /** Two taken last night, then the plan goes to one: the card's amount is tonight's, and its last dose stays last night's. */
+    @Test
+    fun homesCardShowsWhatTheNextDoseAsksFor() {
+        val evening = daily(LocalTime.of(20, 0))
+        val now = changeDay.atTime(12, 0)
+        val reduced = plan.copy(
+            schedule = evening, medications = listOf(tablets(1)), earlierRevisions = listOf(PlanRevision(evening, listOf(tablets(2)), now)),
+        )
+        val taken = testMedicationLogEntry(
+            medicine = spiro, doseInstruction = whole, sourceGroupUuid = plan.uuid, scheduledFor = dayBefore.atTime(20, 0),
+            appliedAt = testInstant(dayBefore.atTime(20, 0)), count = 2,
+        )
+        val card = buildMainAntiandrogenCards(listOf(reduced), listOf(taken), now, zone).single()
+        assertEquals(1 to changeDay.atTime(20, 0), card.shownDose.count to card.nextDoseAt)
+        assertEquals(2 to taken.appliedAt, card.lastDose?.count to card.lastDoseAt)
+        // A dose logged by hand, with none ahead of it, is described itself.
+        val byHand = taken.copy(uuid = UUID(8, 8), sourceGroupUuid = null, scheduledFor = null, appliedAt = testInstant(now.minusHours(1)), count = 3)
+        val manual = buildMainAntiandrogenCards(listOf(reduced), listOf(taken, byHand), now, zone).single { it.isManualRow }
+        assertEquals(3, manual.shownDose.count)
     }
 
     /** Dropped from tomorrow: its row stays for tonight's dose, and while that is overdue, then goes. */
