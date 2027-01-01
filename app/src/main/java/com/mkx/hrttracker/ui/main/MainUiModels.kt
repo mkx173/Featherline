@@ -34,6 +34,7 @@ import com.mkx.hrttracker.model.medication.isComingUpVisible
 import com.mkx.hrttracker.model.medication.scheduleFulfillmentAllowedOffset
 import com.mkx.hrttracker.model.medication.scheduleOffsetMinutes
 import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.toStorageValue
 import com.mkx.hrttracker.model.medication.statusOf
 import com.mkx.hrttracker.model.medication.PlanTimeline
 import com.mkx.hrttracker.model.medication.PlannedDose
@@ -671,9 +672,9 @@ internal fun buildMainAntiandrogenCards(
                     return signature.takeIf { it in asked }
                         ?: asked.singleOrNull()?.takeIf { signature == onlySignature && it in replacedSignatures }
                 }
-                val planRows = rowSignatures
-                    .mapNotNull { signature ->
-                        val nextDose = timeline.nextMainAntiandrogenDueSlot(
+                val dueByRow = rowSignatures
+                    .associateWith { signature ->
+                        timeline.nextMainAntiandrogenDueSlot(
                             from = dueFrom,
                             signatureOf = { medications -> signatureFor(signature, medications) },
                             entries = entries,
@@ -681,9 +682,22 @@ internal fun buildMainAntiandrogenCards(
                             nowInstant = nowInstant,
                             zoneId = zoneId,
                         )
-                        if (nextDose == null && fromNowOn.none { revision -> signatureFor(signature, revision.medications) != null }) {
-                            return@mapNotNull null
+                    }
+                    .filter { (signature, nextDose) ->
+                        nextDose != null || fromNowOn.any { revision -> signatureFor(signature, revision.medications) != null }
+                    }
+                // A record is in the row of what was taken; of a type with no row any more, in the
+                // only one the plan has now, so the last dose stays through a change.
+                fun rowOf(entry: MedicationLogEntry): MedicationSignature? {
+                    val taken = MedicationSignature.fromLogEntry(entry)
+                    return taken.takeIf { it in dueByRow } ?: onlySignature?.takeIf {
+                        timeline.asksForAny { medication ->
+                            isOfTheName(medication) && MedicationSignature.fromGroupMedication(medication) == taken
                         }
+                    }
+                }
+                val planRows = dueByRow
+                    .map { (signature, nextDose) ->
                         // The due dose's own amount, which can be from before or after a change.
                         val medication = (listOfNotNull(nextDose?.dose?.medications) + medicationsByRevision)
                             .firstNotNullOf { medications ->
@@ -694,17 +708,11 @@ internal fun buildMainAntiandrogenCards(
                             .let { equal -> equal.first().copy(count = equal.sumOf { it.count }) }
                         val lastMatchingEntry = antiandrogenEntriesAtOrBeforeNow
                             .asSequence()
-                            .filter { entry ->
-                                // One of the plan's with no dose time is for what it asked for when taken.
-                                val at = entry.scheduledFor ?: entry.appliedAt.atZone(zoneId).toLocalDateTime()
-                                entry.sourceGroupUuid == group.uuid &&
-                                        signatureFor(signature, timeline.doseNamed(entry.scheduleTimeUuid, at).medications) ==
-                                        MedicationSignature.fromLogEntry(entry)
-                            }
+                            .filter { entry -> entry.sourceGroupUuid == group.uuid && rowOf(entry) == signature }
                             .maxByOrNull { entry -> entry.appliedAt }
 
                         MainAntiandrogenCardUiState(
-                            id = "${group.uuid}:${medication.uuid}",
+                            id = "${group.uuid}:${signature.toStorageValue()}",
                             groupUuid = group.uuid,
                             groupName = group.name,
                             groupColorKey = group.colorKey,

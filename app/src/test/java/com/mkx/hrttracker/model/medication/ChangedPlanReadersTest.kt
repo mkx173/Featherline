@@ -286,6 +286,28 @@ class ChangedPlanReadersTest {
         assertEquals(emptyList<Any>(), rowsAt(changeDay.atTime(1, 0)))
     }
 
+    /** A weekly tablet, halved after Monday's: the card still has Monday's on Thursday, and after a month without one. */
+    @Test
+    fun homesCardKeepsALastDoseFromLongBeforeTheChange() {
+        val monday = LocalDate.of(2026, 11, 9)
+        val weekly = daily(LocalTime.of(20, 0)).copy(
+            type = MedicationGroupScheduleType.WEEKLY, weeklyDaysOfWeek = setOf(java.time.DayOfWeek.MONDAY),
+        )
+        val halved = plan.copy(
+            schedule = weekly,
+            medications = listOf(tablets(1).copy(doseInstruction = half)),
+            earlierRevisions = listOf(PlanRevision(weekly, listOf(tablets(1)), monday.atTime(21, 0))),
+        )
+        val taken = testMedicationLogEntry(
+            medicine = spiro, doseInstruction = whole, sourceGroupUuid = plan.uuid, scheduledFor = monday.atTime(20, 0),
+            appliedAt = testInstant(monday.atTime(20, 0)),
+        )
+        for (days in listOf(2L, 3L, 30L)) {
+            val cards = buildMainAntiandrogenCards(listOf(halved), listOf(taken), monday.plusDays(days).atStartOfDay(), zone)
+            assertEquals("$days days on", listOf(taken.appliedAt), cards.map { it.lastDoseAt })
+        }
+    }
+
     /** Added from tomorrow: its row is there with the dose it starts with. */
     @Test
     fun homesCardShowsAMedicationAPendingChangeAdds() {

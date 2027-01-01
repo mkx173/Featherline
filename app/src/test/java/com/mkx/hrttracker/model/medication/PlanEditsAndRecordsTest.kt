@@ -29,9 +29,9 @@ class PlanEditsAndRecordsTest {
 
     // No clock change near it.
     private val start = LocalDate.of(2026, 7, 6)
-    private val days = (-1L..6L).map(start::plusDays)
     private val doseTypes = listOf(DoseInstruction.TabletFraction(1, 1), DoseInstruction.TabletFraction(1, 2), DoseInstruction.TabletFraction(1, 4))
     private val spiro = testMedicine(key = MedicationKey.SPIRONOLACTONE, preparation = MedicinePreparation.Pill(strengthMgPerTablet = 50.0))
+    private val cyproterone = testMedicine(key = MedicationKey.CYPROTERONE_ACETATE, preparation = MedicinePreparation.Pill(strengthMgPerTablet = 50.0))
     private val slotIds = List(4) { index -> UUID(1, index.toLong()) }
 
     /** As saving is to allow: no edit while a dose not due yet is logged. */
@@ -52,7 +52,7 @@ class PlanEditsAndRecordsTest {
             val history = mutableListOf("case $case: ${plan.schedule.dayBoundary} ${describe(plan)}")
             var now = start.atTime(random.nextInt(24), 0)
             repeat(10) {
-                now = now.plusMinutes(random.nextLong(10, 900))
+                now = now.plusMinutes(if (random.nextInt(4) == 0) 4_500 else random.nextLong(10, 600))
                 val doses = plan.timeline.dosesBetween(now.minusHours(20), now.plusHours(14)).toList()
                 if (random.nextInt(5) < 2) {
                     val loggedAhead = records.any { record -> !record.scheduledFor!!.isBefore(now) }
@@ -88,6 +88,9 @@ class PlanEditsAndRecordsTest {
         saw: (String, Boolean) -> Unit,
     ) {
         val plans = mapOf(plan.uuid to plan)
+        // The days around now, and those of the records.
+        val days = ((-2L..3L).map(now.toLocalDate()::plusDays) + records.flatMap { it.scheduledFor!!.toLocalDate().let { date -> listOf(date.minusDays(1), date) } })
+            .distinct().sorted()
         val lists = days.associateWith { day ->
             buildPlanDaySchedule(day, listOf(plan), records, now, zone, groupsByUuid = plans, clockNow = testInstant(now))
         }
@@ -104,7 +107,7 @@ class PlanEditsAndRecordsTest {
         // No dose is listed twice, and the calendar counts those of the list.
         val calendar = buildPlanCalendarDayUiState(listOf(plan), records, days.first(), days.last(), now, zone, groupsByUuid = plans)
         lists.forEach { (day, list) ->
-            val rows = list.scheduledEntries.map { Triple(it.scheduleTimeUuid, it.scheduledFor, it.medication.doseInstruction) }
+            val rows = list.scheduledEntries.map { Triple(it.scheduleTimeUuid, it.scheduledFor, MedicationSignature.fromGroupMedication(it.medication)) }
             assertEquals("$day\n$history", rows.distinct(), rows)
             val doses = list.scheduledEntries.groupBy { it.scheduleTimeUuid to it.scheduledFor }
             assertEquals("$day\n$history", doses.size, calendar.getValue(day).expectedOccurrenceCount)
@@ -119,7 +122,7 @@ class PlanEditsAndRecordsTest {
         }
 
         // Log now writes what the dose misses, from the records it loads, and then it misses nothing.
-        val planned = plan.timeline.dosesBetween(days.first().atStartOfDay(), days.last().atStartOfDay()).toList()
+        val planned = plan.timeline.dosesBetween(now.minusDays(2), days.last().atStartOfDay()).toList()
         planned.forEach { dose ->
             val missing = plan.timeline.statusOf(dose, records, zone).missing
             val written = missingAt(plan, dose, records, now)
@@ -154,6 +157,17 @@ class PlanEditsAndRecordsTest {
             }
         }
         saw("several cards due", due.size > 1)
+        // While the plan has one dose type of a medication, the last dose taken of it is on its
+        // card, however long ago it was and whatever it has been changed from since.
+        plan.medications.groupBy { it.medicineUuid }.forEach { (medicine, doseTypesNow) ->
+            val doseType = doseTypesNow.singleOrNull() ?: return@forEach
+            val last = records.filter { it.medicineUuid == medicine }.maxByOrNull { it.appliedAt }
+            assertEquals(history, last?.appliedAt, cards.filter { it.medication.medicineUuid == medicine }.mapNotNull { it.lastDoseAt }.maxOrNull())
+            saw(
+                "a last dose from days before, of a type changed since",
+                last != null && last.appliedAt < testInstant(now.minusDays(3)) && last.doseInstruction != doseType.doseInstruction,
+            )
+        }
     }
 
     /** What Log now would write for [dose], from the records the app loads for it. */
@@ -198,12 +212,15 @@ class PlanEditsAndRecordsTest {
         )
     }
 
-    private fun medications(random: Random) = doseTypes.shuffled(random).take(random.nextInt(1, 3)).map { dose ->
-        testMedicationGroupMedication(medicine = spiro, doseInstruction = dose, count = random.nextInt(1, 4))
+    // An item keeps its ID when its dose is changed, as in the editor.
+    private fun medications(random: Random) = doseTypes.shuffled(random).take(random.nextInt(1, 3)).mapIndexed { index, dose ->
+        testMedicationGroupMedication(uuid = UUID(2, index.toLong()), medicine = spiro, doseInstruction = dose, count = random.nextInt(1, 4))
+    } + List(random.nextInt(2)) {
+        testMedicationGroupMedication(uuid = UUID(2, 9), medicine = cyproterone, doseInstruction = doseTypes.take(2).random(random))
     }
 
     private fun record(input: MedicationLogEntryInput, count: Int, now: LocalDateTime) = testMedicationLogEntry(
-        medicine = spiro, doseInstruction = input.doseInstruction, count = count, sourceGroupUuid = input.sourceGroupUuid,
+        medicine = if (input.medicineUuid == spiro.uuid) spiro else cyproterone, doseInstruction = input.doseInstruction, count = count, sourceGroupUuid = input.sourceGroupUuid,
         scheduleTimeUuid = input.scheduleTimeUuid, scheduledFor = input.scheduledFor, appliedAt = testInstant(now),
     )
 
