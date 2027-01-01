@@ -4,46 +4,46 @@ Vše, co zaznamenáte — dávky, rozvrhy i osobní poznámky — zůstává v �
 
 Režim podle vašeho života
 
-Build a personal medication schedule, daily or weekly. Get reminders at dose times, with quick actions to log or skip a dose. You can also note when you've taken something outside your plan. Your schedule, your records, your pace.
+Sestavte si vlastní denní nebo týdenní rozvrh užívání léků. Připomínky dostanete v naplánovaných časech. Přímo v nich můžete dávku rychle zaznamenat nebo přeskočit. Můžete si také poznamenat, když užijete něco mimo plán. Váš rozvrh, vaše záznamy, vaše tempo.
 
 Vizualizujte svůj režim
 
-Featherline shows you how your dose timing flows across the day and week — visualizations help you see patterns in your routine. Mark your doses on a timeline, compare with general reference ranges, and check changes over the past 24 hours when you want a closer look. You can also record personal test results, and Featherline can calibrate the visualization to them, route by route, so it stays meaningful to you.
+Featherline ukazuje časové rozložení vašich dávek v průběhu dne a týdne — vizualizace vám pomáhají rozpoznat vzorce ve vašem režimu. Označujte dávky na časové ose, porovnávejte hodnoty s obecnými referenčními rozmezími a podle potřeby si podrobněji prohlédněte změny za posledních 24 hodin. Můžete také zaznamenávat vlastní výsledky vyšetření a Featherline podle nich může kalibrovat vizualizaci pro každý způsob podání zvlášť, aby pro vás zůstala smysluplná.
 
-Keep your blood tests in one place
+Výsledky krevních testů na jednom místě
 
-Record blood test results with built-in unit conversion, and add custom tests of your own.
+Zaznamenávejte výsledky krevních testů s vestavěným převodem jednotek a přidávejte vlastní testy.
 
-Sync your weight from Health Connect
+Synchronizujte hmotnost z Health Connect
 
-Turn on sync and Featherline reads your latest body weight from Health Connect to personalize the visualization. It only reads your weight and never writes to Health Connect. Sync is optional, and you can enter your weight by hand instead.
+Po zapnutí synchronizace načte Featherline z Health Connect nejnovější údaj o vaší tělesné hmotnosti a přizpůsobí mu vizualizaci. Z Health Connect pouze čte údaje o hmotnosti a nikdy do něj nic nezapisuje. Synchronizace je volitelná a hmotnost můžete místo toho zadat ručně.
 
 Navrženo s ohledem na soukromí
 
-- Local encrypted storage — your data stays on your device by default
-- No account, no telemetry, and no internet permission
-- Optional app lock with biometrics or device password
-- Optional screen content hiding for screenshots and recent apps
-- Encrypted, password-protected backup files you control — bring your records to a new device or keep an external copy
+- Místní šifrované úložiště — data ve výchozím nastavení zůstávají ve vašem zařízení
+- Bez účtu, telemetrie a oprávnění k přístupu k internetu
+- Volitelný zámek aplikace s biometrickým ověřením nebo heslem zařízení
+- Volitelné skrytí obsahu na snímcích obrazovky a v přehledu posledních aplikací
+- Vaše záložní soubory jsou šifrované, chráněné heslem a pod vaší kontrolou — přeneste záznamy do nového zařízení nebo si uchovejte externí kopii
 
 Přehled funkcí
 
-- Support for feminizing and masculinizing hormone therapy
-- Custom medication schedules, daily or weekly
-- Night owl mode for each plan — count doses before 04:00 toward the previous evening
-- Patch wear time — see which patches you're wearing and have them come off automatically when the time is up
-- Repeating reminders, with logging and skipping right from the notification
-- Routine visualization
-- Calibration to your own test results, with a prediction interval on the chart
-- Month-view history with personal summaries
-- Blood test records with built-in and custom tests
-- Set your body weight, or sync it from Health Connect, for more personalized visualization
-- Import from other HRT trackers, and export your data as JSON
-- Home screen widget — see your next dose and mark it taken right from your home screen
-- Journal date widget and home-screen shortcuts with running day counts
-- Medication stock tracking — keep count of what you have on hand, with low-stock reminders and a runway estimate so you can reorder before you run out
-- Daily journal — note how any day went and track meaningful dates with milestones
+- Podpora feminizační i maskulinizační hormonální terapie
+- Vlastní denní nebo týdenní rozvrhy užívání léků
+- Režim pro noční sovy pro každý plán — dávky před 04:00 se počítají k předchozímu večeru
+- Doba nošení náplastí — uvidíte, které náplasti máte nalepené, a po uplynutí doby se automaticky označí jako sejmuté
+- Opakované připomínky s možností zaznamenat nebo přeskočit dávku přímo z oznámení
+- Vizualizace režimu
+- Kalibrace podle vlastních výsledků vyšetření s predikčním intervalem v grafu
+- Historie v měsíčním zobrazení s osobními souhrny
+- Evidence výsledků krevních testů s předdefinovanými i vlastními testy
+- Nastavení tělesné hmotnosti nebo její synchronizace z Health Connect pro přizpůsobenou vizualizaci
+- Import z jiných aplikací pro evidenci HRT a export dat do formátu JSON
+- Widget na domovské obrazovce — podívejte se na další dávku a označte ji jako užitou přímo z domovské obrazovky
+- Widget s datem z deníku a zástupci na domovské obrazovce s průběžným počítáním dní
+- Sledování zásob léků — mějte přehled o dostupném množství, dostávejte upozornění na nízkou zásobu a díky odhadu její výdrže objednejte další léky dříve, než vám dojdou
+- Denní deník — poznamenejte si, jaký jste měli den, a sledujte významná data pomocí milníků
 
 O aplikaci Featherline
 
-Featherline is a personal tracking tool, not a medical device, and it does not diagnose or treat any condition. The visualizations are based on the times and amounts you've logged, calculated using publicly available models. They're meant to help you stay organized and aware of your own routine. For any health decisions or interpretations, always consult your healthcare provider.
+Featherline je nástroj pro osobní evidenci, nikoli zdravotnický prostředek. Neslouží k diagnostice ani léčbě žádného zdravotního stavu. Vizualizace vycházejí z časů a množství, které jste zaznamenali, a počítají se pomocí veřejně dostupných modelů. Mají vám pomoci udržet si pořádek a přehled o vlastním režimu. Veškerá rozhodnutí týkající se zdraví i interpretaci výsledků vždy konzultujte se svým poskytovatelem zdravotní péče.
