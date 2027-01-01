@@ -10,6 +10,7 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -362,12 +364,15 @@ class JournalRepositoryTest {
                 every { warmUp() } returns Unit
             }
             val snapshotStore = mockk<AnchorSnapshotStore>(relaxed = true)
-            repository(databaseHolder, snapshotStore)
+            // It reads again for as long as its scope lives: an hour of failures, then stopped.
+            val appScope = CoroutineScope(StandardTestDispatcher(testScheduler))
+            repository(databaseHolder, snapshotStore, appScope)
             databaseState.value = database
-            advanceUntilIdle()
+            advanceTimeBy(60 * 60_000L)
 
             coVerify(exactly = 0) { snapshotStore.write(any()) }
             coVerify(exactly = 0) { snapshotStore.clear() }
+            appScope.cancel()
         }
 
     // Intent: the broadcast refresh path bounds the (now error-window-waiting) await and must
@@ -472,12 +477,13 @@ class JournalRepositoryTest {
     private fun TestScope.repository(
         databaseHolder: DatabaseHolder,
         snapshotStore: AnchorSnapshotStore,
+        appScope: CoroutineScope = CoroutineScope(StandardTestDispatcher(testScheduler)),
     ) = JournalRepository(
         databaseHolder = databaseHolder,
         clock = Clock.systemUTC(),
         homeSnapshotRepository = mockk(relaxed = true),
         anchorSnapshotStore = snapshotStore,
-        appScope = CoroutineScope(StandardTestDispatcher(testScheduler)),
+        appScope = appScope,
     )
 
     private fun trackedDate(id: String) = TrackedDateEntity(

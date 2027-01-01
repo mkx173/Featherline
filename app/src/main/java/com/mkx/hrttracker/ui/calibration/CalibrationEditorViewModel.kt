@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
+import com.mkx.hrttracker.data.repository.retryDatabaseRead
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
 import kotlinx.coroutines.delay
@@ -58,6 +59,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNot
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -824,15 +827,9 @@ class CalibrationEditorViewModel @Inject constructor(
 
     private fun loadPanelForEditing(panelUuid: UUID) {
         viewModelScope.launch {
-            val panel = try {
-                bloodTestRepository.getPanel(panelUuid)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // The database didn't open: it goes on loading. An editor open on no panel would
-                // save an empty one over it.
-                return@launch
-            }
+            // While it can't be read (the database didn't open), it goes on loading and reads again:
+            // an editor open on no panel would save an empty one over it.
+            val panel = flow { emit(bloodTestRepository.getPanel(panelUuid)) }.retryDatabaseRead().first()
             if (panel == null) {
                 _uiState.update { state ->
                     state.copy(isLoading = false)

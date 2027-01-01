@@ -14,7 +14,6 @@ import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,8 +30,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -326,25 +323,9 @@ class JournalRepository @Inject constructor(
     // For the note reads: a failed read emits nothing and reads again, so the screen keeps what it
     // last read (or keeps loading) instead of an empty fallback. "No note" is what the Today
     // composer and the note cards read as nothing to keep, and Save would then replace the real
-    // note with what was typed into the empty editor. The wait doubles from 5 s to 60 s through a
-    // run of failures, and the run's first failure is logged once; a read that works ends the run.
-    // The wait is a plain delay, so it runs on virtual time under runTest; a test that ends with a
-    // read still failing must cancel the ViewModel's scope, or runTest's last advanceUntilIdle never
-    // returns.
-    private fun <T> Flow<T>.retryNoteRead(what: String): Flow<T> = flow {
-        var failures = 0
-        emitAll(
-            onEach { failures = 0 }.retryWhen { error, _ ->
-                if (error is CancellationException) throw error
-                if (error !is Exception) throw error
-                if (failures == 0) {
-                    diagnosticsLogger.warning(TAG, "note_read_failed_retrying what=$what", error)
-                }
-                delay(noteReadRetryDelayMs(failures))
-                failures++
-                true
-            }
-        )
+    // note with what was typed into the empty editor. The run's first failure is logged.
+    private fun <T> Flow<T>.retryNoteRead(what: String): Flow<T> = retryDatabaseRead { error, isFirst ->
+        if (isFirst) diagnosticsLogger.warning(TAG, "note_read_failed_retrying what=$what", error)
     }
 
     suspend fun getTrackedDateEntities(): List<TrackedDateEntity> =
@@ -530,9 +511,4 @@ class JournalRepository @Inject constructor(
     }
 }
 
-// 5 s, 10 s, 20 s, 40 s, then 60 s.
-internal fun noteReadRetryDelayMs(failuresBefore: Int): Long =
-    (DB_READ_RETRY_DELAY_MS shl minOf(failuresBefore, 4)).coerceAtMost(NOTE_READ_MAX_RETRY_DELAY_MS)
-
 private const val TAG = "JournalRepository"
-private const val NOTE_READ_MAX_RETRY_DELAY_MS = 60_000L
