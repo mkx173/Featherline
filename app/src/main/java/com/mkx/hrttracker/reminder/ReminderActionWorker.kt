@@ -8,7 +8,10 @@ import androidx.work.ListenableWorker.Result
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.await
 import androidx.work.workDataOf
+import com.mkx.hrttracker.data.repository.AnchorSnapshotCrypto
+import com.mkx.hrttracker.data.repository.AndroidAnchorSnapshotCrypto
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import dagger.hilt.EntryPoint
@@ -18,6 +21,8 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * A reminder's Log now or Confirm whose database didn't open within its broadcast
@@ -33,7 +38,8 @@ class ReminderActionWorker(
     override suspend fun doWork(): Result {
         val entryPoint = EntryPointAccessors.fromApplication(applicationContext, ReminderActionEntryPoint::class.java)
         return runReminderAction(
-            input = inputData,
+            sealedInput = inputData,
+            crypto = AndroidAnchorSnapshotCrypto(),
             actionHandler = entryPoint.medicationReminderActionHandler(),
             homeSnapshotRepository = entryPoint.homeSnapshotRepository(),
             diagnosticsLogger = entryPoint.diagnosticsLogger(),
@@ -41,7 +47,8 @@ class ReminderActionWorker(
     }
 
     companion object {
-        fun logNow(
+        /** Returns once the work is stored, so the broadcast can end; throws if it can't be. */
+        suspend fun logNow(
             context: Context,
             slots: List<MedicationReminderSlot>,
             logTargets: List<MedicationReminderLogTarget>?,
@@ -50,28 +57,42 @@ class ReminderActionWorker(
         ) = enqueue(
             context = context,
             // A second tap while the first waits adds nothing.
-            name = "reminder-log-now:${notificationTag ?: slots.map(MedicationReminderSlot::toStorageValue)}",
+            key = notificationTag ?: slots.map(MedicationReminderSlot::toStorageValue).toString(),
             input = logNowInput(slots, logTargets, notificationTag, tappedAt),
         )
 
-        fun confirmPatchRemoval(context: Context, recordUuid: UUID, removedAt: Instant) = enqueue(
+        /** As [logNow]. */
+        suspend fun confirmPatchRemoval(context: Context, recordUuid: UUID, removedAt: Instant) = enqueue(
             context = context,
-            name = "reminder-patch-confirm:$recordUuid",
+            key = recordUuid.toString(),
             input = workDataOf(
                 EXTRA_PATCH_RECORD_UUID to recordUuid.toString(),
                 EXTRA_PATCH_REMOVAL_AT to removedAt.toEpochMilli(),
             ),
         )
 
-        private fun enqueue(context: Context, name: String, input: Data) {
+        private suspend fun enqueue(context: Context, key: String, input: Data) {
+            val sealed = input.sealed(AndroidAnchorSnapshotCrypto())
+            // The caller may have given up while the key was read.
+            currentCoroutineContext().ensureActive()
             WorkManager.getInstance(context).enqueueUniqueWork(
-                name,
+                // Hashed: a tag names the dose's time.
+                "reminder-action:${UUID.nameUUIDFromBytes(key.toByteArray())}",
                 ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<ReminderActionWorker>().setInputData(input).build(),
-            )
+                OneTimeWorkRequestBuilder<ReminderActionWorker>().setInputData(sealed).build(),
+            ).await()
         }
     }
 }
+
+/**
+ * This input encrypted, as WorkManager keeps a job's input in a database of its own, unencrypted,
+ * for a day past its end, and this one holds a dose.
+ */
+internal fun Data.sealed(crypto: AnchorSnapshotCrypto): Data = workDataOf(SEALED_INPUT to crypto.encrypt(toByteArray()))
+
+private fun Data.unsealed(crypto: AnchorSnapshotCrypto): Data =
+    Data.fromByteArray(crypto.decrypt(checkNotNull(getByteArray(SEALED_INPUT))))
 
 internal fun logNowInput(
     slots: List<MedicationReminderSlot>,
@@ -86,11 +107,14 @@ internal fun logNowInput(
 )
 
 internal suspend fun runReminderAction(
-    input: Data,
+    /** As [sealed]. */
+    sealedInput: Data,
+    crypto: AnchorSnapshotCrypto,
     actionHandler: MedicationReminderActionHandler,
     homeSnapshotRepository: HomeSnapshotRepository,
     diagnosticsLogger: AppDiagnosticsLogger,
 ): Result = try {
+    val input = sealedInput.unsealed(crypto)
     val patchRecordUuid = input.getString(EXTRA_PATCH_RECORD_UUID)
     if (patchRecordUuid != null) {
         actionHandler.confirmPatchRemoval(
@@ -127,3 +151,4 @@ interface ReminderActionEntryPoint {
 
 private const val TAG = "ReminderActionWorker"
 private const val TAPPED_AT = "tappedAt"
+private const val SEALED_INPUT = "sealedInput"

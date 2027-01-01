@@ -63,7 +63,8 @@ internal interface AnchorSnapshotCrypto {
     fun decrypt(ciphertext: ByteArray): ByteArray
 }
 
-private class AndroidAnchorSnapshotCrypto : AnchorSnapshotCrypto {
+/** Also of a reminder action that waits for the database (ReminderActionWorker). */
+internal class AndroidAnchorSnapshotCrypto : AnchorSnapshotCrypto {
     override fun encrypt(plaintext: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())

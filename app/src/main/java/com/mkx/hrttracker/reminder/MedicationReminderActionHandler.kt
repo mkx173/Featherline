@@ -157,8 +157,10 @@ class MedicationReminderActionHandler @Inject constructor(
         val groupUuidsToReschedule = normalizedSlots
             .map(MedicationReminderSlot::groupUuid)
             .distinct()
-        groupUuidsToReschedule.forEach { groupUuid ->
-            medicationReminderScheduler.rescheduleGroup(groupUuid)
+        afterTheWrite {
+            groupUuidsToReschedule.forEach { groupUuid ->
+                medicationReminderScheduler.rescheduleGroup(groupUuid)
+            }
         }
         diagnosticsLogger.info(
             TAG,
@@ -241,7 +243,21 @@ class MedicationReminderActionHandler @Inject constructor(
         diagnosticsLogger.info(TAG, "reminder_action_patch_confirm recordUuid=$recordUuid confirmed=$confirmed")
         reminderNotificationManager.cancelPatchRemovalNotification(recordUuid)
         if (confirmed) reminderNotificationManager.showPatchRemovalConfirmedToast()
-        medicationReminderScheduler.reschedulePatchRemovals()
+        afterTheWrite { medicationReminderScheduler.reschedulePatchRemovals() }
+    }
+
+    /**
+     * The alarms that follow a write: one that can't be updated doesn't make it a write that
+     * failed, which a toast would say after "Logged". The next start arms every alarm again.
+     */
+    private suspend fun afterTheWrite(updateAlarms: suspend () -> Unit) {
+        try {
+            updateAlarms()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            diagnosticsLogger.warning(TAG, "reminder_action_alarms_failed", error)
+        }
     }
 
     /** Log now or Confirm didn't go through: the reminder stays, and a toast says so. */

@@ -8,6 +8,7 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -53,7 +54,9 @@ class MedicationReminderActionReceiver : BroadcastReceiver() {
                 runCatching {
                     // As Log now: the database may take longer to open than the broadcast lasts.
                     if (withTimeoutOrNull(-deadline.elapsedNow()) { databaseHolder.get() } == null) {
-                        ReminderActionWorker.confirmPatchRemoval(context, recordUuid, removedAt)
+                        queueWithinBroadcast(appScope) {
+                            ReminderActionWorker.confirmPatchRemoval(context, recordUuid, removedAt)
+                        }
                         return@runCatching
                     }
                     actionHandler.confirmPatchRemoval(recordUuid, removedAt)
@@ -143,8 +146,8 @@ internal fun handleReminderAction(
     pendingResult: BroadcastReceiver.PendingResult,
     tappedAt: Instant,
     awaitDatabase: suspend () -> Unit,
-    /** Log now, outside the broadcast. */
-    logLater: () -> Unit,
+    /** Hands Log now to background work, and returns once that is stored. */
+    logLater: suspend () -> Unit,
 ) {
     appScope.launch {
         runCatching {
@@ -155,7 +158,7 @@ internal fun handleReminderAction(
                     // then goes on as background work.
                     if (withTimeoutOrNull(-deadline.elapsedNow()) { awaitDatabase() } == null) {
                         diagnosticsLogger.warning(TAG, "reminder_action_receiver_log_later slots=${slots.size}")
-                        logLater()
+                        queueWithinBroadcast(appScope, logLater)
                         return@runCatching
                     }
                     actionHandler.logNow(
@@ -206,11 +209,27 @@ internal fun handleReminderAction(
     }
 }
 
+/**
+ * [queue] in what is left of the broadcast past [HANDLE_BUDGET_MS], and only then may it end: the
+ * app can go as soon as it has, with work not stored yet. Throws when it isn't stored in time. In
+ * [appScope], as the wait for a key that is slow to read can't be cut short.
+ */
+private suspend fun queueWithinBroadcast(appScope: CoroutineScope, queue: suspend () -> Unit) {
+    val queued = appScope.async { runCatching { queue() } }
+    val result = withTimeoutOrNull(QUEUE_BUDGET_MS) { queued.await() }
+    if (result == null) {
+        queued.cancel()
+        throw IOException("reminder action not queued in time")
+    }
+    result.getOrThrow()
+}
+
 private const val TAG = "MedicationReminderActionReceiver"
 
 // Inside the ~10s background-broadcast goAsync allowance, as in
 // WidgetDateReceiver; the log itself is never cut short.
 private const val HANDLE_BUDGET_MS = 8_000L
+private const val QUEUE_BUDGET_MS = 1_500L
 
 const val ACTION_MEDICATION_REMINDER_LOG_NOW =
     "com.mkx.hrttracker.action.MEDICATION_REMINDER_LOG_NOW"

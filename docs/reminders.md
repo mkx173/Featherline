@@ -186,8 +186,9 @@ dose's ring at its new local time was lost.
   Log now and Confirm wait for the database up to 8 s. One that takes
   longer to open hands them to
   [`ReminderActionWorker`](../app/src/main/java/com/mkx/hrttracker/reminder/ReminderActionWorker.kt),
-  as Android kills the app for a broadcast of about 10 s. One that fails
-  shows a toast, and the reminder stays.
+  as Android kills the app for a broadcast of about 10 s. The broadcast
+  ends once that work is stored, its input encrypted. One that fails, or
+  isn't stored within 1.5 s, shows a toast, and the reminder stays.
 - [`MedicationReminderRescheduleReceiver`](../app/src/main/java/com/mkx/hrttracker/reminder/MedicationReminderRescheduleReceiver.kt)
   — `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`,
   `TIMEZONE_CHANGED` and `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`,
