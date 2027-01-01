@@ -40,7 +40,6 @@ import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.doseAmountDeltaForActual
 import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.matchingMedicationFor
-import com.mkx.hrttracker.model.medication.patchWearHoursFor
 import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.ui.medication.doseInstructionDraftFromInstruction
 import com.mkx.hrttracker.ui.medication.effectiveActualDoseAmount
@@ -416,6 +415,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                     medicineUuid = medicine?.uuid,
                     applicationType = applicationType,
                     doseInstruction = doseInstruction,
+                    scheduledFor = scheduledFor,
                 )
                 val state = _uiState.value
                 val resolvedDrained = if (matchingMedication != null) {
@@ -461,6 +461,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                         medicineUuid = medicine?.uuid,
                         applicationType = applicationType,
                         doseInstruction = doseInstruction,
+                        scheduledFor = scheduledFor,
                     )
                     val planWearHours = matchingMedication?.patchWearHours
                     currentState.copy(
@@ -1489,6 +1490,7 @@ internal fun buildQuickLogUiState(
         medicineUuid = medicine?.uuid,
         applicationType = applicationType,
         doseInstruction = doseInstruction,
+        scheduledFor = scheduledFor,
     )
     // The caller's copy stands in until the plan is here.
     val planWearHours = if (group != null) {

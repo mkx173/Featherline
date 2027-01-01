@@ -217,83 +217,138 @@ class PlanTimelineTest {
     /**
      * Every lookup against a plain count over generated plans: each calendar day, whether its
      * medication day is a multiple of the interval from the start, then each slot from its own
-     * start and before the archive cutoff. Both day endings, intervals up to 100, slots that
-     * start later, archived plans.
+     * start, one dose per time, while its schedule is in force. Both day endings, intervals up to
+     * 100, slots that start later, two slots at one time, changed plans, archived plans.
      */
     @Test
     fun everyLookupMatchesADayByDayCount() {
         val random = Random(20270102)
         val base = LocalDate.of(2026, 3, 8)
         var compared = 0
+        var acrossChanges = 0
+        var longLookbacks = 0
         repeat(3_000) {
             val plan = generatedPlan(random, base)
-            val schedule = plan.schedule
-            fun isDosingDay(day: LocalDate): Boolean {
-                val days = day.toEpochDay() - schedule.since.toEpochDay()
-                return when (schedule.type) {
-                    MedicationGroupScheduleType.DAILY -> days.mod(schedule.interval.toLong()) == 0L
-                    MedicationGroupScheduleType.WEEKLY -> day.dayOfWeek in schedule.weeklyDaysOfWeek &&
-                            days.mod(7L * schedule.interval) < 7
+            val revisions = plan.earlierRevisions + PlanRevision(plan.schedule, plan.medications, plan.archivedAtLocal ?: LocalDateTime.MAX)
+
+            /** What [revision] has on the dates [from] through [through], in force or not. */
+            fun count(revision: PlanRevision, from: LocalDate, through: LocalDate, beforeStart: Boolean = false): List<PlannedDose> {
+                val schedule = revision.schedule
+                fun isDosingDay(day: LocalDate): Boolean {
+                    val days = day.toEpochDay() - schedule.since.toEpochDay()
+                    return when (schedule.type) {
+                        MedicationGroupScheduleType.DAILY -> days.mod(schedule.interval.toLong()) == 0L
+                        MedicationGroupScheduleType.WEEKLY -> day.dayOfWeek in schedule.weeklyDaysOfWeek &&
+                                days.mod(7L * schedule.interval) < 7
+                    }
+                }
+                return generateSequence(from) { date -> date.plusDays(1) }.takeWhile { date -> date <= through }
+                    .flatMap { date -> schedule.timeSlots.map { slot -> slot to date.atTime(slot.time) } }
+                    .filter { (slot, at) ->
+                        val day = medicationDay(at, schedule.dayBoundary)
+                        isDosingDay(day) && if (beforeStart) day < schedule.since else day >= schedule.since && at >= slot.effectiveFrom
+                    }
+                    .map { (slot, at) -> PlannedDose(plan.uuid, slot.uuid, at, medicationDay(at, schedule.dayBoundary), revision.medications) }
+                    .distinctBy(PlannedDose::scheduledFor).sortedBy(PlannedDose::scheduledFor).toList()
+            }
+            fun planned(from: LocalDate, through: LocalDate) = revisions.flatMapIndexed { index, revision ->
+                count(revision, from, through).filter { dose ->
+                    dose.scheduledFor < revision.until && (index == 0 || dose.scheduledFor >= revisions[index - 1].until)
                 }
             }
-            fun count(from: LocalDate, through: LocalDate, pastStart: Boolean): List<PlannedDose> =
-                generateSequence(from) { date -> date.plusDays(1) }.takeWhile { date -> date <= through }
-                    .flatMap { date -> schedule.timeSlots.map { slot -> slot to date.atTime(slot.time) } }
-                    .map { (slot, at) -> slot to PlannedDose(plan.uuid, slot.uuid, at, medicationDay(at, schedule.dayBoundary), plan.medications) }
-                    .filter { (slot, dose) ->
-                        isDosingDay(dose.medicationDay) && if (pastStart) {
-                            dose.medicationDay >= schedule.since && dose.scheduledFor >= slot.effectiveFrom &&
-                                    plan.archivedAtLocal?.let { end -> dose.scheduledFor < end } != false
-                        } else {
-                            dose.medicationDay < schedule.since
-                        }
-                    }
-                    .map { (_, dose) -> dose }.sortedBy(PlannedDose::scheduledFor).toList()
 
             val from = base.plusDays(random.nextLong(-30, 30))
             val through = from.plusDays(random.nextLong(0, 120))
             val timeline = plan.timeline
-            val planned = count(from, through, pastStart = true)
+            val planned = planned(from, through)
             compared += planned.size
+            if (planned.distinctBy(PlannedDose::medications).size > 1) acrossChanges++
             assertEquals("$plan", planned, timeline.dosesBetween(from.atStartOfDay(), through.plusDays(1).atStartOfDay()).toList())
-            assertEquals("$plan", planned.filter { it.medicationDay in from..from.plusDays(9) }, timeline.dosesOn(from, from.plusDays(9)).filter { it.scheduledFor.toLocalDate() <= through })
+            assertEquals("$plan", planned(from, from.plusDays(10)).filter { it.medicationDay in from..from.plusDays(9) }, timeline.dosesOn(from, from.plusDays(9)))
             planned.randomOrNull(random)?.let { dose ->
-                assertEquals(planned.filter { it.scheduledFor == dose.scheduledFor }, timeline.dosesAt(dose.scheduledFor).toList())
-                // The neighbors of a moment that needn't be a dose's.
+                assertEquals(listOf(dose), timeline.dosesAt(dose.scheduledFor).toList())
+                assertEquals(dose, timeline.doseNamed(dose.scheduleTimeUuid, dose.scheduledFor))
+                // The neighbors of a moment that needn't be a dose's, as its own schedule has them.
                 val at = dose.scheduledFor.plusMinutes(random.nextLong(-90, 90))
-                val around = count(at.toLocalDate().minusDays(90), at.toLocalDate().plusDays(90), pastStart = true).map(PlannedDose::scheduledFor)
-                assertEquals("$plan $at", around.lastOrNull { it < at }, timeline.previousDoseAt(at, ZoneOffset.UTC))
-                assertEquals("$plan $at", around.firstOrNull { it > at }, timeline.nextDoseAt(at))
+                val inForce = revisions.firstOrNull { revision -> at < revision.until } ?: revisions.last()
+                val around = count(inForce, maxOf(at.toLocalDate().minusDays(1_500), inForce.schedule.since), at.toLocalDate().plusDays(800))
+                    .map(PlannedDose::scheduledFor)
+                    .filter { doseAt -> inForce !== revisions.last() || doseAt < inForce.until }
+                val previous = around.lastOrNull { doseAt -> doseAt < at }
+                if (previous != null && previous < at.minusDays(90)) longLookbacks++
+                assertEquals("$plan $at", previous, timeline.previousDoseAt(at, ZoneOffset.UTC))
+                assertEquals("$plan $at", around.firstOrNull { doseAt -> doseAt > at }, timeline.nextDoseAt(at))
             }
+            val first = revisions.first().schedule
             assertEquals(
                 "$plan",
-                count(from, through.plusDays(1), pastStart = false).filter { it.medicationDay in from..through },
+                // The dates a slot starts on don't matter before the plan does.
+                count(
+                    revisions.first().copy(schedule = first.copy(timeSlots = first.timeSlots.map { it.copy(effectiveFrom = LocalDateTime.MIN) })),
+                    from, through.plusDays(1), beforeStart = true,
+                ).filter { it.medicationDay in from..through },
                 timeline.dosesBeforeStart(from, through),
             )
-            assertEquals(from >= schedule.since && isDosingDay(from), schedule.isDosingDay(from))
         }
         assertTrue("compared $compared", compared > 50_000)
+        assertTrue("across changes $acrossChanges", acrossChanges > 200)
+        assertTrue("long lookbacks $longLookbacks", longLookbacks > 20)
+    }
+
+    /** Mondays and Tuesdays every 14 weeks: the dose before a Monday's is 97 days back, not missing. */
+    @Test
+    fun aLongRhythmsPreviousDoseIsFound_soAnEarlyRecordIsOnTime() {
+        val plan = medicationGroup(
+            MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.WEEKLY,
+                interval = 14,
+                since = LocalDate.of(2026, 1, 5),
+                weeklyDaysOfWeek = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY),
+                times = listOf(LocalTime.of(8, 0)),
+            ),
+        )
+        val monday = LocalDateTime.of(2026, 4, 13, 8, 0)
+        assertEquals(LocalDateTime.of(2026, 1, 6, 8, 0), plan.timeline.previousDoseAt(monday))
+
+        val thirteenHoursEarly = testMedicationLogEntry(
+            medicine = plan.medications.single().medicine,
+            sourceGroupUuid = plan.uuid,
+            scheduledFor = monday,
+            appliedAt = testInstant(monday.minusHours(13)),
+        )
+        assertTrue(plan.timeline.isOnTime(thirteenHoursEarly))
     }
 
     private fun generatedPlan(random: Random, base: LocalDate): MedicationGroup {
-        val schedule = MedicationGroupSchedule(
+        val boundary = MedicationDayBoundary.entries.random(random)
+        val since = base.plusDays(random.nextLong(-400, 60))
+        fun schedule() = MedicationGroupSchedule(
             type = MedicationGroupScheduleType.entries.random(random),
             interval = listOf(1, 1, 2, 3, 5, 13, 14, 91, 100).random(random),
-            since = base.plusDays(random.nextLong(-400, 60)),
+            since = since,
             weeklyDaysOfWeek = DayOfWeek.entries.filter { random.nextInt(3) == 0 }.toSet(),
-            times = List(random.nextInt(0, 5)) { LocalTime.of(random.nextInt(24), listOf(0, 10, 30, 59).random(random)) }.distinct(),
-            dayBoundary = MedicationDayBoundary.entries.random(random),
-        )
-        return medicationGroup(
+            // Now and then two slots at one time, as a hand-edited backup can hold.
+            times = List(random.nextInt(0, 5)) { LocalTime.of(random.nextInt(24), listOf(0, 10, 30, 59).random(random)) }
+                .let { times -> if (random.nextInt(8) == 0) times + times.take(1) else times },
+            dayBoundary = boundary,
+        ).let { schedule ->
             schedule.copy(
                 timeSlots = schedule.timeSlots.map { slot ->
                     if (random.nextInt(3) > 0) slot
                     else slot.copy(effectiveFrom = base.plusDays(random.nextLong(-60, 40)).atTime(random.nextInt(24), 0))
                 },
-            ),
-        ).copy(
-            archivedAtLocal = base.plusDays(random.nextLong(-30, 40)).atTime(random.nextInt(24), 0).takeIf { random.nextInt(4) == 0 },
-        )
+            )
+        }
+        val changes = List(listOf(0, 0, 1, 2).random(random)) { base.plusDays(random.nextLong(-20, 60)).atTime(random.nextInt(24), 0) }.sorted()
+        return medicationGroup(schedule()).let { plan ->
+            plan.copy(
+                earlierRevisions = changes.mapIndexed { index, until ->
+                    PlanRevision(schedule(), plan.medications.map { it.copy(count = index + 2) }, until)
+                },
+                archivedAtLocal = base.plusDays(random.nextLong(61, 90)).atTime(random.nextInt(24), 0).takeIf { random.nextInt(4) == 0 }
+                    ?: base.plusDays(random.nextLong(-30, 40)).atTime(random.nextInt(24), 0).takeIf { changes.isEmpty() && random.nextInt(4) == 0 },
+            )
+        }
     }
 
     private fun medicationGroup(schedule: MedicationGroupSchedule): MedicationGroup {

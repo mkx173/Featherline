@@ -5,6 +5,7 @@ import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
 import com.mkx.hrttracker.model.medication.isArchived
+import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
@@ -92,8 +93,13 @@ class QuickLogActionCallback internal constructor(
             // uuid that no longer resolves means the snapshot is stale (e.g. the
             // medication was removed) — refresh and bail rather than logging the
             // remaining siblings.
-            val dose = group.timeline.doseNamed(slot.scheduleTimeUuid, slot.scheduledAt)
-            if (medicationUuid != null && dose.medications.none { it.uuid == medicationUuid }) {
+            // By its signature: a row stands for every item of the dose with it, and shows their sum.
+            val tappedSignature = medicationUuid?.let {
+                group.timeline.doseNamed(slot.scheduleTimeUuid, slot.scheduledAt).medications
+                    .firstOrNull { medication -> medication.uuid == medicationUuid }
+                    ?.let(MedicationSignature::fromGroupMedication)
+            }
+            if (medicationUuid != null && tappedSignature == null) {
                 diagnosticsLogger.warning(
                     TAG,
                     "widget_quick_log_medication_not_found uuid=$medicationUuid"
@@ -111,7 +117,7 @@ class QuickLogActionCallback internal constructor(
                 entries = entries,
                 appliedAt = appliedAt,
                 zoneId = zoneId,
-                restrictToMedicationUuid = medicationUuid,
+                restrictToSignatures = tappedSignature?.let(::setOf),
             )
 
             // Snapshot stock before the deduction so the toast only fires for

@@ -279,7 +279,7 @@ internal fun buildNextOccurrencesByGroup(
             }
             // By instant, not wall time: a dose the clocks skipped comes after the first ones past the
             // gap. At most a day's times are out of place, so that many more hold the first [limit].
-            .take(limit + group.schedule.timeSlots.size)
+            .take(limit + timeline.mostDosesADay)
             .map(PlannedDose::scheduledFor)
             .sortedBy { scheduledFor -> scheduledFor.atZone(zoneId).toInstant() }
             .take(limit)

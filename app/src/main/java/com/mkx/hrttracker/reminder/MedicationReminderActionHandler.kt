@@ -254,7 +254,6 @@ internal fun buildMissingScheduledLogEntries(
     appliedAt: Instant,
     zoneId: ZoneId = ZoneId.systemDefault(),
     restrictToSignatures: Set<MedicationSignature>? = null,
-    restrictToMedicationUuid: UUID? = null,
 ): List<MedicationLogEntryInput> {
     // Archive / notification state is intentionally not gated here — callers decide. Both
     // explicit log actions (widget quick-log and the reminder's Log now) log archived or
@@ -266,13 +265,12 @@ internal fun buildMissingScheduledLogEntries(
     // shipped signatures, the widget's tapped row), trim to medications the user
     // actually saw. Null = no restriction → log everything missing.
     val candidateMedications = dose.medications.filter { medication ->
-        (restrictToSignatures == null || MedicationSignature.fromGroupMedication(medication) in restrictToSignatures) &&
-                (restrictToMedicationUuid == null || medication.uuid == restrictToMedicationUuid)
+        restrictToSignatures == null || MedicationSignature.fromGroupMedication(medication) in restrictToSignatures
     }
 
     // A late (out-of-window) record proves the dose was logged too: writing another one
     // on a repeated tap would double the record and deduct stock twice.
-    val missingCounts = timeline.statusOf(dose.copy(medications = candidateMedications), entries, zoneId).missing
+    val missingCounts = timeline.statusOf(dose, entries, zoneId).missing
 
     return candidateMedications
         .groupBy(MedicationSignature::fromGroupMedication)

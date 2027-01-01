@@ -14,6 +14,7 @@ import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.patchFacts
 import com.mkx.hrttracker.model.medication.shownFrom
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
 import com.mkx.hrttracker.model.pk.PkCalibrationEngine
@@ -680,7 +681,7 @@ class HomeSnapshotRepository @Inject constructor(
             weightKg = inputs.profile.weightKg,
             estradiolEntries = inputs.pkEntries,
             plannedSources = inputs.activeGroups.filter { group ->
-                group.medications.any { medication ->
+                group.timeline.asksForAny { medication ->
                     medication.category == MedicationCategory.ESTRADIOL ||
                         medication.applicationType == MedicationApplicationType.PATCH_OFF
                 }
@@ -691,7 +692,7 @@ class HomeSnapshotRepository @Inject constructor(
             hormone = hrtMode.primaryHormone,
             testosteroneEntries = inputs.testosteronePkEntries,
             testosteronePlannedSources = inputs.activeGroups.filter { group ->
-                group.medications.any { medication ->
+                group.timeline.asksForAny { medication ->
                     medication.category == MedicationCategory.TESTOSTERONE ||
                         medication.applicationType == MedicationApplicationType.PATCH_OFF
                 }

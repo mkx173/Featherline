@@ -90,6 +90,23 @@ class PlanBatchAddPartlyLoggedSlotTest {
         assertEquals(0, batch.skippedEntryCount)
     }
 
+    /** A hand-edited backup can hold two slots at one time: one dose, here as on the calendar. */
+    @Test
+    fun twoSlotsAtOneTime_areOneDose() {
+        val plan = plan(testMedicationGroupMedication(medicine = estradiol)).let { plan ->
+            plan.copy(
+                schedule = plan.schedule.copy(
+                    times = plan.schedule.times + plan.schedule.times,
+                    timeSlots = plan.schedule.timeSlots + plan.schedule.timeSlots.single().copy(uuid = UUID.randomUUID()),
+                ),
+            )
+        }
+
+        val batch = buildPlanBatchAddEntryPlan(plan, emptyList(), day, day, now, zone)
+
+        assertEquals(listOf(1), batch.entries.map { it.count })
+    }
+
     @Test
     fun eachTimeReadsOnlyItsOwnDatesRecords() {
         // A month of twice-daily doses: the records are read once, not once per dose time.

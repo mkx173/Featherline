@@ -326,7 +326,7 @@ class MedicineStockRepository @Inject constructor(
         val dates = activeGroups
             .asSequence()
             .map(MedicationGroup::timeline)
-            .filter { timeline -> timeline.asksFor(medicine.uuid) }
+            .filter { timeline -> timeline.asksForAny { medication -> medication.medicineUuid == medicine.uuid } }
             .flatMap { timeline ->
                 timeline.dosesBetween(from = nowLocal, until = horizonEnd.plusDays(1).atStartOfDay())
             }

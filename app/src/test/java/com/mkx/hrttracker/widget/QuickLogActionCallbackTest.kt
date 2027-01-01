@@ -501,6 +501,34 @@ class QuickLogActionCallbackTest {
         coVerify { reminderScheduler.rescheduleGroup(group.uuid, any()) }
     }
 
+    /** A row stands for every item of one medication and amount, and shows their sum, so a tap logs the sum. */
+    @Test
+    fun onAction_onARowOfTwoEqualItems_logsBoth() = runTest {
+        val scheduledAt = LocalDateTime.of(2026, 4, 20, 9, 0)
+        val group = medicationGroup(
+            uuid = UUID.fromString("c2b6f0d4-7a19-4e35-8f5c-1d9e3a7b6c28"),
+            scheduledTime = scheduledAt.toLocalTime(),
+            medicationKey = MedicationKey.ESTRADIOL,
+        ).let { group -> group.copy(medications = group.medications + group.medications.single().copy(uuid = UUID.randomUUID())) }
+        val logRepository: MedicationLogRepository = mockk()
+        val context = givenQuickLogEntryPoint(group, logRepository)
+        coEvery { logRepository.getScheduledGroupEntriesSince(scheduledAt) } returns emptyList()
+        coEvery { logRepository.saveNewEntries(any()) } coAnswers { firstArg<Collection<MedicationLogEntryInput>>().toList() }
+
+        QuickLogActionCallback().onAction(
+            context,
+            mockk(),
+            actionParametersOf(
+                GroupUuidKey to group.uuid.toString(),
+                ScheduleTimeUuidKey to group.schedule.timeSlots.single().uuid.toString(),
+                ScheduledAtKey to scheduledAt.toString(),
+                MedicationUuidKey to group.medications.first().uuid.toString(),
+            ),
+        )
+
+        coVerify { logRepository.saveNewEntries(match { entries -> entries.map { it.count } == listOf(2) }) }
+    }
+
     /** Wires the callback's entry point for [group], the reminder schedulers included. */
     private fun givenQuickLogEntryPoint(
         group: MedicationGroup,

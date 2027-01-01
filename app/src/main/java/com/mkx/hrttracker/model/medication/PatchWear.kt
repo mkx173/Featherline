@@ -6,23 +6,17 @@ const val PATCH_WEAR_MAX_HOURS: Int = 240
 const val PATCH_WEAR_DEFAULT_HOURS: Double = 84.0
 const val TESTOSTERONE_PATCH_WEAR_DEFAULT_HOURS: Double = 24.0
 
-/** The item of [group] matching this dose's signature, if any. */
+/** The plan's item for a record of this kind, as its dose at [scheduledFor] asked for it, if any. */
 fun MedicationGroup.matchingMedicationFor(
     medicineUuid: java.util.UUID?,
     applicationType: MedicationApplicationType,
     doseInstruction: DoseInstruction,
+    scheduledFor: java.time.LocalDateTime,
 ): MedicationGroupMedication? {
     val signature = MedicationSignature.fromValues(medicineUuid, applicationType, doseInstruction)
-    return medications
+    return timeline.doseNamed(scheduleTimeUuid = null, scheduledFor).medications
         .firstOrNull { medication -> MedicationSignature.fromGroupMedication(medication) == signature }
 }
-
-/** The wear time of [group]'s item that a record of this dose is logged for, if any. */
-fun MedicationGroup.patchWearHoursFor(
-    medicineUuid: java.util.UUID?,
-    applicationType: MedicationApplicationType,
-    doseInstruction: DoseInstruction,
-): Double? = matchingMedicationFor(medicineUuid, applicationType, doseInstruction)?.patchWearHours
 
 /**
  * A patch's wear time as a sheet holds it: the switch, and the time picked, kept while the switch

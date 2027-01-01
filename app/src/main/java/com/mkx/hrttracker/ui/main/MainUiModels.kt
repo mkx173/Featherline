@@ -35,6 +35,8 @@ import com.mkx.hrttracker.model.medication.scheduleFulfillmentAllowedOffset
 import com.mkx.hrttracker.model.medication.scheduleOffsetMinutes
 import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.medication.statusOf
+import com.mkx.hrttracker.model.medication.PlanTimeline
+import com.mkx.hrttracker.model.medication.PlannedDose
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkHormone
@@ -629,6 +631,8 @@ internal fun buildMainAntiandrogenCards(
                 lastDoseCutoff.contains(entry.appliedAt)
     }
     return groups.sortedBy { it.createdAt }.flatMap { group ->
+        val timeline = group.timeline
+        // A row for each medication the plan asks for from now on, or from its next change.
         group.medications
             .filter { medication -> medication.category == category }
             .groupBy { medication -> medication.medicine?.medicationNameKey().orEmpty() }
@@ -641,14 +645,21 @@ internal fun buildMainAntiandrogenCards(
                     .asSequence()
                     .filter { entry -> entry.matchesGroupLinkedAntiandrogenName(group, nameKey) }
                     .maxByOrNull { entry -> entry.appliedAt }
-                val planRows = medicationsForName
-                    .groupBy(MedicationSignature::fromGroupMedication)
-                    .map { (_, medicationsForSignature) ->
+                val rowsForName = medicationsForName.groupBy(MedicationSignature::fromGroupMedication)
+                // What a dose, maybe from before a change, had for the row of [signature]: that, or,
+                // when the plan had and has one dose of the medication, the one it had.
+                fun PlannedDose.signatureFor(signature: MedicationSignature): MedicationSignature? {
+                    val asked = medications.filter { it.medicine?.medicationNameKey().orEmpty() == nameKey }
+                        .mapTo(mutableSetOf(), MedicationSignature::fromGroupMedication)
+                    return signature.takeIf { it in asked } ?: asked.singleOrNull()?.takeIf { rowsForName.size == 1 }
+                }
+                val planRows = rowsForName
+                    .map { (signature, medicationsForSignature) ->
                         val medication = medicationsForSignature.first().copy(
                             count = medicationsForSignature.sumOf { it.count }
                         )
-                        val nextDose = group.nextMainAntiandrogenDueSlot(
-                            medication = medication,
+                        val nextDose = timeline.nextMainAntiandrogenDueSlot(
+                            signatureOf = { dose -> dose.signatureFor(signature) },
                             entries = entries,
                             now = now,
                             nowInstant = nowInstant,
@@ -657,7 +668,11 @@ internal fun buildMainAntiandrogenCards(
                         val lastMatchingEntry = antiandrogenEntriesAtOrBeforeNow
                             .asSequence()
                             .filter { entry ->
-                                entry.matchesAntiandrogenPlanSignature(group, medication)
+                                // One of the plan's with no dose time is for what it asked for when taken.
+                                val at = entry.scheduledFor ?: entry.appliedAt.atZone(zoneId).toLocalDateTime()
+                                entry.sourceGroupUuid == group.uuid &&
+                                        timeline.doseNamed(entry.scheduleTimeUuid, at).signatureFor(signature) ==
+                                        MedicationSignature.fromLogEntry(entry)
                             }
                             .maxByOrNull { entry -> entry.appliedAt }
 
@@ -1295,18 +1310,6 @@ private fun PlanDayScheduleEntry.toMainUpcomingDoseRow(): MainUpcomingDoseRowUiS
         dayBoundary = dayBoundary,
     )
 
-// Group-linked logs are matched strictly to a plan row by group and full
-// signature, keeping two dose types for the same medicine pinned to their own
-// last dose.
-private fun MedicationLogEntry.matchesAntiandrogenPlanSignature(
-    group: MedicationGroup,
-    medication: MedicationGroupMedication,
-): Boolean {
-    return sourceGroupUuid == group.uuid &&
-            MedicationSignature.fromLogEntry(this) ==
-            MedicationSignature.fromGroupMedication(medication)
-}
-
 private fun MedicationLogEntry.matchesManualAntiandrogenName(nameKey: String): Boolean {
     return sourceGroupUuid == null && matchesAntiandrogenName(nameKey)
 }
@@ -1349,22 +1352,22 @@ private data class MainAntiandrogenDueSlot(
     val isPastDue: Boolean,
 )
 
-private fun MedicationGroup.nextMainAntiandrogenDueSlot(
-    medication: MedicationGroupMedication,
+private fun PlanTimeline.nextMainAntiandrogenDueSlot(
+    /** What a dose asks for that is the row's; null when it asks for nothing of it. */
+    signatureOf: (PlannedDose) -> MedicationSignature?,
     entries: List<MedicationLogEntry>,
     now: LocalDateTime,
     nowInstant: Instant,
     zoneId: ZoneId,
 ): MainAntiandrogenDueSlot? {
-    // No horizon, as reminders; the first slot past the medication's last record ends the scan.
-    val timeline = timeline
-    val signature = MedicationSignature.fromGroupMedication(medication)
-    return timeline.dosesFrom(now.toLocalDate().minusDays(MainAntiandrogenDueLookbackDays).atStartOfDay())
+    // No horizon, as reminders. The row is of the plan's latest medications, which every dose past
+    // its last change asks for, so the first one past the last record ends the scan.
+    return dosesFrom(now.toLocalDate().minusDays(MainAntiandrogenDueLookbackDays).atStartOfDay())
         .firstNotNullOfOrNull { dose ->
             val scheduledAt = dose.scheduledFor
             // A dose taken early or late, outside its window, is taken: Home doesn't
             // ask for it again, as reminders don't.
-            val isTaken = signature !in timeline.statusOf(dose, entries, zoneId).missing
+            val isTaken = signatureOf(dose) !in statusOf(dose, entries, zoneId).missing
             if (isTaken) {
                 return@firstNotNullOfOrNull null
             }
@@ -1379,7 +1382,7 @@ private fun MedicationGroup.nextMainAntiandrogenDueSlot(
             } else {
                 val pastDueWindow = scheduleFulfillmentAllowedOffset(
                     scheduledFor = scheduledAt,
-                    adjacentScheduledFor = timeline.nextDoseAt(scheduledAt),
+                    adjacentScheduledFor = nextDoseAt(scheduledAt),
                     zoneId = zoneId,
                 )
                 if (!nowInstant.isAfter(scheduledInstant.plus(pastDueWindow))) {

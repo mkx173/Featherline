@@ -133,11 +133,10 @@ class PlanBatchAddViewModel @Inject constructor(
         val selectedGroupStartsInFuture = selectedGroup != null &&
                 selectedGroup.schedule.since.isAfter(today)
         val selectedGroupHasTrackedMedicine = selectedGroup != null && run {
-            val groupMedicineUuids = selectedGroup.medications
-                .mapNotNullTo(mutableSetOf()) { medication -> medication.medicine?.uuid }
+            val timeline = selectedGroup.timeline
             projections.any { projection ->
-                projection.medicine.uuid in groupMedicineUuids &&
-                        projection.medicine.stock.trackingEnabled
+                projection.medicine.stock.trackingEnabled &&
+                        timeline.asksForAny { medication -> medication.medicineUuid == projection.medicine.uuid }
             }
         }
         val startDate = selection.startDate ?: selectedGroup?.schedule?.since ?: today
@@ -548,7 +547,7 @@ internal fun buildPlanBatchAddStockPreviewItems(
             medicine = projection.medicine,
             applicationType = entry.applicationType,
             doseInstruction = entry.doseInstruction,
-            medicationCount = group?.medications
+            medicationCount = group?.timeline?.doseNamed(entry.scheduleTimeUuid, entry.plannedAt())?.medications
                 ?.filter { medication ->
                     medication.medicineUuid == entry.medicineUuid &&
                             medication.applicationType == entry.applicationType &&
@@ -563,6 +562,10 @@ internal fun buildPlanBatchAddStockPreviewItems(
         )
     }
 }
+
+/** When its dose was due; a record from before the plan's start holds only when it was taken, which is the same. */
+private fun MedicationLogEntryInput.plannedAt(): LocalDateTime =
+    scheduledFor ?: appliedAt.atZone(ZoneId.of(appliedAtTimeZoneId)).toLocalDateTime()
 
 internal fun buildPlanBatchAddEntries(
     group: MedicationGroup,
@@ -612,7 +615,6 @@ internal fun buildPlanBatchAddEntryPlan(
     val planRecordsByDate = existingEntries
         .filter { entry -> entry.sourceGroupUuid == group.uuid }
         .groupBy { entry -> entry.scheduledFor?.toLocalDate() }
-    val signatureCount = group.medications.distinctBy(MedicationSignature::fromGroupMedication).size
 
     val nowInstant = now.instantAsOf(clockNow, zoneId)
     val entries = mutableListOf<MedicationLogEntryInput>()
@@ -655,7 +657,7 @@ internal fun buildPlanBatchAddEntryPlan(
         )
         entries += missing
         // One entry per signature with something missing; the rest are logged.
-        skippedEntryCount += signatureCount - missing.size
+        skippedEntryCount += dose.medications.distinctBy(MedicationSignature::fromGroupMedication).size - missing.size
     }
 
     return PlanBatchAddEntryPlan(

@@ -77,7 +77,7 @@ object ScheduledRunwayCalculator {
         val recordIndex = DoseRecordIndex(logEntries)
         for (group in activeGroups) {
             val timeline = group.timeline
-            if (!timeline.asksFor(medicine.uuid)) continue
+            if (!timeline.asksForAny { medication -> medication.medicineUuid == medicine.uuid }) continue
 
             // From the start of today: a scheduled dose is owed for the whole
             // day it falls on, so today's doses keep counting as demand
