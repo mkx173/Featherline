@@ -285,7 +285,7 @@ class MedicationGroupRepository @Inject constructor(
     /**
      * Saves a new plan when [uuid] is null, else edits the plan [uuid]. What a plan with records asked
      * for until [now] stays as it was: a change to its doses takes over from there, as its next
-     * revision ([revisionsAfterChange]). Refused as [saveRefusal] says.
+     * revision ([changedBy]). Refused as [saveRefusal] says.
      */
     suspend fun saveGroup(
         uuid: UUID?,

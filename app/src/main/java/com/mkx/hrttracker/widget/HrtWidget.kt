@@ -530,15 +530,14 @@ internal fun collapseToGroupRow(rows: List<WidgetDoseRow>): WidgetDoseRow {
 }
 
 private sealed interface WidgetRowGroupKey {
-    // By slot too: on the day a plan changes, two of its slots can have a dose at one time.
-    data class GroupSlot(val groupUuid: String, val scheduledAt: LocalDateTime, val scheduleTimeUuid: String?) : WidgetRowGroupKey
+    data class GroupSlot(val groupUuid: String, val scheduledAt: LocalDateTime) : WidgetRowGroupKey
     data class SingleRow(val index: Int) : WidgetRowGroupKey
 }
 
 internal fun groupRowsByScheduledGroupSlot(rows: List<WidgetDoseRow>): List<List<WidgetDoseRow>> =
     rows.withIndex()
         .groupBy { (index, row) ->
-            row.groupUuid?.let { WidgetRowGroupKey.GroupSlot(it, row.scheduledAt, row.scheduleTimeUuid) }
+            row.groupUuid?.let { WidgetRowGroupKey.GroupSlot(it, row.scheduledAt) }
                 ?: WidgetRowGroupKey.SingleRow(index)
         }
         .values

@@ -599,7 +599,7 @@ the widget and bails instead of logging into the now-archived group.
 
 ### Group collapsing
 
-When several scheduled rows share the same group, slot and scheduled time,
+When several scheduled rows share the same group and scheduled time,
 the medium widget collapses them to one row and the large widget does
 the same when `hideMedicationDetails` is on. Both groupings are keyed
 on **`(groupUuid, scheduledAt)`** — `groupName` is user-visible and not

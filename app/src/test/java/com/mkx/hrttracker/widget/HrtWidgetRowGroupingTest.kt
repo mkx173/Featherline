@@ -52,15 +52,6 @@ class HrtWidgetRowGroupingTest {
         assertEquals(listOf(rows), groups)
     }
 
-    /** On the day a plan changes, a dose moved to 08:00 can join the one that was at 08:00. */
-    @Test
-    fun rowsOfTwoSlotsAtOneTimeStayApart() {
-        val rows = listOf("slot-1", "slot-2").map { slot ->
-            widgetDoseRow("Progesterone", WidgetDoseStatus.OVERDUE, LocalDateTime.of(2026, 1, 1, 8, 0), "group-1").copy(scheduleTimeUuid = slot)
-        }
-        assertEquals(rows.map(::listOf), groupRowsByScheduledGroupSlot(rows))
-    }
-
     private fun widgetDoseRow(
         medicationName: String,
         status: WidgetDoseStatus,
