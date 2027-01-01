@@ -451,7 +451,7 @@
     <string name="load_medication_group_failure">无法加载分组</string>
     <string name="load_medication_group_retry">重试</string>
     <string name="save_medication_group_failure">无法保存分组</string>
-    <string name="save_medication_group_dose_logged_ahead">有未到时间的用药已经记录，请在它的计划时间之后保存更改，或删除这条记录</string>
+    <string name="save_medication_group_dose_logged_ahead">无法保存更改，有未到时间的用药已经记录，请在它的计划时间之后保存，或删除这条记录</string>
     <string name="delete_medication_group_failure">无法删除分组</string>
     <string name="delete_group_related_records">删除记录</string>
     <string name="delete_group_also_related_records">同时删除相关记录</string>

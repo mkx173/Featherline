@@ -1768,7 +1768,8 @@ private fun MedicationGroup.toEditorState(
                 )
             }
         } else {
-            listOf(MedicationGroupScheduleTimeUiState(time = LocalTime.of(9, 0)))
+            // As weeklyTime the other way: switched to daily, it keeps its time.
+            listOf(MedicationGroupScheduleTimeUiState(time = schedule.times.firstOrNull() ?: LocalTime.of(9, 0)))
         },
         remindersEnabled = remindersEnabled,
         notificationsEnabled = notificationsEnabled,

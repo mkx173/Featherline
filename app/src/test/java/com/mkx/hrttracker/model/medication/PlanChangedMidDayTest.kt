@@ -88,6 +88,40 @@ class PlanChangedMidDayTest {
         assertEquals(listOf("08:00" to NEW), plan.dosesOn(today.plusDays(1)))
     }
 
+    /** In the small hours it was last night's dose, so moved to later in the day, tonight has one too. */
+    @Test
+    fun lastNightsDoseMovedToTonightIsDueTonight() {
+        fun moved(to: String) = edit(evening to to, before = listOf(evening to "00:15"))
+        assertToday(moved("23:30"), "00:15" to OLD, "23:30" to NEW)
+        assertToday(moved("13:00"), "00:15" to OLD, "13:00" to NEW)
+        // Within the small hours, or to a time that has passed, the next is tomorrow's.
+        for (time in listOf("00:45", "10:00")) {
+            assertToday(moved(time), "00:15" to OLD)
+            assertEquals(listOf(time to NEW), moved(time).dosesOn(today.plusDays(1)))
+        }
+        // The other way, tonight's dose moves to this morning.
+        assertToday(edit(evening to "00:15", before = listOf(evening to "23:30")), "00:15" to NEW)
+
+        // Two doses of one slot on one date: each record is its own dose's, whichever is logged.
+        val plan = moved("23:30")
+        val (lastNight, tonight) = today.atTime(0, 15) to today.atTime(23, 30)
+        fun missing(at: LocalDateTime, records: List<MedicationLogEntry>) = testDoseStatus(plan, at, records, evening).missing.values.toList()
+        val first = record(lastNight, evening, tablets(OLD))
+        val second = record(tonight, evening, tablets(NEW))
+        assertEquals(emptyList<Int>() to listOf(NEW), missing(lastNight, listOf(first)) to missing(tonight, listOf(first)))
+        assertEquals(listOf(OLD) to emptyList<Int>(), missing(lastNight, listOf(second)) to missing(tonight, listOf(second)))
+        assertEquals(tonight, plan.nextReminderAlert(testInstant(noon), listOf(first), ReminderRepeats(count = 0), null, zone)?.doseAt)
+        // Last night's, missed, is reminded of until tonight's comes.
+        val reminder = MedicationReminderSlot(plan.uuid, lastNight, evening)
+        assertEquals(listOf(false, true), listOf(tonight.minusMinutes(1), tonight).map { now -> plan.doseLifetimeEnded(reminder, now) })
+
+        // Moved again at 15:00: tonight's dose only.
+        val again = plan.copy(
+            schedule = schedule(listOf(evening to "22:00")), earlierRevisions = plan.earlierRevisions + PlanRevision(plan.schedule, plan.medications, today.atTime(15, 0)),
+        )
+        assertToday(again, "00:15" to OLD, "22:00" to NEW)
+    }
+
     @Test
     fun aDayThePlanDidntDoseOnStartsAfterTheEdit() {
         val everyOther = schedule(listOf(morning to "08:00", evening to "20:00")).copy(interval = 2, since = today.minusDays(1))

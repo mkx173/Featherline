@@ -258,21 +258,27 @@ class PlanTimelineTest {
             /**
              * Medication day [day], a slot at a time: it has the dose of the schedule the day began
              * with, or after each change that one's, until a change finds its dose passed, which
-             * settles it. A slot with nothing to come starts only with a time after the change.
+             * settles it. A slot with nothing to come starts only with a time after the change. A dose
+             * before 04:00 was last night's: it settles that, and the slot goes on for the day's own.
              */
             fun plannedOn(day: LocalDate): List<PlannedDose> {
                 fun on(index: Int) = count(revisions[index], day, day.plusDays(1)).filter { it.medicationDay == day }.associateBy(PlannedDose::scheduleTimeUuid)
                 val began = changes.count { changedAt -> medicationDay(changedAt, boundary) < day }
                 val today = changes.withIndex().filter { (_, changedAt) -> medicationDay(changedAt, boundary) == day }
                 val slots = revisions.flatMap { revision -> revision.schedule.timeSlots.map(MedicationGroupScheduleTime::uuid) }.distinct()
-                return slots.mapNotNull { slot ->
+                return slots.flatMap { slot ->
+                    var lastNights: PlannedDose? = null
                     var dose = on(began)[slot]
                     for ((index, changedAt) in today) {
-                        if (dose != null && dose.scheduledFor < changedAt) break
-                        val next = on(index + 1)[slot]
+                        if (dose != null && dose.scheduledFor < changedAt) {
+                            if (lastNights != null || dose.scheduledFor.hour >= 4) break
+                            lastNights = dose
+                            dose = null
+                        }
+                        val next = on(index + 1)[slot]?.takeIf { lastNights == null || it.scheduledFor.hour >= 4 }
                         dose = next.takeIf { dose != null || next != null && next.scheduledFor >= changedAt }
                     }
-                    dose
+                    listOfNotNull(lastNights, dose)
                 }
             }
             fun planned(from: LocalDate, through: LocalDate) =

@@ -157,10 +157,14 @@ class PlanEditsAndRecordsTest {
             assertEquals("$day\n$history", doses.size, calendar.getValue(day).expectedOccurrenceCount)
             assertEquals("$day\n$history", doses.values.count { rowsOfDose -> rowsOfDose.all { it.isFulfilled } }, calendar.getValue(day).matchedOccurrenceCount)
             assertEquals("$day\n$history", list.unplannedEntries.isNotEmpty(), calendar.getValue(day).hasOffPlanRecord)
-            // The plan's own doses are all there. Each slot counts once a day, and each time once.
+            // The plan's own doses are all there. Each slot counts once a day, the small hours being the
+            // night before's, and each time once.
             val planned = plan.timeline.dosesOn(day).map { it.scheduleTimeUuid to it.scheduledFor }
             assertTrue("$day\n$history", doses.keys.containsAll(planned))
-            assertEquals("$day\n$history", planned.map { it.first }.distinct(), planned.map { it.first })
+            val nights = planned.map { (slot, at) -> slot to medicationDay(at, MedicationDayBoundary.FourAm) }
+            assertEquals("$day\n$history", nights.distinct(), nights)
+            assertEquals("$day\n$history", planned.map { it.second }.distinct(), planned.map { it.second })
+            saw("days with last night's dose and tonight's of one slot", planned.map { it.first }.distinct().size < planned.size)
             if (refusesWhileLoggedAhead) assertEquals("$day\n$history", planned.toSet(), doses.keys)
             saw("lists with a dose the plan no longer has", doses.size > planned.size || refusesWhileLoggedAhead)
         }

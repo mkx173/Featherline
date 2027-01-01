@@ -214,6 +214,53 @@ class MedicationDayE2eTest {
     }
 
     @Test
+    fun aChangeIsRefusedWhileALaterDoseIsLogged_andSaysWhyInFull() {
+        // 06:00 now, and tonight's 20:00 is logged.
+        val medicine = medicine("Ahead dose")
+        val plan = group(medicine, listOf(LocalTime.of(5, 0), LocalTime.of(20, 0)), name = "Ahead plan")
+        log(medicine, day.plusDays(1).atTime(5, 30), plan, day.plusDays(1).atTime(20, 0))
+        openPlanEditor("Ahead plan")
+        compose.onNode(hasText(text(R.string.group_schedule_weekly)) and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        // By hand from here: the test clock would run the message's five seconds out at once.
+        compose.mainClock.autoAdvance = false
+        compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        // In the app's snackbar: a toast isn't in the tree, and cuts it off.
+        await {
+            compose.mainClock.advanceTimeBy(50)
+            compose.onAllNodes(hasText(text(R.string.save_medication_group_dose_logged_ahead))).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.mainClock.autoAdvance = true
+        assertEquals(0, io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.earlierRevisions.size)
+    }
+
+    @Test
+    fun lastNightsDoseMovedToTonightShowsBothOnHome() {
+        // 06:00 now: 00:15 was taken, and is then moved to 23:30.
+        val medicine = medicine("Bedtime dose")
+        val plan = group(medicine, listOf(LocalTime.of(0, 15)), name = "Bedtime plan")
+        val today = day.plusDays(1)
+        log(medicine, today.atTime(0, 15), plan, today.atTime(0, 15))
+        io {
+            entryPoint.medicationGroupRepository().saveGroup(
+                uuid = plan.uuid, name = "Bedtime plan", colorKey = plan.colorKey,
+                schedule = MedicationGroupScheduleInput(
+                    type = plan.schedule.type, interval = 1, since = plan.schedule.since, weeklyDaysOfWeek = emptySet(),
+                    times = listOf(LocalTime.of(23, 30)),
+                    timeSlots = listOf(MedicationGroupScheduleTimeInput(plan.schedule.timeSlots.single().uuid, LocalTime.of(23, 30))),
+                ),
+                medications = plan.medications.map { item ->
+                    MedicationGroupMedicationInput(
+                        uuid = item.uuid, medicineUuid = medicine.uuid, applicationType = item.applicationType, doseInstruction = item.doseInstruction, count = item.count,
+                    )
+                },
+            )
+        }
+        scenario!!.close()
+        launch()
+        assertTodayCount(done = 1, total = 2)
+    }
+
+    @Test
     fun aChangedPlansEarlierDoseTodayIsStillLoggedFromHome() {
         // 06:00 now. 05:00 has passed and wasn't taken; then the plan goes to two tablets.
         val medicine = medicine("Changed dose")

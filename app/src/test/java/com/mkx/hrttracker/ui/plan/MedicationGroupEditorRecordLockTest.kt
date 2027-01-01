@@ -302,6 +302,7 @@ class MedicationGroupEditorRecordLockTest {
         logRecord(weekly, today.atTime(8, 0))
         editor(weekly).let { viewModel ->
             viewModel.updateScheduleType(MedicationGroupScheduleType.DAILY)
+            assertEquals(listOf(LocalTime.of(8, 0)), viewModel.uiState.value.dailyTimes.map { it.time })
             viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.single().localId, LocalTime.of(14, 0))
             viewModel.saveGroup()
             advanceUntilIdle()

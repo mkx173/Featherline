@@ -884,12 +884,6 @@ private fun E2InputsRecord.diagnosticSummary(): String {
             "fitEpoch=${fit?.epoch}"
 }
 
-// Bumped to 9 with the Oct 2026 estradiol PK refit so every install rebuilt its cached
-// projections and calibration on the first open after the update. A PK or calibration
-// change now bumps PK_ENGINE_VERSION instead, which drops the E2 inputs part, so the next
-// run re-solves. A bump here, like a Home data codec bump, drops Home data only: the run
-// reuses the fit published in the still-valid E2 inputs part.
-// Bumped to 10 with MIGRATION_16_17, which can rename a medication.
 /** The plans whose doses can be on [category]'s curve, before a change too. */
 internal fun List<MedicationGroup>.plannedSourcesOf(category: MedicationCategory): List<MedicationGroup> = filter { group ->
     group.timeline.asksForAny { medication ->
@@ -897,6 +891,13 @@ internal fun List<MedicationGroup>.plannedSourcesOf(category: MedicationCategory
     }
 }
 
+// Bumped to 9 with the Oct 2026 estradiol PK refit so every install rebuilt its cached
+// projections and calibration on the first open after the update. A PK or calibration
+// change now bumps PK_ENGINE_VERSION instead, which drops the E2 inputs part, so the next
+// run re-solves. A bump here, like a Home data codec bump, drops Home data only: the run
+// reuses the fit published in the still-valid E2 inputs part.
+// Bumped to 10 with MIGRATION_16_17, which can rename a medication.
+// Bumped to 11 with plan revisions.
 internal const val HOME_SNAPSHOT_SCHEMA_VERSION = 11
 
 private const val TAG = "HomeSnapshotRepository"

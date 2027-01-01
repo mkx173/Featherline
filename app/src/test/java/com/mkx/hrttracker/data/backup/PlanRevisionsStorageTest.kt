@@ -134,6 +134,29 @@ class PlanRevisionsStorageTest {
         assertEquals(3, revisions().size)
     }
 
+    /** Changed while the clock was a month ahead, and again once it is right: the new change applies at once. */
+    @Test
+    fun aChangeAppliesAtOnce_afterOneMadeWithTheClockAhead() = runBlocking {
+        for (ahead in listOf(now.plusDays(30), now.plusMinutes(90))) {
+            val plan = create()
+            log(plan.uuid, since.atTime(8, 0), plan.slot(8))
+            save(plan.uuid, plan.slots(), count = 2, at = ahead)
+            save(plan.uuid, plan.slots(), count = 3, at = now)
+            val saved = plans.getGroup(plan.uuid)!!
+            assertEquals(listOf(at(8) to 1, at(20) to 3), saved.dosesOn(now.toLocalDate()))
+            assertEquals(listOf(at(8) to 3, at(20) to 3), saved.dosesOn(now.toLocalDate().plusDays(1)))
+            assertTrue("${saved.earlierRevisions.map { it.until }}", saved.earlierRevisions.all { it.until <= now })
+            // What the editor showed before the save.
+            assertEquals(saved.earlierRevisions, plan.let { first ->
+                val item = MedicationGroupMedicationInput(first.medications.single().uuid, medicine.uuid, MedicationApplicationType.ORAL, DoseInstruction.TabletFraction(1, 1), 3)
+                first.copy(
+                    medications = first.medications.map { it.copy(count = 2) },
+                    earlierRevisions = listOf(com.mkx.hrttracker.model.medication.PlanRevision(first.schedule, first.medications, ahead)),
+                ).changedBy(schedule(first.slots()), listOf(item), listOf(since.atTime(8, 0)), now).earlierRevisions
+            })
+        }
+    }
+
     /** A second edit that would have had a dose since the first comes after it: nothing was missed. */
     @Test
     fun aSecondEditAddsNoDoseToThePast() = runBlocking {

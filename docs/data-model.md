@@ -266,7 +266,8 @@ revisions back (`upsertGroupWithItems`).
 What doses follow is `PlanTimeline`'s to say, on the day of a change too:
 what was due before it stays as it was, a dose still to come moves to its
 slot's new time, and is overdue if that has passed, and a slot counts once a
-day. `activeGroupReferenceCount` doesn't count revisions: a medicine only
+day. A dose before 04:00 is the night before's for that: moved from 00:15 to
+23:30, it is due tonight too. `activeGroupReferenceCount` doesn't count revisions: a medicine only
 they ask for can be archived.
 
 ### `MedicationLogEntryEntity`

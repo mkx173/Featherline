@@ -106,6 +106,10 @@ private fun MedicationGroupRevisionWithItemsEntity.scheduleOf(group: MedicationG
     ).toScheduleModel()
 
 /** What this plan's own rows ask for, as the revision in force until [until], after those it has. */
+/** This revision, over by [now] at the latest. */
+internal fun MedicationGroupRevisionWithItemsEntity.endedBy(now: LocalDateTime): MedicationGroupRevisionWithItemsEntity =
+    copy(revision = revision.copy(untilLocalIso = minOf(LocalDateTime.parse(revision.untilLocalIso), now).toString()))
+
 internal fun MedicationGroupWithItemsEntity.asRevision(until: LocalDateTime): MedicationGroupRevisionWithItemsEntity =
     revisionEntity(
         groupUuid = group.uuid,

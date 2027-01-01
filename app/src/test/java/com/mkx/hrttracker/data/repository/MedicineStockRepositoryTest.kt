@@ -346,6 +346,20 @@ class MedicineStockRepositoryTest {
         assertEquals(1.0 to MedicineStockState.HEALTHY, projected(changedAfter, listOf(logForToday(changedAfter, medicine).copy(count = 2))))
     }
 
+    /** Taken off its only plan at 11:00, with today's 08:00 still not logged: nothing uses it after that. */
+    @Test
+    fun projectAllSaysNoScheduleForAMedicineTakenOffItsPlanToday() {
+        val medicine = pill(MedicineStock(trackingEnabled = true, unitsRemaining = 28.0))
+        val before = dailyGroup(medicine)
+        val other = before.medications.single().copy(uuid = UUID(4, 4), medicine = medicine.copy(uuid = UUID(4, 5)))
+        val plan = before.copy(
+            medications = listOf(other),
+            earlierRevisions = listOf(PlanRevision(before.schedule, before.medications + other, LocalDateTime.of(2026, 1, 1, 11, 0))),
+        )
+        val projection = repository.projectAll(listOf(medicine), listOf(plan), now = Instant.parse("2026-01-01T12:00:00Z")).single()
+        assertEquals(RunwayProjection.NoSchedule to MedicineStockState.NO_RUNWAY, projection.runway to projection.state)
+    }
+
     @Test
     fun projectAllReturnsLargestCalendarGapAsIntervalDays() {
         val medicine = pill(

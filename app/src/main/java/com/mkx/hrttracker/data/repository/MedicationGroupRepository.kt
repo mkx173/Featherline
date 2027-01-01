@@ -329,8 +329,10 @@ class MedicationGroupRepository @Inject constructor(
                 )?.let { refusal -> throw MedicationGroupSaveRefusedException(groupUuid, refusal) }
                 val changedPlan = planWithPast?.takeIf { plan -> plan.isChangedBy(schedule, medications) }
                     ?.changedBy(schedule, medications, loggedDoseTimes, nowLocal)
-                val revisions = existingGroup?.revisions.orEmpty().let { earlier ->
-                    if (changedPlan != null && changedPlan.earlierRevisions.size > earlier.size) {
+                val revisions = existingGroup?.revisions.orEmpty().let { stored ->
+                    if (changedPlan == null) return@let stored
+                    val earlier = stored.map { it.endedBy(nowLocal) }
+                    if (changedPlan.earlierRevisions.size > earlier.size) {
                         earlier + checkNotNull(existingGroup).asRevision(until = nowLocal)
                     } else {
                         earlier
@@ -623,6 +625,9 @@ internal fun MedicationGroup.isChangedBy(
  * This plan, one with a past, once [schedule] and [medications] are saved at [now]: when it has
  * doses. What they ask for from then on is still the saved plan's here, as only the save reads the
  * medicines. For the editor's preview.
+ *
+ * A change dated after [now] was made with the clock ahead of it. It is over too: this one would
+ * otherwise wait for that date.
  */
 internal fun MedicationGroup.changedBy(
     schedule: MedicationGroupScheduleInput,
@@ -631,11 +636,12 @@ internal fun MedicationGroup.changedBy(
     now: LocalDateTime,
 ): MedicationGroup {
     if (!isChangedBy(schedule, medications)) return this
-    val changed = copy(schedule = this.schedule.changedBy(schedule))
-    return if (changed.replacesTheLastChangeOf(this, loggedDoseTimes, now)) {
+    val plan = copy(earlierRevisions = earlierRevisions.map { earlier -> earlier.copy(until = minOf(earlier.until, now)) })
+    val changed = plan.copy(schedule = this.schedule.changedBy(schedule))
+    return if (changed.replacesTheLastChangeOf(plan, loggedDoseTimes, now)) {
         changed
     } else {
-        changed.copy(earlierRevisions = earlierRevisions + PlanRevision(this.schedule, this.medications, until = now))
+        changed.copy(earlierRevisions = plan.earlierRevisions + PlanRevision(this.schedule, this.medications, until = now))
     }
 }
 

@@ -473,7 +473,7 @@
     <string name="load_medication_group_failure">Unable to load group</string>
     <string name="load_medication_group_retry">Try again</string>
     <string name="save_medication_group_failure">Unable to save group</string>
-    <string name="save_medication_group_dose_logged_ahead">A dose that is not due yet is already logged. Save these changes after its scheduled time, or delete the record.</string>
+    <string name="save_medication_group_dose_logged_ahead">Unable to save changes. A dose that is not due yet is already logged. Save after its scheduled time, or delete the record.</string>
     <string name="delete_medication_group_failure">Unable to delete group</string>
     <string name="delete_group_related_records">Delete records</string>
     <string name="delete_group_also_related_records">Also delete related records</string>

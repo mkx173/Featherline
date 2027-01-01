@@ -49,7 +49,8 @@ object ScheduledRunwayCalculator {
         doses: List<MedicineDoseOccurrence>,
         today: LocalDate,
     ): RunwayProjection {
-        if (doses.isEmpty()) return RunwayProjection.NoSchedule
+        // Today's alone, as of a medication taken off its plan today, is the last of them: nothing uses it from then on.
+        if (doses.none { dose -> dose.scheduledFor.toLocalDate().isAfter(today) }) return RunwayProjection.NoSchedule
 
         var stock = initialSimulatedStock(medicine)
         var lastFulfillable: LocalDate? = null

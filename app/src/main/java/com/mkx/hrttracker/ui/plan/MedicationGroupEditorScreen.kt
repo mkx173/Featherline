@@ -173,6 +173,8 @@ fun MedicationGroupEditorScreen(
     // Onboarding hosts the editor outside the back stack, in its own composition, so its
     // unsaved changes go with that rather than with a back-stack entry.
     unsavedChangesUntilDisposed: Boolean = false,
+    /** Shows a message of its own in the host's snackbar, which has room for it. */
+    onErrorMessage: (String) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val navigateBackAskingFirst = unsavedChangesBack(
@@ -436,6 +438,7 @@ fun MedicationGroupEditorScreen(
             )
         },
         onSaveMedicationGroupResultConsumed = viewModel::consumeSaveMedicationGroupResult,
+        onErrorMessage = onErrorMessage,
         onDeleteRelatedEntriesClick = viewModel::showDeleteRelatedEntriesConfirmation,
         onDeleteRelatedEntriesDismiss = viewModel::dismissDeleteRelatedEntriesConfirmation,
         onDeleteRelatedEntriesConfirm = viewModel::deleteRelatedEntries,
@@ -513,6 +516,7 @@ private fun MedicationGroupEditorScreenContent(
     onSaveMedicationClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveMedicationGroupResultConsumed: () -> Unit,
+    onErrorMessage: (String) -> Unit = {},
     onDeleteRelatedEntriesClick: () -> Unit,
     onDeleteRelatedEntriesDismiss: () -> Unit,
     onDeleteRelatedEntriesConfirm: () -> Unit,
@@ -725,7 +729,8 @@ private fun MedicationGroupEditorScreenContent(
     LaunchedEffect(uiState.saveMedicationGroupResult) {
         when (uiState.saveMedicationGroupResult) {
             SaveMedicationGroupResult.DOSE_LOGGED_AHEAD -> {
-                Toast.makeText(context, doseLoggedAheadMessage, Toast.LENGTH_LONG).show()
+                // Not a toast, which cuts it off after two lines.
+                onErrorMessage(doseLoggedAheadMessage)
                 onSaveMedicationGroupResultConsumed()
             }
 

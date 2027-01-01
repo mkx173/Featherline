@@ -451,7 +451,7 @@
     <string name="load_medication_group_failure">未能載入群組</string>
     <string name="load_medication_group_retry">再試一次</string>
     <string name="save_medication_group_failure">未能儲存群組</string>
-    <string name="save_medication_group_dose_logged_ahead">有未到時間嘅用藥已經記錄，請喺佢嘅計劃時間之後儲存更改，或者刪除呢條記錄</string>
+    <string name="save_medication_group_dose_logged_ahead">無法儲存更改，有未到時間嘅用藥已經記錄，請喺佢嘅計劃時間之後儲存，或者刪除呢條記錄</string>
     <string name="delete_medication_group_failure">未能刪除群組</string>
     <string name="delete_group_related_records">刪除記錄</string>
     <string name="delete_group_also_related_records">同時刪除相關記錄</string>
