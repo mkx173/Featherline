@@ -535,6 +535,7 @@ class MainViewModel @Inject constructor(
                 val group = allGroups.firstOrNull { group -> group.uuid == patch.record.sourceGroupUuid }
                 MainPatchCardItem(patch = patch, groupName = group?.name, groupColorKey = group?.colorKey)
             },
+            patches = inputs.patches,
             todaySection = doseSections.today,
             lastNightSection = doseSections.lastNight,
             comingUpSection = doseSections.comingUp,

@@ -99,6 +99,8 @@ class MedicationLogEntryViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(MedicationLogEntryUiState())
     val uiState: StateFlow<MedicationLogEntryUiState> = _uiState.asStateFlow()
     private var loadEntryJob: Job? = null
+    // Reads the edited records again, after a failed load.
+    private var loadEntries: (() -> Unit)? = null
 
     // The sheet initializes again on every composition entry, also when it comes back
     // after an activity recreation this activity-scoped VM survives. While its session is
@@ -116,10 +118,11 @@ class MedicationLogEntryViewModel @Inject constructor(
     // The patch sheet's record, live: its status follows every write, the sheet's own included.
     private val patchUuid = MutableStateFlow<UUID?>(null)
 
-    // The record the sheet opened with (Home's card, Plan), until the live records land: a patch
-    // sheet opened on a cold start shows its ring and status at once. A "Remove patch" record that
-    // ended it is not in the snapshot: that end lands with the live records.
-    private val patchSnapshot = MutableStateFlow<MedicationLogEntry?>(null)
+    // The records the sheet opened with (Home, Plan), until the live records land: a patch sheet
+    // opened on a cold start shows its ring and status at once. With the "Remove patch" record that
+    // ended the patch, or one already removed would read as worn, and "Remove now" would move its
+    // removal.
+    private val patchSnapshot = MutableStateFlow<List<MedicationLogEntry>>(emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val patch: StateFlow<PatchSheetFacts?> = combine(patchUuid, patchSnapshot) { uuid, snapshot -> uuid to snapshot }
@@ -128,8 +131,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                 flowOf(null)
             } else {
                 medicationLogRepository.observeEntries().map { entries ->
-                    entries?.let { records -> patchSheetFacts(records, uuid) }
-                        ?: snapshot?.takeIf { it.uuid == uuid }?.let { PatchSheetFacts(PatchFacts(it)) }
+                    entries?.let { records -> patchSheetFacts(records, uuid) } ?: patchSheetFacts(snapshot, uuid)
                 }
             }
         }
@@ -219,6 +221,7 @@ class MedicationLogEntryViewModel @Inject constructor(
         }
         if (state.isLoading) {
             pendingPatchWrite = { launchPatchWrite(message, uuid, appliedAt, owner, write) }
+            ensureLoading()
             return
         }
         launchPatchWrite(message, uuid, appliedAt, owner, write)
@@ -322,12 +325,12 @@ class MedicationLogEntryViewModel @Inject constructor(
             return
         }
         loadEntryJob?.cancel()
+        loadEntries = null
         pendingSave = null
         pendingDelete = null
         val normalizedEntryUuids = normalizedEntryIds.map(UUID::fromString)
         val matchingEditSnapshot = editSnapshot?.matchingEntries(normalizedEntryUuids)
-        patchSnapshot.value = matchingEditSnapshot?.entries?.singleOrNull()
-            ?.takeIf { it.applicationType == MedicationApplicationType.PATCH_ON }
+        patchSnapshot.value = editSnapshot?.let { it.entries + listOfNotNull(it.patchRemoval) }.orEmpty()
         val initialEditingState = matchingEditSnapshot?.toEditingUiState()
         val initialState = initialEditingState
             ?.copy(isLoading = normalizedEntryIds.isNotEmpty())
@@ -380,6 +383,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             return
         }
         loadEntryJob?.cancel()
+        loadEntries = null
         pendingSave = null
         pendingDelete = null
         val cachedGroup = medicationGroupRepository.getCachedGroup(groupId)
@@ -667,6 +671,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             // Defer the repo write until the initial load drains it. Lets the user
             // tap save while the sheet is still backed by snapshot data.
             pendingSave = request
+            ensureLoading()
             return
         }
 
@@ -832,6 +837,7 @@ class MedicationLogEntryViewModel @Inject constructor(
 
         if (currentState.isLoading) {
             pendingDelete = request
+            ensureLoading()
             return
         }
 
@@ -916,10 +922,18 @@ class MedicationLogEntryViewModel @Inject constructor(
         entryIds: List<String>,
         editSnapshot: MedicationLogEntryEditSnapshot? = null,
     ) {
+        loadEntries = { loadEntriesForEditing(entryIds, editSnapshot) }
         loadEntryJob = viewModelScope.launch {
-            val entries = medicationLogRepository.getEntries(entryIds.map(UUID::fromString))
-            val sourceGroup = entries.firstOrNull()?.sourceGroupUuid?.let { sourceGroupUuid ->
-                medicationGroupRepository.getGroup(sourceGroupUuid)
+            val (entries, sourceGroup) = try {
+                val entries = medicationLogRepository.getEntries(entryIds.map(UUID::fromString))
+                entries to entries.firstOrNull()?.sourceGroupUuid?.let { sourceGroupUuid ->
+                    medicationGroupRepository.getGroup(sourceGroupUuid)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                failHeldActions()
+                return@launch
             }
             val drainedSave = pendingSave
             if (drainedSave != null) {
@@ -1010,6 +1024,31 @@ class MedicationLogEntryViewModel @Inject constructor(
             }
             _uiState.value = loadedState.withSelectedStockProjection()
         }
+    }
+
+    /**
+     * The record can't be read (the database didn't open): says so for the action held for it. The
+     * sheet goes on loading, as what it shows may be a placeholder, and the next action reads again.
+     */
+    private fun failHeldActions() {
+        val heldWrite = pendingSave != null || pendingPatchWrite != null
+        val heldDelete = pendingDelete != null
+        pendingSave = null
+        pendingPatchWrite = null
+        pendingDelete = null
+        _uiState.update {
+            it.copy(
+                isSaving = false,
+                isDeleting = false,
+                saveEntryResult = if (heldWrite) SaveEntryResult.FAILURE else it.saveEntryResult,
+                deleteEntryResult = if (heldDelete) DeleteEntryResult.FAILURE else it.deleteEntryResult,
+            )
+        }
+    }
+
+    /** For an action just held: the load it waits for, started again if it failed. */
+    private fun ensureLoading() {
+        if (loadEntryJob?.isActive != true) loadEntries?.invoke()
     }
 
     private fun MedicationLogEntryUiState.withSelectedStockProjection(): MedicationLogEntryUiState {
@@ -1267,6 +1306,8 @@ data class MedicationLogEntryQuickLogRequest(
 
 data class MedicationLogEntryEditSnapshot(
     val entries: List<MedicationLogEntry>,
+    /** The "Remove patch" record that ends the one patch in [entries], if any. */
+    val patchRemoval: MedicationLogEntry? = null,
     val sourceGroupName: String? = null,
     val sourceGroupColorKey: MedicationGroupColorKey? = null,
     val sourceGroupIsArchived: Boolean = false,
