@@ -742,6 +742,14 @@ fun HazeModalBottomSheet(
                 sheetWindow?.clearFlags(FLAG_DIM_BEHIND)
                 onDispose { }
             }
+            // The sheet's window is built from Theme.DeviceDefault.Dialog by now, and a dialog opened
+            // from the sheet would take that theme after it: One UI makes such a dialog as wide as
+            // the screen where its content fills the width (the time picker). The page's theme again,
+            // for a dialog as on the page.
+            val sheetView = LocalView.current
+            remember(sheetView, hostView) {
+                sheetView.context.theme.also { it.setTo(hostView.context.theme) }
+            }
             HazeBottomSheetSurface(
                 sheetState = sheetState,
                 onDismissRequest = onDismissRequest,
