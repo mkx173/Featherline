@@ -229,7 +229,10 @@ data class HomeSnapshotRecord(
     val latestEstradiolEntry: MedicationLogEntry? = null,
     /** The latest testosterone dose at build time, for Home's hero; null when none is logged. */
     val latestTestosteroneEntry: MedicationLogEntry? = null,
-    /** The patches that may be on the Patch card from build time on; their status is read at the time shown. */
+    /**
+     * The patches that may be on the Patch card from build time on, and the ones with a dose row;
+     * their status is read at the time shown.
+     */
     val patches: List<PatchFacts> = emptyList(),
 )
 

@@ -92,7 +92,7 @@ data class MainUiState(
     val antiandrogenGroupSections: List<MainMedicationCategorySection> = emptyList(),
     /** The Patch card's patches; it reads which are on, and their status, at [now] (see onCardAt). */
     val patchCardItems: List<MainPatchCardItem> = emptyList(),
-    /** Every patch, for a dose row's: the sheet it opens shows whether its patch is still on. */
+    /** Every patch with a dose row, at least: the sheet the row opens shows whether its patch is still on. */
     val patches: List<PatchFacts> = emptyList(),
     val todaySection: MainTodaySectionUiState = MainTodaySectionUiState(
         date = now.toLocalDate()

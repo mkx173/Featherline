@@ -584,7 +584,13 @@ class HomeSnapshotRepository @Inject constructor(
                 stockFulfillmentEntries = stockFulfillmentEntries,
                 homeAnchor = homeAnchor,
                 patches = patchFacts(patchEntities.map { entry -> entry.toMedicationLogEntryModel(entryMedicinesByUuid) })
-                    .shownFrom(nowInstant) { patch -> patch },
+                    .let { patches ->
+                        // The card's, and each with a dose row: its sheet says whether it is still on.
+                        val rowUuids = scheduleEntries.mapTo(mutableSetOf()) { entry -> entry.uuid }
+                        patches.shownFrom(nowInstant) { patch -> patch } +
+                                patches.filter { patch -> patch.record.uuid in rowUuids }
+                    }
+                    .distinct(),
             )
         }
         diagnosticsLogger.info(
