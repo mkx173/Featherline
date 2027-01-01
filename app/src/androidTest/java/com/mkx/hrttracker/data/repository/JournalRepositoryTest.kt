@@ -25,9 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -593,11 +591,11 @@ class JournalRepositoryTest {
     fun observers_emitFallbacksOrNothing_whenDatabaseFlowEmitsNull() = runBlocking {
         databaseFlow.value = null
 
-        assertEquals(emptyList<String>(), repo.observeTrackedDates().first().map { it.name })
-        assertEquals(emptyList<String>(), repo.observePinnedTrackedDates().first().map { it.name })
         assertEquals(0, repo.observeAllNotesCount().first())
         assertEquals(0, repo.observeNotesCountBefore(today).first())
-        // The note reads emit nothing rather than "no notes", which would stay through a failed read.
+        // These emit nothing rather than "none", which would stay through a failed read.
+        assertNull(withTimeoutOrNull(500) { repo.observeTrackedDates().map { "emitted" }.first() })
+        assertNull(withTimeoutOrNull(500) { repo.observePinnedTrackedDates().map { "emitted" }.first() })
         assertNull(withTimeoutOrNull(500) { repo.observeNotesOnOrAfter(today).map { "emitted" }.first() })
         assertNull(withTimeoutOrNull(500) { repo.observeNoteForDate(today).map { "emitted" }.first() })
     }
@@ -632,12 +630,12 @@ class JournalRepositoryTest {
         every { erroringDatabase.journalDao() } returns journalDao
         databaseFlow.value = erroringDatabase
 
-        assertEquals(emptyList<String>(), repo.observeTrackedDates().first().map { it.name })
-        assertEquals(emptyList<String>(), repo.observePinnedTrackedDates().first().map { it.name })
         assertEquals(0, repo.observeAllNotesCount().first())
         assertEquals(0, repo.observeNotesCountBefore(today).first())
-        // The note reads emit nothing rather than "no notes", which an editor would save over.
+        // These emit nothing rather than "none", which an editor would save over.
         // Mapped to a marker: an emitted null would pass a bare assertNull too.
+        assertNull(withTimeoutOrNull(500) { repo.observeTrackedDates().map { "emitted" }.first() })
+        assertNull(withTimeoutOrNull(500) { repo.observePinnedTrackedDates().map { "emitted" }.first() })
         assertNull(withTimeoutOrNull(500) { repo.observeNotesOnOrAfter(today).map { "emitted" }.first() })
         assertNull(withTimeoutOrNull(500) { repo.observeNoteForDate(today).map { "emitted" }.first() })
     }
@@ -671,24 +669,14 @@ class JournalRepositoryTest {
             createdAtEpochMillis = 1000L,
             updatedAtEpochMillis = 1000L,
         )
-        var switchedToRecoveredDatabase = false
-
-        val emissions = withTimeout(2_000) {
-            repo.observeTrackedDates()
-                .onEach {
-                    if (!switchedToRecoveredDatabase) {
-                        switchedToRecoveredDatabase = true
-                        db.journalDao().upsertTrackedDate(recoveredRow)
-                        databaseFlow.value = db
-                    }
-                }
-                .take(2)
-                .toList()
+        // Runs once the observer below has failed and waits: this is one thread.
+        launch {
+            db.journalDao().upsertTrackedDate(recoveredRow)
+            databaseFlow.value = db
         }
+        val recovered = withTimeout(2_000) { repo.observeTrackedDates().first() }
 
-        assertEquals(listOf(emptyList<String>(), listOf("Recovered")), emissions.map { rows ->
-            rows.map { it.name }
-        })
+        assertEquals(listOf("Recovered"), recovered.map { it.name })
     }
 
     // addTrackedDate only auto-pins the first date, so seed three pinned rows directly to
