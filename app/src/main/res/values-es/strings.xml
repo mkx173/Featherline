@@ -461,8 +461,6 @@
     </plurals>
     <string name="archive_create_active_copy">Crear cópia despues de archivar</string>
     <string name="duplicate_medication_group">Duplicar como grupo nuevo</string>
-    <string name="group_locked_banner">Este grupo ya tiene registros relacionados, por lo que algunos ajustes no se pueden cambiar. Archiva el grupo actual y crea uno nuevo para hacer ajustes.</string>
-    <string name="group_locked_time_note">Los cambios de la hora programada también actualizan la hora programada que se muestra en los registros pasados.</string>
     <string name="add">Añadir</string>
     <string name="group_schedule_reset_days_to_start">Restablecer</string>
     <string name="add_medication_to_group">Añadir medicamento</string>
@@ -665,7 +663,6 @@
     <string name="reminder_notification_action_skip">Saltar</string>
     <string name="reminder_notification_skipped">Las notificaciones se detendrán para este dosis.</string>
     <string name="reminder_notification_next">Próximo recordatorio: %1$s</string>
-    <string name="group_schedule_time_moves_logged_dose_before_start">Esto tiempo pondría una dosis registrado antes del inicio del grupo, por lo que no se puede usar.</string>
     <string name="load_medication_group_failure">No se puede cargar el grupo.</string>
     <string name="load_medication_group_retry">Intenta de nuevo</string>
     <string name="onboarding_stock_optin_banner">Toca un medicamento para añadir reservas. También puedes habilitar el control de reservas en cualquier tiempo desde Plan → Medicación.</string>
