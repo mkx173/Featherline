@@ -451,7 +451,9 @@
     <string name="load_medication_group_failure">無法載入群組</string>
     <string name="load_medication_group_retry">重試</string>
     <string name="save_medication_group_failure">無法儲存群組</string>
-    <string name="save_medication_group_dose_logged_ahead">無法儲存更改，有未到時間的用藥已經記錄，請在它的計劃時間之後儲存，或刪除這條記錄</string>
+    <plurals name="save_medication_group_current_or_future_planned_slots_block">
+        <item quantity="other">%1$d 個目前或未來計劃時段有記錄，因此無法儲存更改</item>
+    </plurals>
     <string name="delete_medication_group_failure">無法刪除群組</string>
     <string name="delete_group_related_records">刪除記錄</string>
     <string name="delete_group_also_related_records">同時刪除相關記錄</string>

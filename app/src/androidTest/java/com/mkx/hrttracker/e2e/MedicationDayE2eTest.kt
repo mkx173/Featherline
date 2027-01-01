@@ -221,13 +221,14 @@ class MedicationDayE2eTest {
         log(medicine, day.plusDays(1).atTime(5, 30), plan, day.plusDays(1).atTime(20, 0))
         openPlanEditor("Ahead plan")
         compose.onNode(hasText(text(R.string.group_schedule_weekly)) and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        val message = english().resources.getQuantityString(R.plurals.save_medication_group_current_or_future_planned_slots_block, 1, 1)
         // By hand from here: the test clock would run the message's five seconds out at once.
         compose.mainClock.autoAdvance = false
         compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         // In the app's snackbar: a toast isn't in the tree, and cuts it off.
         await {
             compose.mainClock.advanceTimeBy(50)
-            compose.onAllNodes(hasText(text(R.string.save_medication_group_dose_logged_ahead))).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasText(message)).fetchSemanticsNodes().isNotEmpty()
         }
         compose.mainClock.autoAdvance = true
         assertEquals(0, io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.earlierRevisions.size)
@@ -1213,7 +1214,8 @@ class MedicationDayE2eTest {
         .format(localizedShortTimeFormatter(Locale.ENGLISH, context.uses24HourTimeFormat()))
     /** A time label led by the night owl moon, which reads as "After midnight". */
     private fun moon(time: String): String = "${text(R.string.medication_day_past_midnight)} $time"
-    private fun text(id: Int, vararg args: Any): String = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) }).getString(id, *args)
+    private fun text(id: Int, vararg args: Any): String = english().getString(id, *args)
+    private fun english() = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) })
     private fun awaitText(text: String) = await {
         val matcher = hasText(text)
         if (compose.onAllNodes(matcher).fetchSemanticsNodes().isEmpty()) {

@@ -583,8 +583,10 @@ private fun MedicationGroupEditorScreenContent(
         stringResource(R.string.delete_group_related_records_disabled)
     val saveMedicationGroupFailureMessage =
         stringResource(R.string.save_medication_group_failure)
-    val doseLoggedAheadMessage =
-        stringResource(R.string.save_medication_group_dose_logged_ahead)
+    // At least the one that the save found, if the editor hasn't seen it yet.
+    val doseLoggedAheadMessage = uiState.currentOrFuturePlannedSlotCount.coerceAtLeast(1).let { count ->
+        pluralStringResource(R.plurals.save_medication_group_current_or_future_planned_slots_block, count, count)
+    }
     val archiveMedicationGroupFailureMessage =
         stringResource(R.string.archive_medication_group_failure)
     val archiveMedicationGroupBlockedByPlannedSlotsMessage =
