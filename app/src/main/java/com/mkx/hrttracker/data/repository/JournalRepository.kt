@@ -244,13 +244,13 @@ class JournalRepository @Inject constructor(
     fun observeTrackedDates(): Flow<List<TrackedDate>> =
         databaseHolder.databaseFlow.flatMapLatest { db ->
             if (db == null) {
-                // Nothing yet: an empty list here reads as "no dates".
+                // Nothing yet, nor from a failed read: an empty list here reads as "no dates".
                 emptyFlow()
             } else {
                 db.journalDao()
                     .observeTrackedDates()
                     .map { rows -> rows.map { it.toModel() } }
-                    .retryRecoverableDatabaseError(emptyList())
+                    .retryDatabaseRead()
             }
         }
 
@@ -265,7 +265,7 @@ class JournalRepository @Inject constructor(
                 db.journalDao()
                     .observePinnedTrackedDates()
                     .map { rows -> rows.map { it.toModel() } }
-                    .retryRecoverableDatabaseError(emptyList())
+                    .retryDatabaseRead()
             }
         }
 

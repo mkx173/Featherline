@@ -437,6 +437,20 @@ class MedicineRepositoryTest {
         assertEquals(Instant.ofEpochMilli(500), observed?.updatedAt)
     }
 
+    @Test
+    fun observeByUuid_afterAFailedRead_readsAgain() = runTest {
+        // It ended on null, and an open medication page no longer followed the medication.
+        val uuid = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000000")
+        var reads = 0
+        every { databaseHolder.databaseFlow } returns MutableStateFlow(database)
+        every { dao.observeByUuid(uuid.toString()) } returns flow {
+            if (++reads == 1) throw IllegalStateException("simulated Room query failure")
+            emit(medicineEntity(uuid = uuid.toString()))
+        }
+
+        assertEquals(uuid, repository.observeByUuid(uuid).first()?.uuid)
+    }
+
     @kotlinx.coroutines.ExperimentalCoroutinesApi
     @Test
     fun observeByUuid_recoversAfterTransientMalformedRow() = runTest {

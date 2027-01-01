@@ -10,6 +10,7 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -21,6 +22,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -373,6 +375,32 @@ class JournalRepositoryTest {
             coVerify(exactly = 0) { snapshotStore.write(any()) }
             coVerify(exactly = 0) { snapshotStore.clear() }
             appScope.cancel()
+        }
+
+    // Intent: an empty list from a failed read is "no dates": Home dropped its pinned date, and the
+    // Journal its dates, until the next read.
+    @Test
+    fun `dates that cannot be read are read again and never read as none`() =
+        runTest {
+            fun <T> failingOnce(value: T) = flow {
+                if (currentTime == 0L) throw RuntimeException("read failed")
+                emit(value)
+            }
+            val dao = mockk<JournalDao> {
+                every { observeTrackedDates() } returns failingOnce(listOf(trackedDate("live-1")))
+                every { observePinnedTrackedDates() } returns failingOnce(listOf(trackedDate("live-1")))
+                every { observeNotes() } returns flowOf(emptyList())
+            }
+            val databaseHolder = mockk<DatabaseHolder> {
+                every { databaseFlow } returns MutableStateFlow(mockk<HrtTrackerDatabase> { every { journalDao() } returns dao })
+            }
+            val repository = repository(databaseHolder, mockk(relaxed = true))
+
+            val dates = async { repository.observeTrackedDates().first() }
+            val pinned = async { repository.observePinnedTrackedDates().first() }
+
+            assertEquals(listOf("live-1"), dates.await().map { it.id })
+            assertEquals(listOf("live-1"), pinned.await().map { it.id })
         }
 
     // Intent: the broadcast refresh path bounds the (now error-window-waiting) await and must

@@ -195,16 +195,11 @@ class MedicationLogRepository @Inject internal constructor(
                             null
                         }
                     }
-                    // Guards the Room flow itself failing (DB corruption / I/O);
+                    // The Room flow itself failing (a failed open, DB corruption, I/O);
                     // Exception transform throws are caught per-emission above and never
-                    // reach here. Rethrow CancellationException and non-Exception
-                    // Throwables (Errors) so only genuine recoverable failures degrade
-                    // to an empty list.
-                    .catch { error ->
-                        if (error is CancellationException) throw error
-                        if (error !is Exception) throw error
-                        emit(emptyList())
-                    }
+                    // reach here. It reads again, and Home keeps what it has: an empty list
+                    // would count its doses as not taken, and warn of stock that isn't low.
+                    .retryDatabaseRead()
                 // Nothing yet: Home takes over from its snapshot on this flow's first list.
             } ?: emptyFlow()
         }

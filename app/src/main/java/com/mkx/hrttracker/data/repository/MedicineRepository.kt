@@ -147,11 +147,8 @@ class MedicineRepository @Inject internal constructor(
                         null
                     }
                 }
-                ?.catch { error ->
-                    if (error is CancellationException) throw error
-                    if (error !is Exception) throw error
-                    emit(null)
-                }
+                // A failed read: the page keeps what it shows, and it reads again.
+                ?.retryDatabaseRead()
                 ?: flowOf(null)
         }
     }

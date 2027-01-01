@@ -23,6 +23,8 @@ import io.mockk.slot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -33,6 +35,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -634,6 +637,31 @@ class MedicationLogRepositoryTest {
             vmError,
             caught,
         )
+    }
+
+    @Test
+    fun observeScheduledEntriesInWindow_afterAFailedRead_readsAgain_andNeverReadsAsEmpty() = runTest {
+        // An empty list stayed for good: Home warned of stock that wasn't low.
+        val medicine = testMedicineEntity(
+            uuid = "ffffffff-0000-0000-0000-0000000000a3",
+            medicationKey = MedicationKey.ESTRADIOL,
+            preparation = MedicinePreparation.Pill(strengthMgPerTablet = 2.0),
+        )
+        val entry = testMedicationLogEntryEntity(
+            uuid = "11111111-0000-0000-0000-0000000000a1",
+            appliedAt = Instant.parse("2026-05-06T08:00:00Z"),
+            medicineUuid = medicine.uuid,
+        )
+        val repository = repositoryWithObservedEntries(emptyList(), listOf(medicine), backgroundScope)
+        var reads = 0
+        every { dao.observeScheduledEntriesInWindow(any(), any()) } returns flow {
+            if (++reads == 1) throw IOException("disk I/O error")
+            emit(listOf(entry))
+        }
+
+        val first = repository.observeScheduledEntriesInWindow("2026-05-05T00:00", "2026-08-04T23:59:59").first()
+
+        assertEquals(listOf(entry.uuid), first.map { it.uuid.toString() })
     }
 
     private fun repositoryWithObservedEntries(

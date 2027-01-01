@@ -40,8 +40,6 @@ internal fun <T> Flow<T>.retryDatabaseRead(
 // the Milestones screen degrading permanently on a single transient read error, and a
 // failed open leaving every list empty until a restart. Emit the fallback (null: consumers
 // read it as "not usable", and keep loading), then resubscribe the DAO flow.
-// The observe* flows use it too: the Journal and All Notes ViewModels share them Eagerly for
-// their own lives, so a flow that completed on its fallback would never read again.
 internal fun <T> Flow<T>.retryRecoverableDatabaseError(
     fallback: T,
     onError: (Exception) -> Unit = {},
