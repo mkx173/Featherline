@@ -526,6 +526,11 @@ class ReminderNotificationManager @Inject constructor(
         showToast { localized -> localized.getString(R.string.widget_quick_log_failed) }
     }
 
+    fun showReminderSaveFailedToast() {
+        diagnosticsLogger.info(TAG, "reminder_notification_save_failed_toast")
+        showToast { localized -> localized.getString(R.string.save_entry_failure) }
+    }
+
     fun showDoseReminderSkippedToast() {
         diagnosticsLogger.info(TAG, "reminder_notification_skipped_toast")
         showToast { localized -> localized.getString(R.string.reminder_notification_skipped) }

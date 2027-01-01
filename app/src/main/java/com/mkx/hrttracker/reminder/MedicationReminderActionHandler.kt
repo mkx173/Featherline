@@ -244,6 +244,13 @@ class MedicationReminderActionHandler @Inject constructor(
         medicationReminderScheduler.reschedulePatchRemovals()
     }
 
+    /** Log now or Confirm didn't go through: the reminder stays, and a toast says so. */
+    suspend fun showSaveFailed() {
+        // First: the toast reads the app language from it. Not with it failed too.
+        runCatching { settingsRepository.getCurrentSettings() }
+        reminderNotificationManager.showReminderSaveFailedToast()
+    }
+
     // No archive or notifications gate for the explicit Log now: once a notification has
     // fired and the user taps it, the dose should be written even if the group was archived
     // or had its notifications disabled afterwards.

@@ -1,12 +1,15 @@
 package com.mkx.hrttracker.reminder
 
 import android.content.BroadcastReceiver
+import androidx.work.ListenableWorker
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.IOException
+import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -15,6 +18,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDateTime
 import java.util.UUID
@@ -64,8 +68,70 @@ class MedicationReminderActionReceiverTest {
         verify(exactly = 1) { pendingResult.finish() }
     }
 
-    private fun TestScope.logNow() = handleReminderAction(
-        action = ACTION_MEDICATION_REMINDER_LOG_NOW,
+    @Test
+    fun logNow_whileTheDatabaseIsStillOpening_goesOnOutsideTheBroadcast() = runTest {
+        // Android killed the app at ~10 s, and the dose was lost with no message.
+        awaitDatabase = { awaitCancellation() }
+
+        logNow()
+        advanceTimeBy(7_000L)
+        runCurrent()
+        verify(exactly = 0) { pendingResult.finish() }
+        advanceTimeBy(1_100L)
+        runCurrent()
+
+        assertEquals(1, loggedLater)
+        verify(exactly = 1) { pendingResult.finish() }
+        coVerify(exactly = 0) { actionHandler.logNow(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { actionHandler.showSaveFailed() }
+    }
+
+    @Test
+    fun logNow_whenTheDatabaseDoesNotOpen_saysSo() = runTest {
+        awaitDatabase = { throw IOException("database open failed") }
+
+        logNow()
+        runCurrent()
+
+        coVerify(exactly = 1) { actionHandler.showSaveFailed() }
+        verify(exactly = 1) { pendingResult.finish() }
+    }
+
+    @Test
+    fun skip_heldUpByTheDatabase_finishesTheBroadcastInTime() = runTest {
+        coEvery { actionHandler.skip(any(), any()) } coAnswers { awaitCancellation() }
+
+        handle(ACTION_MEDICATION_REMINDER_SKIP)
+        advanceTimeBy(8_100L)
+        runCurrent()
+
+        verify(exactly = 1) { pendingResult.finish() }
+    }
+
+    @Test
+    fun theLogThatGoesOn_isOfTheTapsTime_andSaysWhenItFails() = runTest {
+        val tappedAt = Instant.parse("2026-04-20T00:03:00Z")
+        val input = logNowInput(listOf(slot), logTargets = null, notificationTag = "tag", tappedAt = tappedAt)
+        coEvery { homeSnapshotRepository.rebuildNow() } returns Unit
+
+        val logged = runReminderAction(input, actionHandler, homeSnapshotRepository, diagnosticsLogger)
+
+        assertEquals(ListenableWorker.Result.success(), logged)
+        coVerify(exactly = 1) { actionHandler.logNow(listOf(slot), null, "tag", tappedAt) }
+
+        coEvery { actionHandler.logNow(any(), any(), any(), any()) } throws IOException("database open failed")
+        val failed = runReminderAction(input, actionHandler, homeSnapshotRepository, diagnosticsLogger)
+        assertEquals(ListenableWorker.Result.failure(), failed)
+        coVerify(exactly = 1) { actionHandler.showSaveFailed() }
+    }
+
+    private var awaitDatabase: suspend () -> Unit = {}
+    private var loggedLater = 0
+
+    private fun TestScope.logNow() = handle(ACTION_MEDICATION_REMINDER_LOG_NOW)
+
+    private fun TestScope.handle(action: String) = handleReminderAction(
+        action = action,
         slots = listOf(slot),
         logTargets = null,
         notificationTag = null,
@@ -75,5 +141,8 @@ class MedicationReminderActionReceiverTest {
         homeSnapshotRepository = homeSnapshotRepository,
         diagnosticsLogger = diagnosticsLogger,
         pendingResult = pendingResult,
+        tappedAt = Instant.parse("2026-04-20T00:03:00Z"),
+        awaitDatabase = { awaitDatabase() },
+        logLater = { loggedLater++ },
     )
 }

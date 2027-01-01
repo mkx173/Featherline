@@ -183,6 +183,11 @@ dose's ring at its new local time was lost.
   (`ACTION_MEDICATION_REMINDER_DISMISSED`), and a patch removal
   reminder's Confirm (`ACTION_PATCH_REMOVAL_CONFIRM`). A v1.4.2 Remind
   later tap or snooze alarm does nothing.
+  Log now and Confirm wait for the database up to 8 s. One that takes
+  longer to open hands them to
+  [`ReminderActionWorker`](../app/src/main/java/com/mkx/hrttracker/reminder/ReminderActionWorker.kt),
+  as Android kills the app for a broadcast of about 10 s. One that fails
+  shows a toast, and the reminder stays.
 - [`MedicationReminderRescheduleReceiver`](../app/src/main/java/com/mkx/hrttracker/reminder/MedicationReminderRescheduleReceiver.kt)
   — `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`,
   `TIMEZONE_CHANGED` and `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`,
