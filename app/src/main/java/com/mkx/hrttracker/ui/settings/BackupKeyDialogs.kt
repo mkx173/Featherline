@@ -205,7 +205,7 @@ import com.mkx.hrttracker.ui.components.HrtStateSheet
 import com.mkx.hrttracker.ui.components.DismissSnackbarOnPageChange
 import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
-import com.mkx.hrttracker.ui.components.hasBeenInSight
+import com.mkx.hrttracker.ui.components.goesWithPage
 import com.mkx.hrttracker.ui.components.shakeOnWrong
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
@@ -2010,8 +2010,8 @@ private fun BackupPageBody(
 
 /**
  * The window's own snackbars, over the page: the app's are under the window. A sheet shows none (a
- * Toast instead). A message goes with its step of a flow, and as the window starts to close, and
- * never shows on a window or page below. One posted with the window closing waits for it to have
+ * Toast instead). A message goes with its step of a flow once read, and as the window starts to
+ * close, and never shows on a window or page below. One posted with the window closing waits for it to have
  * gone, so this never shows it.
  */
 @Composable
@@ -2020,9 +2020,9 @@ private fun PageSnackbarHost(modifier: Modifier = Modifier) {
     SnackbarHost(hostState = scope.hostState, modifier = modifier) { data ->
         // Held while a sheet, dialog or another full-screen page is over this window.
         val isCovered = scope.overlayLock.isLocked || PageSnackbarHosts.lastOrNull() !== scope.hostState
-        // Already in sight as this step comes in: it is the step's before, and goes with it. A back
+        // Already read as this step comes in: it is the step's before, and goes with it. A back
         // gesture draws both steps, and this one would show it again.
-        val isOfAnotherStep = remember(data) { data.hasBeenInSight }
+        val isOfAnotherStep = remember(data) { data.goesWithPage }
         if (!isOfAnotherStep) HrtSnackbar(data, isHeld = isCovered)
     }
 }

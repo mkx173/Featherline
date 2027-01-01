@@ -382,7 +382,7 @@ class BackupKeyFlowBackTest {
         composeRule.mainClock.autoAdvance = false
         postMessage = true
         Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.mainClock.advanceTimeBy(2_200)
         val message = composeRule.onAllNodesWithText("Nothing to paste")
         message.assertCountEquals(1)
 
@@ -404,6 +404,35 @@ class BackupKeyFlowBackTest {
             assertTrue(message.fetchSemanticsNodes().size <= 1)
         }
         message.assertCountEquals(0)
+    }
+
+    // Not read yet as the step changes: it stays, on the step that comes.
+    @Test
+    fun aBackInTheFlow_leavesASnackbarNotReadYet() {
+        val appHost = SnackbarHostState()
+        var setup by mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
+        var postMessage by mutableStateOf(false)
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                if (postMessage) LaunchedEffect(Unit) { appHost.showOnOpenPage(DoneMessageVisuals("Nothing to paste")) }
+                Flow(setup) { setup = setup.copy(isIntroShown = true) }
+            }
+        }
+        composeRule.waitForIdle()
+        setup = setup.copy(isIntroShown = false, isKeyShown = true)
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        postMessage = true
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+
+        setup = setup.copy(isIntroShown = true, isKeyShown = false)
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_500)
+        composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
+        composeRule.onAllNodesWithText("Nothing to paste").assertCountEquals(1)
+        composeRule.mainClock.advanceTimeBy(3_500)
+        composeRule.onAllNodesWithText("Nothing to paste").assertCountEquals(0)
     }
 
     // A message posted on the flow goes to the flow window's own queue: not behind the app's snackbar
@@ -496,7 +525,8 @@ class BackupKeyFlowBackTest {
         // Drawn only on the topmost flow window, never duplicated onto the Recovery key window underneath.
         composeRule.onAllNodesWithText("Unable to set up encryption").assertCountEquals(1)
 
-        // Another step: the one in sight goes with the step left.
+        // Another step: the one in sight, read by now, goes with the step left.
+        composeRule.mainClock.advanceTimeBy(1_500)
         composeRule.runOnIdle { setup = setup?.copy(isChoosing = false) }
         Snapshot.sendApplyNotifications()
         composeRule.mainClock.advanceTimeBy(1_000)

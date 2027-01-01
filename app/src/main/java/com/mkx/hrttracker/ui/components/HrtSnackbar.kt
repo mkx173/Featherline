@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -65,6 +66,9 @@ private const val SNACKBAR_DURATION_MS = 5_000
 
 // One with an action (Undo) waits as long as M3's long snackbar, so the action can be reached.
 private const val SNACKBAR_WITH_ACTION_DURATION_MS = 10_000
+
+// In sight this long, a message has been read, and a page change may take it.
+private const val SNACKBAR_READ_MS = 2_000L
 
 /** A message for something done (Backup saved): a check leads it. */
 class DoneMessageVisuals(override val message: String) : SnackbarVisuals {
@@ -144,19 +148,29 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
 }
 
 /**
- * Dismisses the snackbar in sight as [page] changes: it was about the page left. One posted as the
- * page changes hasn't been in sight, so it is the new page's and stays.
+ * Dismisses the snackbar in sight as [page] changes, if it [goesWithPage]: it was about the page
+ * left. Any other stays, with the time it has left.
  */
 @Composable
 fun DismissSnackbarOnPageChange(hostState: SnackbarHostState, page: Any?) {
     LaunchedEffect(page) {
-        hostState.currentSnackbarData?.takeIf { it.hasBeenInSight }?.dismiss()
+        hostState.currentSnackbarData?.takeIf { it.goesWithPage }?.dismiss()
     }
 }
 
+/**
+ * Whether a page change takes it: in sight long enough to have been read. Not one with an action,
+ * which stays in reach, nor one posted as the page changes, which is the new page's.
+ */
+internal val SnackbarData.goesWithPage: Boolean
+    get() = visuals.actionLabel == null && ranMsUnobserved >= SNACKBAR_READ_MS
+
 /** Whether it has been in sight, on any page. */
 internal val SnackbarData.hasBeenInSight: Boolean
-    get() = Snapshot.withoutReadObservation { (SnackbarRanMs[this]?.longValue ?: 0L) > 0L }
+    get() = ranMsUnobserved > 0L
+
+private val SnackbarData.ranMsUnobserved: Long
+    get() = Snapshot.withoutReadObservation { SnackbarRanMs[this]?.longValue ?: 0L }
 
 // The messages showOnOpenPage has on a page's queue, and whether each has been seen: HrtSnackbar's
 // timer ran for it, with nothing over it. Main thread only.
@@ -213,8 +227,11 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
         // TalkBack on Android 8 and 9 asks that one with controls stay until it is dismissed.
         if (timeout == Long.MAX_VALUE) {
             timeLeft.value = null
-            // No time runs for it, but it has been in sight (hasBeenInSight).
+            // No time runs out for it, but it has been in sight (hasBeenInSight), then read
+            // (goesWithPage).
             ranMs.longValue = maxOf(ranMs.longValue, 1L)
+            delay(SNACKBAR_READ_MS)
+            ranMs.longValue = maxOf(ranMs.longValue, SNACKBAR_READ_MS)
             return@LaunchedEffect
         }
         // Counted in frame times, not an animation, which "Remove animations" would end at once.

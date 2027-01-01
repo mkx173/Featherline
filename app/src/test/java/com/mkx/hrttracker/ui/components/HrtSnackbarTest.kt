@@ -241,7 +241,7 @@ class HrtSnackbarTest {
         composeRule.mainClock.autoAdvance = false
         posted += "On Home"
         Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.mainClock.advanceTimeBy(2_500)
         composeRule.onNodeWithText("On Home").assertExists()
 
         page = "Plan"
@@ -257,7 +257,64 @@ class HrtSnackbarTest {
         composeRule.onNodeWithText("Posted leaving Plan").assertExists()
     }
 
-    // TalkBack on Android 8 and 9: no time runs for it, but it has been in sight all the same.
+    // Under two seconds in sight it can't have been read: it stays, for its five in all, and the
+    // next page change takes it.
+    @Test
+    fun aPageChange_leavesOneNotReadYet_withTheTimeItHasLeft() {
+        val host = SnackbarHostState()
+        var page by mutableStateOf("Backup")
+        showOnPages(host, ErrorMessageVisuals("Newer version")) { page }
+        composeRule.mainClock.advanceTimeBy(1_500)
+
+        page = "Settings"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("Newer version").assertExists()
+        composeRule.mainClock.advanceTimeBy(3_500)
+        composeRule.onNodeWithText("Newer version").assertDoesNotExist()
+    }
+
+    @Test
+    fun aSecondPageChange_dismissesOneReadByThen() {
+        val host = SnackbarHostState()
+        var page by mutableStateOf("Backup")
+        showOnPages(host, ErrorMessageVisuals("Newer version")) { page }
+        composeRule.mainClock.advanceTimeBy(1_500)
+        page = "Settings"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+
+        page = "About"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onNodeWithText("Newer version").assertDoesNotExist()
+    }
+
+    @Test
+    fun aPageChange_leavesOneWithAnAction() {
+        val host = SnackbarHostState()
+        var page by mutableStateOf("Home")
+        showOnPages(host, Visuals(actionLabel = "View")) { page }
+        composeRule.mainClock.advanceTimeBy(5_000)
+
+        page = "Plan"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(4_000)
+        composeRule.onNodeWithText("Stock is low").assertExists()
+        composeRule.mainClock.advanceTimeBy(2_000)
+        composeRule.onNodeWithText("Stock is low").assertDoesNotExist()
+    }
+
+    private fun showOnPages(host: SnackbarHostState, visuals: SnackbarVisuals, page: () -> String) {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            DismissSnackbarOnPageChange(host, page())
+            SnackbarHost(host) { HrtSnackbar(it) }
+            LaunchedEffect(Unit) { host.showSnackbar(visuals) }
+        }
+    }
+
+    // TalkBack on Android 8 and 9: it never ends by itself, but it has been read all the same.
     @Test
     fun aPageChange_dismissesOneWithNoEnd() {
         val host = SnackbarHostState()
@@ -270,7 +327,7 @@ class HrtSnackbarTest {
                 LaunchedEffect(Unit) { host.showSnackbar(ErrorMessageVisuals("On Home")) }
             }
         }
-        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.mainClock.advanceTimeBy(2_500)
         composeRule.onNodeWithText("On Home").assertExists()
 
         page = "Plan"

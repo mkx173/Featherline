@@ -1,20 +1,28 @@
 package com.mkx.hrttracker.ui.navigation
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.View
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -27,9 +35,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NavHostSnackbarHostTest {
     @get:Rule
     val composeRule = createComposeRule()
@@ -96,8 +106,8 @@ class NavHostSnackbarHostTest {
         assertNull(hostState.currentSnackbarData)
     }
 
-    // As the page under it changes: the one in sight fades with the page left, and one posted by
-    // the change with the page that comes.
+    // As the page under it changes: the one in sight, once read, fades with the page left, and one
+    // posted by the change with the page that comes.
     @Test
     fun fadesWithThePageItIsInSightOn() {
         var page by mutableStateOf("backup")
@@ -126,7 +136,7 @@ class NavHostSnackbarHostTest {
         }
         posted += "Not a compatible backup"
         Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.mainClock.advanceTimeBy(2_500)
         assertEquals("backup", fadedWith)
 
         page = "settings"
@@ -141,5 +151,55 @@ class NavHostSnackbarHostTest {
         Snapshot.sendApplyNotifications()
         composeRule.mainClock.advanceTimeBy(500)
         assertEquals("home", fadedWith)
+    }
+
+    // A back gesture half drawn: the page is half faded, and a message that won't go with it isn't.
+    @Test
+    fun oneThatStays_doesNotFadeWithThePage() {
+        assertEquals(1f, snackbarAlphaMidFade(actionLabel = null, shownMs = 1_000), 0.02f)
+    }
+
+    @Test
+    fun oneWithAnAction_doesNotFadeWithThePage() {
+        assertEquals(1f, snackbarAlphaMidFade(actionLabel = "View", shownMs = 4_000), 0.02f)
+    }
+
+    @Test
+    fun oneRead_fadesWithThePage() {
+        assertEquals(0.5f, snackbarAlphaMidFade(actionLabel = null, shownMs = 3_000), 0.02f)
+    }
+
+    // How opaque the snackbar is, from a pixel of its background, with its page faded to half.
+    private fun snackbarAlphaMidFade(actionLabel: String?, shownMs: Long): Float {
+        var pageAlpha by mutableFloatStateOf(1f)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            view = LocalView.current
+            MaterialTheme(colorScheme = lightColorScheme(inverseSurface = Color.Black)) {
+                Box(Modifier.fillMaxSize().background(Color.White)) {
+                    NavHostSnackbarHost(
+                        hostState,
+                        restBottom = 20.dp,
+                        pillBottom = null,
+                        pillShown = { 0f },
+                        page = "backup",
+                        pageAlpha = { pageAlpha },
+                    )
+                }
+            }
+            LaunchedEffect(Unit) {
+                hostState.showSnackbar("Stock is low", actionLabel, duration = SnackbarDuration.Indefinite)
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(shownMs)
+        pageAlpha = 0.5f
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(100)
+        val text = composeRule.onNodeWithText("Stock is low").fetchSemanticsNode().boundsInRoot
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        composeRule.runOnUiThread { view.draw(Canvas(bitmap)) }
+        // Just left of the text, on the background.
+        val pixel = bitmap.getPixel(text.left.toInt() - 4, text.center.y.toInt())
+        return 1f - android.graphics.Color.red(pixel) / 255f
     }
 }

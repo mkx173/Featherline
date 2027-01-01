@@ -184,7 +184,7 @@ fun BackupSettingsScreen(
     onBackupsClick: () -> Unit,
     // Information with no icon, as Automatic backup turned off.
     onInfoMessage: (String) -> Unit,
-    // Posts a failure to the app's snackbar, led by the error icon; it outlives this page.
+    // Posts a failure to the app's snackbar, led by the error icon.
     onErrorMessage: (String) -> Unit,
     // The same for something done, led by a check.
     onDoneMessage: (String) -> Unit,

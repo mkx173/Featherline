@@ -138,6 +138,7 @@ import com.mkx.hrttracker.ui.components.StockNudgeVisuals
 import com.mkx.hrttracker.ui.components.UnsavedChangesDialog
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
 import com.mkx.hrttracker.ui.components.consumeTapsClosingMenus
+import com.mkx.hrttracker.ui.components.goesWithPage
 import com.mkx.hrttracker.ui.components.hasBeenInSight
 import com.mkx.hrttracker.ui.components.hazeChrome
 import com.mkx.hrttracker.ui.components.hazeNavigationSuiteColors
@@ -2041,8 +2042,8 @@ fun HrtTrackerNavHost(
             // page, with no pill, at the bottom, clear of the gesture inset; in between with the
             // pill as Back brings it back (NavHostSnackbarHost).
             val snackbarRestBottom = LocalAppContentBottomInset.current
-            // A tab, or a sub page opened or left.
-            DismissSnackbarOnPageChange(snackbarHostState, page = currentBackStackEntry?.id to currentRoute)
+            // A sub page opened or left. Not a tab: the four are one entry.
+            DismissSnackbarOnPageChange(snackbarHostState, page = currentBackStackEntry?.id)
             NavHostSnackbarHost(
                 snackbarHostState = snackbarHostState,
                 restBottom = snackbarRestBottom,
@@ -2124,7 +2125,8 @@ internal fun BoxScope.NavHostSnackbarHost(
     // Null without the pill (side navigation).
     pillBottom: Dp?,
     pillShown: () -> Float,
-    // The page open now, and how far a page has faded in or out: a snackbar fades with its own.
+    // The page open now, and how far a page has faded in or out: a snackbar that goes with its
+    // page fades with it.
     page: String? = null,
     pageAlpha: (String?) -> Float = { 1f },
 ) {
@@ -2175,10 +2177,24 @@ internal fun BoxScope.NavHostSnackbarHost(
         // its own queue, and one under a write that holds the navigation lock, for a moment. One with
         // an action also waits out a keyboard over it; one without runs out there.
         snackbar = { snackbarData ->
-            // Its page: the one it is in sight on. One posted as the page changes takes the new one.
+            // Its page: the one it is in sight on. One posted as the page changes takes the new one,
+            // as does one that stays through the change.
             val ownPage = remember(snackbarData) { arrayOf(page) }
-            if (!snackbarData.hasBeenInSight) ownPage[0] = page
-            Box(Modifier.graphicsLayer { alpha = latestPageAlpha(ownPage[0]) }) {
+            if (!snackbarData.goesWithPage) ownPage[0] = page
+            // Whether it fades with its page, settled as that starts to fade, so that it can't jump
+            // partway; null at rest. One in sight that stays doesn't.
+            val fades = remember(snackbarData) { arrayOf<Boolean?>(null) }
+            Box(
+                Modifier.graphicsLayer {
+                    val pageAlpha = latestPageAlpha(ownPage[0])
+                    if (pageAlpha == 1f) {
+                        fades[0] = null
+                    } else if (fades[0] == null) {
+                        fades[0] = snackbarData.goesWithPage || !snackbarData.hasBeenInSight
+                    }
+                    alpha = if (fades[0] == true) pageAlpha else 1f
+                },
+            ) {
                 HrtSnackbar(
                     snackbarData,
                     isHeld = navigationLock.isLocked ||
