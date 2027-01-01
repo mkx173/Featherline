@@ -1109,8 +1109,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 is MedicationGroupSaveRefusedException -> when (failure.refusal) {
                     SaveRefusal.GROUP_DELETED -> SaveMedicationGroupResult.GROUP_DELETED
                     SaveRefusal.DOSE_LOGGED_AHEAD -> SaveMedicationGroupResult.DOSE_LOGGED_AHEAD
-                    // Only a record that came as it was saved.
-                    SaveRefusal.LOCKED_BY_RECORDS -> SaveMedicationGroupResult.FAILURE
+                    // Only a record, or an archive, that came as it was saved.
+                    SaveRefusal.LOCKED -> SaveMedicationGroupResult.FAILURE
                 }
                 else -> SaveMedicationGroupResult.FAILURE
             }
@@ -1509,6 +1509,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         } else {
                             it.currentOrFuturePlannedSlotCount
                         },
+                    // The preview reads them, before the records are read again.
+                    loggedDoseTimes = if (result == DeleteRelatedEntriesResult.SUCCESS) emptyList() else it.loggedDoseTimes,
                 )
             }
         }

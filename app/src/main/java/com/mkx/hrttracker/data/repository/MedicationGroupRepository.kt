@@ -336,9 +336,6 @@ class MedicationGroupRepository @Inject constructor(
                         earlier
                     }
                 }
-                // Once a plan is archived, its day ending stays. A new plan (no row yet) takes the input.
-                val resolvedDayEndsAtFourAm = existingGroupRow?.takeIf { it.archivedAtEpochMillis != null }?.dayEndsAtFourAm
-                    ?: schedule.dayBoundary.endsAtFourAm
                 // A plan with a past keeps its past option, also one that got its first record as it was edited.
                 val savedIncludePastScheduledSlots =
                     planWithPast?.includePastScheduledSlots ?: includePastScheduledSlots
@@ -376,7 +373,7 @@ class MedicationGroupRepository @Inject constructor(
                         replacedByGroupUuid = existingGroupRow?.replacedByGroupUuid,
                         // Only carried: nothing reads it any more.
                         recreatedFromGroupUuid = existingGroupRow?.recreatedFromGroupUuid,
-                        dayEndsAtFourAm = resolvedDayEndsAtFourAm,
+                        dayEndsAtFourAm = schedule.dayBoundary.endsAtFourAm,
                     ),
                     items = medications.mapIndexed { index, medication ->
                         val preparationType = medication.medicineUuid
@@ -530,14 +527,6 @@ class ArchiveDateAfterTodayException(
     "Medication group $uuid archive date $archivedThroughDate is after maximum archive date $maxArchiveDate."
 )
 
-class ScheduleTimeCountMismatchException : IllegalArgumentException(
-    "Schedule time count cannot change in locked mode."
-)
-
-class ScheduleTimeDuplicateException : IllegalArgumentException(
-    "Schedule times must be unique."
-)
-
 class MedicationGroupAlreadyArchivedException(
     uuid: UUID,
 ) : IllegalStateException("Medication group $uuid is already archived.")
@@ -547,8 +536,8 @@ enum class SaveRefusal {
     /** The plan was deleted while it was being edited. */
     GROUP_DELETED,
 
-    /** The change is to what a plan with records keeps: its start or day ending. */
-    LOCKED_BY_RECORDS,
+    /** The change is to what a plan with records keeps, its start or day ending, or the plan is archived. */
+    LOCKED,
 
     /** The plan's doses can't change while one not due yet is logged. */
     DOSE_LOGGED_AHEAD,
@@ -588,12 +577,13 @@ data class MedicationGroupScheduleInput(
     },
     /** The first moment a slot can fall on; null starts with the whole of [since]. */
     val startAt: LocalDateTime? = null,
-    /** Ignored once the plan has records or is archived; it then keeps its stored day ending. */
+    /** It can't change once the plan has records ([saveRefusal]). */
     val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
 )
 
 /**
  * Why saving [schedule] and [medications] over the plan [saved] is refused, or null when it may be.
+ * An archived one doesn't change at all.
  * A plan with a past ([keepsPast]) keeps its start and its day ending, and its doses can't change
  * while one not due yet is logged ([loggedDoseTimes]): it would be a record of a dose that the plan
  * no longer asks for as it did. Editing ([isEditing]) a plan with no [saved]
@@ -610,11 +600,12 @@ internal fun saveRefusal(
 ): SaveRefusal? = when {
     !isEditing -> null
     saved == null -> SaveRefusal.GROUP_DELETED
+    // The editor saves none, so only one archived as it was edited gets here.
+    saved.archivedAt != null -> SaveRefusal.LOCKED
     !saved.keepsPast(hasRecords) -> null
     // The editor locks these, so only a record that came as it saved gets here.
-    !saved.schedule.areDaysKeptBy(schedule) -> SaveRefusal.LOCKED_BY_RECORDS
+    !saved.schedule.areDaysKeptBy(schedule) -> SaveRefusal.LOCKED
     !saved.isChangedBy(schedule, medications) -> null
-    saved.archivedAt != null -> SaveRefusal.LOCKED_BY_RECORDS
     loggedDoseTimes.any { doseAt -> !doseAt.isBefore(now) } -> SaveRefusal.DOSE_LOGGED_AHEAD
     else -> null
 }
@@ -670,9 +661,9 @@ private fun MedicationGroup.replacesTheLastChangeOf(
 
 /**
  * This schedule with [input]'s days and times. A slot keeps its ID, by which it counts once on the
- * day of a change (PlanTimeline), and an added one starts with the plan: the change itself says
- * from when it has doses. Between daily and weekly, which have their times apart in the editor,
- * the only slot is the only slot.
+ * day of a change (PlanTimeline), and each starts with the plan, whose start is the earliest of
+ * theirs: the change itself says from when they have doses. Between daily and weekly, which have
+ * their times apart in the editor, the only slot is the only slot.
  */
 private fun MedicationGroupSchedule.changedBy(input: MedicationGroupScheduleInput): MedicationGroupSchedule {
     val startsAt = timeSlots.minOf(MedicationGroupScheduleTime::effectiveFrom)
@@ -682,7 +673,7 @@ private fun MedicationGroupSchedule.changedBy(input: MedicationGroupScheduleInpu
         MedicationGroupScheduleTime(
             uuid = saved?.uuid ?: slot.uuid ?: UUID.randomUUID(),
             time = slot.time.withSecond(0).withNano(0),
-            effectiveFrom = saved?.effectiveFrom ?: startsAt,
+            effectiveFrom = startsAt,
         )
     }
     return copy(

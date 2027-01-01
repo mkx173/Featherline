@@ -10,6 +10,9 @@ import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.MedicationGroupMedicationInput
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
+import com.mkx.hrttracker.data.repository.MedicationGroupSaveRefusedException
+import com.mkx.hrttracker.data.repository.SaveRefusal
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.data.repository.MedicationGroupScheduleInput
 import com.mkx.hrttracker.data.repository.toEntity
 import com.mkx.hrttracker.data.repository.toMedicationLogEntryModel
@@ -167,6 +170,58 @@ class PlanRevisionsStorageTest {
         val edited = plans.getGroup(plan.uuid)!!
         assertEquals(listOf(at(8) to 1, at(14) to 1), edited.dosesOn(now.toLocalDate()))
         assertEquals(listOf(at(8) to 1, at(22) to 1), edited.dosesOn(now.toLocalDate().plusDays(1)))
+    }
+
+    /** Nothing of an archived plan changes, with records or none. */
+    @Test
+    fun anArchivedPlanIsNotSavedOver() = runBlocking {
+        for (hasRecord in listOf(false, true)) {
+            val plan = create()
+            if (hasRecord) log(plan.uuid, since.atTime(8, 0), plan.slot(8))
+            plans.archiveGroup(plan.uuid, now = instant(now))
+            val archived = plans.getGroup(plan.uuid)
+            for ((slots, name) in listOf(plan.slots(morning = 9) to "Plan", plan.slots() to "Renamed")) {
+                val failure = runCatching { save(plan.uuid, slots, count = 1, at = now.plusHours(1), name = name) }.exceptionOrNull()
+                assertEquals(SaveRefusal.LOCKED, (failure as? MedicationGroupSaveRefusedException)?.refusal)
+            }
+            assertEquals(archived, plans.getGroup(plan.uuid))
+        }
+    }
+
+    /** A plan that hid its past, with a time added before its first record: taking off the first time leaves its start. */
+    @Test
+    fun aPlanKeepsItsStart_whicheverTimeIsTakenOff() = runBlocking {
+        for (each in listOf(medicine, other)) room.medicineDao().insert(each.toEntity())
+        // Night owl from 01:00, its first medication day the day before; and from 10:00.
+        for ((boundary, start) in listOf(
+            MedicationDayBoundary.FourAm to since.plusDays(1).atTime(1, 0), MedicationDayBoundary.Midnight to since.atTime(10, 0),
+        )) {
+            var uuid: UUID? = null
+            suspend fun plan() = plans.getGroup(uuid!!)!!
+            suspend fun edit(slots: Map<UUID?, LocalTime>, at: LocalDateTime) {
+                uuid = plans.saveGroup(
+                    uuid = uuid, name = "Plan", colorKey = MedicationGroupColorKey.ROSE,
+                    schedule = schedule(slots).copy(startAt = start, dayBoundary = boundary),
+                    medications = listOf(
+                        MedicationGroupMedicationInput(
+                            uuid?.let { plan().medications.single().uuid }, medicine.uuid, MedicationApplicationType.ORAL, DoseInstruction.TabletFraction(1, 1),
+                        ),
+                    ),
+                    includePastScheduledSlots = false, now = instant(at),
+                )
+            }
+            edit(mapOf(null to at(8)), start)
+            edit(mapOf(plan().slot(8) to at(8), null to at(20)), start.plusDays(1).withHour(15))
+            log(uuid!!, since.plusDays(3).atTime(8, 0), plan().slot(8))
+            val before = plan()
+            edit(mapOf(before.slot(20) to at(20)), now)
+            val after = plan()
+            assertEquals(1, after.earlierRevisions.size)
+            assertEquals(start to start.toLocalDate(), after.schedule.pickedStartAt to after.schedule.startDate)
+            fun MedicationGroup.past() = timeline.dosesBetween(since.atStartOfDay(), now).toList()
+            assertEquals(before.past(), after.past())
+            assertEquals(listOf(at(20) to 1), after.dosesOn(now.toLocalDate().plusDays(1)))
+        }
     }
 
     /** The editor shows a stored count it can't edit as 1. Changing another item leaves it as stored. */

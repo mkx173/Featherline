@@ -649,6 +649,7 @@ private fun MedicationGroupEditorScreenContent(
         uiState.isArchived,
         uiState.isEditing,
         uiState.savedPlan,
+        uiState.hasPast,
         uiState.loggedDoseTimes,
         uiState.medications,
         uiState.includePastScheduledSlots,

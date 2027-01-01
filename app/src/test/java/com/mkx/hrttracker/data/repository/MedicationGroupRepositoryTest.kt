@@ -1221,7 +1221,7 @@ class MedicationGroupRepositoryTest {
     }
 
     @Test
-    fun saveGroup_forArchivedGroupWithoutRecords_keepsItsDayEnding() = runTest {
+    fun saveGroup_forArchivedGroupWithoutRecords_isRefused() = runTest {
         val groupUuid = UUID.fromString("9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4")
         coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
             groupUuid = groupUuid,
@@ -1230,9 +1230,11 @@ class MedicationGroupRepositoryTest {
             dayEndsAtFourAm = true,
         )
 
-        val saved = saveWithDayBoundary(uuid = groupUuid, dayBoundary = MedicationDayBoundary.Midnight)
+        val thrown = runCatching {
+            saveWithDayBoundary(uuid = groupUuid, dayBoundary = MedicationDayBoundary.Midnight)
+        }.exceptionOrNull()
 
-        assertEquals(true, saved.dayEndsAtFourAm)
+        assertEquals(SaveRefusal.LOCKED, (thrown as? MedicationGroupSaveRefusedException)?.refusal)
     }
 
     /** Saves a single-time daily plan at 01:00 and returns the group row written. */
