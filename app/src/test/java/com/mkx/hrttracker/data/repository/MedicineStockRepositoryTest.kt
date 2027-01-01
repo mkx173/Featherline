@@ -16,6 +16,7 @@ import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockState
+import com.mkx.hrttracker.model.medication.PlanRevision
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import io.mockk.clearMocks
@@ -118,6 +119,28 @@ class MedicineStockRepositoryTest {
         assertEquals(MedicineStockState.UNTRACKED, projection.state)
         assertEquals(0.0, projection.totalStockUnits, 0.0)
         assertEquals(RunwayProjection.NoSchedule, projection.runway)
+    }
+
+    /** A change ahead drops the medicine: until then its rate and its doses' spacing are the plan's. */
+    @Test
+    fun aMedicineAChangeAheadDrops_keepsItsRateAndInterval() {
+        val medicine = pill(MedicineStock(trackingEnabled = true, unitsRemaining = 30.0))
+        val other = pill(MedicineStock()).copy(uuid = java.util.UUID.randomUUID())
+        val daily = dailyGroup(medicine)
+        val now = clock.instant()
+        val plan = daily.copy(
+            medications = daily.medications.map { it.copy(medicine = other) },
+            earlierRevisions = listOf(
+                com.mkx.hrttracker.model.medication.PlanRevision(
+                    daily.schedule, daily.medications, now.atZone(ZoneId.systemDefault()).toLocalDateTime().plusDays(5),
+                ),
+            ),
+        )
+
+        fun projection(of: Medicine) = repository.projectAll(listOf(of), listOf(plan), now = now).single()
+        assertEquals(repository.projectAll(listOf(medicine), listOf(daily), now = now).single().dosesPerDayMagnitude, projection(medicine).dosesPerDayMagnitude, 0.0)
+        assertEquals(1, projection(medicine).intervalDays)
+        assertEquals("not asked for yet", 0.0, projection(other).dosesPerDayMagnitude, 0.0)
     }
 
     @Test
@@ -292,6 +315,49 @@ class MedicineStockRepositoryTest {
         assertEquals(RunwayProjection.Days(1, LocalDate.of(2026, 1, 2)), projection.runway)
         assertEquals(0.7, projection.maxPerAdministration, 1e-9)
         assertEquals(MedicineStockState.USER_LOW, projection.state)
+    }
+
+    /** Two tablets a dose, changed to one: with three left, the old amount warns only while a dose of it is owed. */
+    @Test
+    fun projectAllWarnsByTheDosesStillOwed_notByWhatAChangedPlanAskedForBefore() {
+        val medicine = pill(MedicineStock(trackingEnabled = true, unitsRemaining = 3.0, warnAtDaysRemaining = 0))
+        fun changedAt(hour: Int, doseAt: Int): MedicationGroup {
+            val before = dailyGroup(medicine, count = 2).let { group ->
+                val schedule = MedicationGroupSchedule(
+                    type = MedicationGroupScheduleType.DAILY, interval = 1, since = LocalDate.of(2025, 12, 1),
+                    weeklyDaysOfWeek = emptySet(), times = listOf(LocalTime.of(doseAt, 0)),
+                )
+                group.copy(schedule = schedule)
+            }
+            return before.copy(
+                medications = before.medications.map { it.copy(count = 1) },
+                earlierRevisions = listOf(PlanRevision(before.schedule, before.medications, LocalDateTime.of(2026, 1, 1, hour, 0))),
+            )
+        }
+        fun projected(group: MedicationGroup, entries: List<com.mkx.hrttracker.model.medication.MedicationLogEntry> = emptyList()) =
+            repository.projectAll(listOf(medicine), listOf(group), entries, now = Instant.parse("2026-01-01T12:00:00Z")).single()
+                .let { it.maxPerAdministration to it.state }
+
+        // Changed before today's dose: two were asked for only yesterday.
+        assertEquals(1.0 to MedicineStockState.HEALTHY, projected(changedAt(hour = 11, doseAt = 20)))
+        // Changed after it: owed until it is logged.
+        val changedAfter = changedAt(hour = 11, doseAt = 8)
+        assertEquals(2.0 to MedicineStockState.IMMINENT, projected(changedAfter))
+        assertEquals(1.0 to MedicineStockState.HEALTHY, projected(changedAfter, listOf(logForToday(changedAfter, medicine).copy(count = 2))))
+    }
+
+    /** Taken off its only plan at 11:00, with today's 08:00 still not logged: nothing uses it after that. */
+    @Test
+    fun projectAllSaysNoScheduleForAMedicineTakenOffItsPlanToday() {
+        val medicine = pill(MedicineStock(trackingEnabled = true, unitsRemaining = 28.0))
+        val before = dailyGroup(medicine)
+        val other = before.medications.single().copy(uuid = UUID(4, 4), medicine = medicine.copy(uuid = UUID(4, 5)))
+        val plan = before.copy(
+            medications = listOf(other),
+            earlierRevisions = listOf(PlanRevision(before.schedule, before.medications + other, LocalDateTime.of(2026, 1, 1, 11, 0))),
+        )
+        val projection = repository.projectAll(listOf(medicine), listOf(plan), now = Instant.parse("2026-01-01T12:00:00Z")).single()
+        assertEquals(RunwayProjection.NoSchedule to MedicineStockState.NO_RUNWAY, projection.runway to projection.state)
     }
 
     @Test

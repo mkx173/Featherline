@@ -25,8 +25,9 @@ import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.isActive
-import com.mkx.hrttracker.model.medication.isScheduledAt
-import com.mkx.hrttracker.model.medication.ownsUnloggedOccurrence
+import com.mkx.hrttracker.model.medication.DoseRecordIndex
+import com.mkx.hrttracker.model.medication.PlannedDose
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
@@ -133,11 +134,10 @@ class PlanBatchAddViewModel @Inject constructor(
         val selectedGroupStartsInFuture = selectedGroup != null &&
                 selectedGroup.schedule.since.isAfter(today)
         val selectedGroupHasTrackedMedicine = selectedGroup != null && run {
-            val groupMedicineUuids = selectedGroup.medications
-                .mapNotNullTo(mutableSetOf()) { medication -> medication.medicine?.uuid }
+            val timeline = selectedGroup.timeline
             projections.any { projection ->
-                projection.medicine.uuid in groupMedicineUuids &&
-                        projection.medicine.stock.trackingEnabled
+                projection.medicine.stock.trackingEnabled &&
+                        timeline.asksForAny { medication -> medication.medicineUuid == projection.medicine.uuid }
             }
         }
         val startDate = selection.startDate ?: selectedGroup?.schedule?.since ?: today
@@ -548,7 +548,7 @@ internal fun buildPlanBatchAddStockPreviewItems(
             medicine = projection.medicine,
             applicationType = entry.applicationType,
             doseInstruction = entry.doseInstruction,
-            medicationCount = group?.medications
+            medicationCount = group?.timeline?.doseNamed(entry.scheduleTimeUuid, entry.plannedAt())?.medications
                 ?.filter { medication ->
                     medication.medicineUuid == entry.medicineUuid &&
                             medication.applicationType == entry.applicationType &&
@@ -563,6 +563,10 @@ internal fun buildPlanBatchAddStockPreviewItems(
         )
     }
 }
+
+/** When its dose was due; a record from before the plan's start holds only when it was taken, which is the same. */
+private fun MedicationLogEntryInput.plannedAt(): LocalDateTime =
+    scheduledFor ?: appliedAt.atZone(ZoneId.of(appliedAtTimeZoneId)).toLocalDateTime()
 
 internal fun buildPlanBatchAddEntries(
     group: MedicationGroup,
@@ -604,55 +608,23 @@ internal fun buildPlanBatchAddEntryPlan(
         return PlanBatchAddEntryPlan()
     }
 
-    // Pre-start occurrences are saved as manual rows, which aren't matched: a rerun over a
+    // Doses before the plan's start are saved as manual rows, which aren't matched: a rerun over a
     // range before the plan's start adds them again (F9).
 
-    // A slot's records share its calendar date (isEntryForPlanSlot), so each occurrence reads
-    // only its own date's, not every record.
-    val planRecordsByDate = existingEntries
-        .filter { entry -> entry.sourceGroupUuid == group.uuid }
-        .groupBy { entry -> entry.scheduledFor?.toLocalDate() }
-    val signatureCount = group.medications.distinctBy(MedicationSignature::fromGroupMedication).size
+    val recordIndex = DoseRecordIndex(existingEntries)
 
     val nowInstant = now.instantAsOf(clockNow, zoneId)
     val entries = mutableListOf<MedicationLogEntryInput>()
     var skippedEntryCount = 0
 
-    buildPlanBatchAddOccurrences(
-        schedule = group.schedule,
-        startDate = startDate,
-        endDate = endDate,
-    ).forEach { occurrence ->
-        if (occurrence.atZone(zoneId).toInstant().isAfter(nowInstant)) {
-            return@forEach
-        }
-        val scheduleTime = group.schedule.timeSlots.firstOrNull { slot ->
-            slot.time == occurrence.toLocalTime()
-        } ?: return@forEach
-        // An occurrence before the plan's own start is saved as a record not from a plan, on its calendar day.
-        val isBeforePlanStart = medicationDay(occurrence, group.schedule.dayBoundary).isBefore(group.schedule.since)
-        if (!isBeforePlanStart && !group.ownsUnloggedOccurrence(scheduleTime, occurrence)) {
-            return@forEach
-        }
+    fun PlannedDose.isInTheFuture(): Boolean = scheduledFor.atZone(zoneId).toInstant().isAfter(nowInstant)
 
-        if (!isBeforePlanStart) {
-            // A partly logged time gets only what it misses, as saveBackfillEntries trims it.
-            val missing = buildMissingScheduledLogEntries(
-                group = group,
-                slot = MedicationReminderSlot(group.uuid, occurrence, scheduleTime.uuid),
-                entries = planRecordsByDate[occurrence.toLocalDate()].orEmpty(),
-                appliedAt = occurrence.atZone(zoneId).toInstant(),
-                zoneId = zoneId,
-            )
-            entries += missing
-            // One entry per signature with something missing; the rest are logged.
-            skippedEntryCount += signatureCount - missing.size
-            return@forEach
-        }
-
+    // A dose before the plan's own start is saved as a record not from a plan, on its calendar day.
+    for (dose in group.timeline.dosesBeforeStart(from = startDate, through = endDate)) {
+        if (dose.isInTheFuture()) continue
         // A time in a spring-forward gap is saved at the shifted time.
-        val appliedAt = occurrence.atZone(zoneId)
-        group.medications.forEach { medication ->
+        val appliedAt = dose.scheduledFor.atZone(zoneId)
+        dose.medications.forEach { medication ->
             entries += MedicationLogEntryInput(
                 medicineUuid = medication.medicineUuid,
                 applicationType = medication.applicationType,
@@ -670,40 +642,25 @@ internal fun buildPlanBatchAddEntryPlan(
         }
     }
 
+    for (dose in group.timeline.dosesOn(from = startDate, through = endDate)) {
+        if (dose.isInTheFuture()) continue
+        // A partly logged time gets only what it misses, as saveBackfillEntries trims it.
+        val missing = buildMissingScheduledLogEntries(
+            group = group,
+            slot = MedicationReminderSlot(dose.planUuid, dose.scheduledFor, dose.scheduleTimeUuid),
+            entries = recordIndex.near(dose),
+            appliedAt = dose.scheduledFor.atZone(zoneId).toInstant(),
+            zoneId = zoneId,
+        )
+        entries += missing
+        // One entry per signature with something missing; the rest are logged.
+        skippedEntryCount += dose.medications.distinctBy(MedicationSignature::fromGroupMedication).size - missing.size
+    }
+
     return PlanBatchAddEntryPlan(
         entries = entries,
         skippedEntryCount = skippedEntryCount,
     )
-}
-
-internal fun buildPlanBatchAddOccurrences(
-    schedule: MedicationGroupSchedule,
-    startDate: LocalDate,
-    endDate: LocalDate,
-): List<LocalDateTime> {
-    if (startDate.isAfter(endDate) || schedule.times.isEmpty()) {
-        return emptyList()
-    }
-
-    val sortedTimes = schedule.times.sorted()
-    val result = mutableListOf<LocalDateTime>()
-    // A medication day can reach into the next civil day's early hours.
-    val lastCalendarDate = endDate.plusDays(1)
-    var currentDate = startDate
-    while (!currentDate.isAfter(lastCalendarDate)) {
-        sortedTimes.forEach { time ->
-            val occurrence = LocalDateTime.of(currentDate, time)
-            if (!schedule.isScheduledAt(occurrence, allowBeforeSince = true)) {
-                return@forEach
-            }
-            val day = medicationDay(occurrence, schedule.dayBoundary)
-            if (!day.isBefore(startDate) && !day.isAfter(endDate)) {
-                result += occurrence
-            }
-        }
-        currentDate = currentDate.plusDays(1)
-    }
-    return result
 }
 
 /** Batch add's today, range defaults and picker maximum follow the selected plan's own day ending. */

@@ -666,6 +666,8 @@ internal fun OnboardingScreen(
                 drawBehindNavigationBar = true,
                 viewModel = editorViewModel,
                 unsavedChangesUntilDisposed = true,
+                // Only for a plan with records, and the one made here is new.
+                onErrorMessage = {},
                 // Onboarding has no medicine catalog yet, so we skip the
                 // (necessarily empty) medicine manager and open the
                 // create-medicine-and-dose sheet directly.

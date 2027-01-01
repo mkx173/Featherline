@@ -46,7 +46,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -61,15 +60,15 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,7 +98,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.components.HrtTextField
-import com.mkx.hrttracker.data.repository.SaveRefusal
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
@@ -108,8 +106,9 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.instantAsOf
-import com.mkx.hrttracker.model.medication.occurrencesFrom
-import com.mkx.hrttracker.model.medication.ownedOccurrencesFrom
+import com.mkx.hrttracker.model.medication.PlannedDose
+import com.mkx.hrttracker.model.medication.draftTimeline
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.reminder.shouldShowNotificationPermissionRecoveryToast
@@ -121,7 +120,6 @@ import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.ExactAlarmSheet
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
-import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.HrtSectionHeader
@@ -147,7 +145,6 @@ import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.dateLabelFormatter
-import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.medicationGroupScheduleDateFormatter
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
@@ -176,6 +173,8 @@ fun MedicationGroupEditorScreen(
     // Onboarding hosts the editor outside the back stack, in its own composition, so its
     // unsaved changes go with that rather than with a back-stack entry.
     unsavedChangesUntilDisposed: Boolean = false,
+    /** Shows a message of its own in the host's snackbar, which has room for it. */
+    onErrorMessage: (String) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val navigateBackAskingFirst = unsavedChangesBack(
@@ -439,6 +438,7 @@ fun MedicationGroupEditorScreen(
             )
         },
         onSaveMedicationGroupResultConsumed = viewModel::consumeSaveMedicationGroupResult,
+        onErrorMessage = onErrorMessage,
         onDeleteRelatedEntriesClick = viewModel::showDeleteRelatedEntriesConfirmation,
         onDeleteRelatedEntriesDismiss = viewModel::dismissDeleteRelatedEntriesConfirmation,
         onDeleteRelatedEntriesConfirm = viewModel::deleteRelatedEntries,
@@ -495,11 +495,10 @@ private fun MedicationGroupEditorScreenContent(
     onWeeklyIntervalChange: (String) -> Unit,
     onWeeklyDayChange: (DayOfWeek) -> Unit,
     onWeeklyResetDaysOfWeek: () -> Unit,
-    // Null when taken, else why it was refused: the picker then stays open.
-    onWeeklyTimeChange: (LocalTime) -> SaveRefusal?,
+    onWeeklyTimeChange: (LocalTime) -> Unit,
     onDailyIntervalChange: (String) -> Unit,
     onAddDailyTime: (LocalTime) -> Unit,
-    onDailyTimeChange: (String, LocalTime) -> SaveRefusal?,
+    onDailyTimeChange: (String, LocalTime) -> Unit,
     onRemoveDailyTime: (String) -> Unit,
     onAddMedication: () -> Unit,
     onMedicationClick: (String) -> Unit,
@@ -517,6 +516,7 @@ private fun MedicationGroupEditorScreenContent(
     onSaveMedicationClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveMedicationGroupResultConsumed: () -> Unit,
+    onErrorMessage: (String) -> Unit = {},
     onDeleteRelatedEntriesClick: () -> Unit,
     onDeleteRelatedEntriesDismiss: () -> Unit,
     onDeleteRelatedEntriesConfirm: () -> Unit,
@@ -583,17 +583,9 @@ private fun MedicationGroupEditorScreenContent(
         stringResource(R.string.delete_group_related_records_disabled)
     val saveMedicationGroupFailureMessage =
         stringResource(R.string.save_medication_group_failure)
-    val loggedDoseBeforeStartMessage =
-        stringResource(R.string.group_schedule_time_moves_logged_dose_before_start)
-    // The picker checks the time picked. Only a retime that moves a logged dose before the
-    // start is refused there; the other refusals need a record or a deletion that came first,
-    // which the picker lets through to Save, so they only fail plainly.
-    val showTimeRefusal = { refusal: SaveRefusal ->
-        if (refusal == SaveRefusal.LOGGED_DOSE_BEFORE_START) {
-            Toast.makeText(context, loggedDoseBeforeStartMessage, Toast.LENGTH_LONG).show()
-        } else {
-            Toast.makeText(context, saveMedicationGroupFailureMessage, Toast.LENGTH_SHORT).show()
-        }
+    // At least the one that the save found, if the editor hasn't seen it yet.
+    val doseLoggedAheadMessage = uiState.currentOrFuturePlannedSlotCount.coerceAtLeast(1).let { count ->
+        pluralStringResource(R.plurals.save_medication_group_current_or_future_planned_slots_block, count, count)
     }
     val archiveMedicationGroupFailureMessage =
         stringResource(R.string.archive_medication_group_failure)
@@ -619,7 +611,6 @@ private fun MedicationGroupEditorScreenContent(
     // keep the save button visually normal; the click handler no-ops via
     // shouldDisableMedicationGroupEditorSaveAction below.
     val canSave = hasSaveableMedicationGroupContent(uiState) &&
-            !uiState.scheduleTimeOrderError &&
             !uiState.isArchived
     val shouldUseArchivedPresentation = shouldUseArchivedMedicationGroupEditorPresentation(
         uiState = uiState,
@@ -631,18 +622,7 @@ private fun MedicationGroupEditorScreenContent(
         uiState = uiState,
         isNewGroupCreationFlow = isNewGroupCreationFlow,
     )
-    val shouldSuppressLockedStateDuringGeneratedHistorySave =
-        shouldSuppressMedicationGroupEditorLockedStateDuringGeneratedHistorySave(
-            uiState = uiState,
-            isNewGroupCreationFlow = isNewGroupCreationFlow,
-        )
-    val shouldRenderLockedState =
-        uiState.isLocked && !shouldSuppressLockedStateDuringGeneratedHistorySave
-    val shouldShowLockedTimeChangeNote = shouldShowLockedScheduleTimeNote(uiState)
-    val areFieldsRenderedLocked = shouldRenderLockedState || uiState.isArchived
-    // Any record locks night owl, so the banner shows for unplanned records too.
-    val shouldShowLockedBanner = uiState.isEditing && !uiState.isArchived &&
-            uiState.relatedEntryCount > 0 && !shouldSuppressLockedStateDuringGeneratedHistorySave
+    val areFieldsRenderedLocked = uiState.isArchived
     val openMedicationEditor = remember(
         focusManager,
         keyboardController,
@@ -674,7 +654,10 @@ private fun MedicationGroupEditorScreenContent(
     val upcomingOccurrences = remember(
         uiState.isArchived,
         uiState.isEditing,
-        uiState.isLocked,
+        uiState.savedPlan,
+        uiState.hasPast,
+        uiState.loggedDoseTimes,
+        uiState.medications,
         uiState.includePastScheduledSlots,
         uiState.originalIncludePastScheduledSlots,
         uiState.scheduleType,
@@ -747,11 +730,14 @@ private fun MedicationGroupEditorScreenContent(
 
     LaunchedEffect(uiState.saveMedicationGroupResult) {
         when (uiState.saveMedicationGroupResult) {
-            // A refused Save comes from a race (a dose logged mid-edit, the plan deleted, or a
-            // draft the picker let through after one): rare, so it only says it failed.
+            SaveMedicationGroupResult.DOSE_LOGGED_AHEAD -> {
+                // Not a toast, which cuts it off after two lines.
+                onErrorMessage(doseLoggedAheadMessage)
+                onSaveMedicationGroupResultConsumed()
+            }
+
+            // The plan deleted while it was edited is rare, so it too only says it failed.
             SaveMedicationGroupResult.FAILURE,
-            SaveMedicationGroupResult.LOCKED_BY_RECORDS,
-            SaveMedicationGroupResult.LOGGED_DOSE_BEFORE_START,
             SaveMedicationGroupResult.GROUP_DELETED -> {
                 Toast.makeText(
                     context,
@@ -848,7 +834,8 @@ private fun MedicationGroupEditorScreenContent(
     pendingWeeklyTime?.let { initialWeeklyTime ->
         TimePickerModal(
             onTimeSelected = { selectedTime ->
-                pickedTimeCloses(onWeeklyTimeChange(selectedTime), showTimeRefusal)
+                onWeeklyTimeChange(selectedTime)
+                true
             },
             onDismiss = { pendingWeeklyTime = null },
             initialTime = initialWeeklyTime,
@@ -886,10 +873,8 @@ private fun MedicationGroupEditorScreenContent(
                     Toast.makeText(context, duplicateDailyTimeMessage, Toast.LENGTH_SHORT).show()
                     false
                 } else {
-                    pickedTimeCloses(
-                        onDailyTimeChange(dailyTimeEdit.localId, normalizedSelectedTime),
-                        showTimeRefusal,
-                    )
+                    onDailyTimeChange(dailyTimeEdit.localId, normalizedSelectedTime)
+                    true
                 }
             },
             onDismiss = { pendingDailyTimeEdit = null },
@@ -1423,18 +1408,6 @@ private fun MedicationGroupEditorScreenContent(
                 item(key = "page-title") {
                     PageTitle(text = pageTitleText, state = pageTitle, bottomPadding = 0.dp)
                 }
-                if (shouldShowLockedBanner) {
-                    item {
-                        SupportMessageListItem(
-                            text = stringResource(R.string.group_locked_banner),
-                            painter = painterResource(R.drawable.ic_calendar_lock),
-                            leadingIconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            titleColor = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                    }
-                }
-
                 item {
                     MedicationGroupNameField(
                         groupName = uiState.groupName,
@@ -1476,7 +1449,7 @@ private fun MedicationGroupEditorScreenContent(
                                             patchWearHours = medication.patchWearHours,
                                             // Null onClick drops the ripple on
                                             // medication cards while the group is
-                                            // archived / locked, since tapping does
+                                            // archived, since tapping does
                                             // nothing in that state.
                                             onClick = if (medicationEditable) {
                                                 { openMedicationEditor(medication.localId) }
@@ -1575,6 +1548,7 @@ private fun MedicationGroupEditorScreenContent(
                             sinceDate = uiState.sinceDate,
                             startsNow = uiState.startsNow,
                             start = uiState.scheduleStartAt(resolvedOccurrenceReferenceTime),
+                            effectiveFrom = uiState.effectiveFrom,
                             dateFormatter = dateFormatter,
                             timeFormatter = timeFormatter,
                             onDateClick = { pendingSinceDate = uiState.sinceDate },
@@ -1585,8 +1559,8 @@ private fun MedicationGroupEditorScreenContent(
                             },
                             pastScheduleSelectorState = pastScheduleSelectorState,
                             onPastScheduleOptionSelected = onPastScheduleOptionSelected,
-                            enabled = !areFieldsRenderedLocked,
-                            shapeLocked = areFieldsRenderedLocked,
+                            enabled = !areFieldsRenderedLocked && !uiState.areDaysLocked,
+                            shapeLocked = areFieldsRenderedLocked || uiState.areDaysLocked,
                         )
                     }
                 }
@@ -1618,7 +1592,7 @@ private fun MedicationGroupEditorScreenContent(
                         }
                         // Disabled, not hidden, once the plan has any record or is archived.
                         val dayEndsAtFourAm = uiState.medicationDayBoundary.endsAtFourAm
-                        val dayBoundaryEnabled = uiState.canEditDayBoundary
+                        val dayBoundaryEnabled = !uiState.areDaysLocked
                         val dayEndingItem: @Composable (Int, Int) -> Unit = { index, count ->
                             PreferenceSegmentedListItem(
                                 title = stringResource(R.string.settings_medication_day_ends_at_four_am),
@@ -1671,7 +1645,6 @@ private fun MedicationGroupEditorScreenContent(
                                 intervalEnabled = !areFieldsRenderedLocked,
                                 daySelectionEnabled = !areFieldsRenderedLocked,
                                 timeEditEnabled = !uiState.isArchived,
-                                showLockedTimeNote = shouldShowLockedTimeChangeNote,
                                 shapeLocked = areFieldsRenderedLocked,
                                 dayEndingItem = dayEndingItem,
                             )
@@ -1696,7 +1669,6 @@ private fun MedicationGroupEditorScreenContent(
                                 intervalEnabled = !areFieldsRenderedLocked,
                                 addRemoveTimeEnabled = !areFieldsRenderedLocked,
                                 timeEditEnabled = !uiState.isArchived,
-                                showLockedTimeNote = shouldShowLockedTimeChangeNote,
                                 shapeLocked = areFieldsRenderedLocked,
                                 dayEndingItem = dayEndingItem,
                             )
@@ -1879,7 +1851,6 @@ private fun MedicationGroupEditorScreenContent(
             onDecreaseCountClick = onDecreaseEditingMedicationCount,
             onIncreaseCountClick = onIncreaseEditingMedicationCount,
             extraContent = {
-                // A locked plan's items keep their wear time: a new one takes a new plan.
                 if (showsPatchWear) {
                     PatchWearCard(
                         modifier = Modifier.padding(top = dimensionResource(R.dimen.padding_small)),
@@ -1922,18 +1893,18 @@ internal fun buildMedicationGroupEditorUpcomingOccurrences(
     if (limit <= 0) {
         return emptyList()
     }
-    val schedule = uiState.toEditorSchedule(start)
+    val timeline = uiState.planOnceSaved(start)?.timeline ?: uiState.toEditorSchedule(start).draftTimeline()
     val startInstant = start.instantAsOf(clockNow, zoneId)
-    return schedule
+    return timeline
         // Between instants, as Plan's list: from a day back (each slot bounded by the
-        // effectiveFrom the save writes, as ownsUnloggedOccurrence), since a dose the clocks
+        // effectiveFrom the save writes), since a dose the clocks
         // skipped comes after its wall time, and one on a repeated hour's first pass has passed on
         // its second.
-        .ownedOccurrencesFrom(start = start.minusDays(1))
-        .map { (_, occurrence) -> occurrence }
+        .dosesFrom(start.minusDays(1))
+        .map(PlannedDose::scheduledFor)
         .filterNot { occurrence -> occurrence.atZone(zoneId).toInstant().isBefore(startInstant) }
         // By instant, not wall time: at most a day's times are out of place across a spring-forward gap.
-        .take(limit + schedule.timeSlots.size)
+        .take(limit + timeline.mostDosesADay)
         .sortedBy { occurrence -> occurrence.atZone(zoneId).toInstant() }
         .take(limit)
         .toList()
@@ -1950,7 +1921,7 @@ private fun MedicationGroupEditorUiState.toEditorSchedule(now: LocalDateTime): M
             when {
                 includePastScheduledSlots -> scheduleStartLocal
                 didBackfillModeChange -> maxOf(now, scheduleStartLocal)
-                savedEffectiveFrom != null && (isLocked || unchangedTime) ->
+                savedEffectiveFrom != null && unchangedTime ->
                     maxOf(minOf(savedEffectiveFrom, now), scheduleStartLocal)
                 else -> maxOf(now, scheduleStartLocal)
             }
@@ -2123,20 +2094,10 @@ internal fun shouldDisableMedicationGroupEditorSaveAction(
 ): Boolean {
     return !hasSaveableMedicationGroupContent(uiState) ||
             uiState.isArchived ||
-            uiState.scheduleTimeOrderError ||
             uiState.isSaved ||
             uiState.isFinishingAfterSave ||
             uiState.isDeleted ||
             uiState.isFinishingAfterDeleteOrArchive
-}
-
-/**
- * Whether a schedule time picker closes on a confirmed time: one the save would refuse
- * ([refusal]) keeps it open with the reason, as a duplicate time does.
- */
-internal fun pickedTimeCloses(refusal: SaveRefusal?, showRefusal: (SaveRefusal) -> Unit): Boolean {
-    refusal?.let(showRefusal)
-    return refusal == null
 }
 
 internal fun runArchiveConfirmationAction(
@@ -2225,7 +2186,7 @@ internal fun resolvePastScheduleSelectorState(
 ): PastScheduleSelectorUiState {
     val pastScheduleOptionsEnabled = uiState.canEditBackfillOption
     // Generating records only happens at save time, so a group that can't edit
-    // its past schedule anymore (locked/archived) never offers it.
+    // its past schedule anymore (one with records, or archived) never offers it.
     val showGeneratePastRecordsOption = pastScheduleOptionsEnabled &&
             shouldShowGeneratePastScheduledSlotRecordsOption(
                 uiState = uiState,
@@ -2251,9 +2212,9 @@ internal fun shouldShowPastScheduleSection(
     // A plan with records can't change its past schedule anymore, so the card
     // is hidden rather than shown disabled. An
     // existing plan waits for its entries so the card doesn't flash in before
-    // they lock it.
+    // they hide it.
     val isUnlocked = (!uiState.isEditing || uiState.areEntriesLoaded) &&
-            uiState.relatedEntryCount == 0 &&
+            !uiState.hasPast &&
             uiState.plannedEntryCount == 0
     return !uiState.isArchived &&
             isUnlocked &&
@@ -2284,14 +2245,18 @@ internal fun hasPastScheduleOptionWindow(
 ): Boolean {
     if (uiState.startsNow) return false
     val start = uiState.scheduleStartAt(referenceTime)
-    val schedule = uiState.toEditorSchedule(referenceTime)
+    // Every dose from the start, whichever of them the save keeps.
+    val schedule = uiState.toEditorSchedule(referenceTime).let { schedule ->
+        schedule.copy(timeSlots = schedule.timeSlots.map { slot -> slot.copy(effectiveFrom = start) })
+    }
     val referenceInstant = referenceTime.instantAsOf(clockNow, zoneId)
     // Between instants: a dose in a spring-forward gap comes after later wall times on the same
     // day, so scan past a single day's slots rather than stopping at the first wall time.
     return schedule
-        .occurrencesFrom(start = start)
+        .draftTimeline()
+        .dosesFrom(start)
         .take(schedule.times.size + 1)
-        .any { occurrence -> occurrence.atZone(zoneId).toInstant().isBefore(referenceInstant) }
+        .any { dose -> dose.scheduledFor.atZone(zoneId).toInstant().isBefore(referenceInstant) }
 }
 
 private data class DailyTimeEditRequest(

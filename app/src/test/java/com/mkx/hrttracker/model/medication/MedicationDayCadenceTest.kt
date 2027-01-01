@@ -4,7 +4,6 @@ import com.mkx.hrttracker.reminder.MedicationReminderPlan
 import com.mkx.hrttracker.reminder.buildNextMedicationReminderPlans
 import com.mkx.hrttracker.ui.plan.MedicationGroupEditorUiState
 import com.mkx.hrttracker.ui.plan.buildNextOccurrencesByGroup
-import com.mkx.hrttracker.ui.plan.buildPlanBatchAddOccurrences
 import com.mkx.hrttracker.ui.plan.editorStateWithResetWeeklyDaysOfWeek
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.timeOfDayOrder
@@ -168,10 +167,8 @@ class MedicationDayCadenceTest {
 
         assertEquals(
             listOf(LocalDateTime.of(2026, 10, 19, 2, 0)),
-            schedule.nextOccurrencesFrom(
-                start = LocalDateTime.of(2026, 10, 19, 1, 32),
-                limit = 1,
-            ),
+            schedule.draftTimeline().dosesFrom(LocalDateTime.of(2026, 10, 19, 1, 32))
+                .take(1).map(PlannedDose::scheduledFor).toList(),
         )
     }
 
@@ -198,58 +195,15 @@ class MedicationDayCadenceTest {
                 LocalDateTime.of(2026, 10, 19, 2, 0),
                 LocalDateTime.of(2026, 10, 21, 2, 0),
             ),
-            buildPlanBatchAddOccurrences(
-                schedule = group.schedule,
-                startDate = since,
-                endDate = since.plusDays(2),
-            ),
+            group.timeline.dosesOn(since, since.plusDays(2)).map(PlannedDose::scheduledFor),
         )
-    }
-
-    @Test
-    fun theHorizonlessOccurrencesAgreeWithTheWindowedOnes() {
-        // Cadences, both day endings, a start mid-week and a slot that starts later.
-        val groups = listOf(1, 2, 3).flatMap { interval ->
-            listOf(fourAm, midnight).flatMap { boundary ->
-                listOf(
-                    group(MedicationGroupScheduleType.DAILY, interval, listOf(LocalTime.of(2, 0), LocalTime.of(21, 0)), dayBoundary = boundary),
-                    group(
-                        MedicationGroupScheduleType.WEEKLY,
-                        interval,
-                        listOf(LocalTime.of(1, 0), LocalTime.of(9, 0)),
-                        weeklyDays = setOf(DayOfWeek.MONDAY, DayOfWeek.SATURDAY),
-                        dayBoundary = boundary,
-                    ),
-                )
-            }
-        }.map { group ->
-            group.copy(
-                schedule = group.schedule.copy(
-                    timeSlots = group.schedule.timeSlots.mapIndexed { index, slot ->
-                        if (index == 0) slot.copy(effectiveFrom = LocalDateTime.of(2026, 11, 3, 12, 0)) else slot
-                    },
-                ),
-            )
-        }
-        listOf(LocalDateTime.of(2026, 10, 10, 0, 0), LocalDateTime.of(2026, 10, 25, 1, 30)).forEach { start ->
-            groups.forEach { group ->
-                val windowEnd = start.toLocalDate().plusDays(60)
-                assertEquals(
-                    group.nextOccurrencesInPlanWindowFrom(start, limit = Int.MAX_VALUE, lookaheadDays = 60),
-                    group.occurrencesInPlanWindowFrom(start)
-                        .takeWhile { occurrence -> !occurrence.scheduledFor.toLocalDate().isAfter(windowEnd) }
-                        .toList(),
-                )
-            }
-        }
     }
 
     private fun slots(
         group: MedicationGroup,
         date: LocalDate,
     ): List<LocalDateTime> {
-        return group.scheduledSlotsInPlanWindow(date, zone)
-            .map(MedicationGroupSlotKey::scheduledFor)
+        return group.timeline.dosesOn(date).map(PlannedDose::scheduledFor)
     }
 
     private fun group(

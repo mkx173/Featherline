@@ -17,6 +17,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
+import com.mkx.hrttracker.model.medication.PlanRevision
 import com.mkx.hrttracker.model.medication.testInstant
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicine
@@ -202,6 +203,37 @@ class ReminderDeliveryRaceTest {
 
         assertEquals(1, audiblePosts.size)
         assertEquals(mapOf<UUID, Instant?>(planA.uuid to testInstant(nine.plusDays(1))), stored)
+    }
+
+    /** DoseAlarmDelivery, AlertsStopAtTheirCap: an alarm in flight rings by the plan as the editor has just saved it. */
+    @Test
+    fun aPlanChangedWhileItsAlarmIsInFlight_ringsNoDoseItNoLongerHas() = runTest {
+        fun MedicationGroupSchedule.at(vararg times: LocalTime) = copy(
+            times = times.toList(),
+            timeSlots = times.mapIndexed { index, time -> timeSlots.first().copy(uuid = UUID(7, index.toLong()), time = time) },
+        )
+        // The 09:00 alarm leaves AlarmManager; before its receiver runs, 09:00 is moved to 10:00.
+        stored[planA.uuid] = testInstant(nine)
+        groups = listOf(planA.copy(schedule = planA.schedule.at(LocalTime.of(10, 0))))
+        deliver(planA, armedFor = nine, now = justAfterNine)
+        assertEquals(0, audiblePosts.size + silentPosts.size)
+        assertEquals(mapOf<UUID, Instant?>(planA.uuid to testInstant(nine.plusHours(1))), stored)
+
+        // With records, 09:00 missed and its 09:15 repeat in flight: tonight's 20:00 is moved to 09:10,
+        // which comes after 09:00 and so ends its repeats.
+        val before = planA.copy(schedule = planA.schedule.at(LocalTime.of(9, 0), LocalTime.of(20, 0)))
+        groups = listOf(
+            before.copy(
+                schedule = before.schedule.at(LocalTime.of(9, 0), LocalTime.of(9, 10)),
+                earlierRevisions = listOf(PlanRevision(before.schedule, before.medications, until = nine.plusMinutes(15))),
+            )
+        )
+        clock = testInstant(nine.plusMinutes(16))
+        stored[planA.uuid] = testInstant(nine.plusMinutes(15))
+        deliver(planA, armedFor = nine.plusMinutes(15), now = nine.plusMinutes(16))
+        assertEquals(0, audiblePosts.size + silentPosts.size)
+        // The moved dose's own repeat is next.
+        assertEquals(mapOf<UUID, Instant?>(planA.uuid to testInstant(nine.plusMinutes(25))), stored)
     }
 
     /** A delivery is identified by its instant: an old alarm after a zone change posts nothing. */

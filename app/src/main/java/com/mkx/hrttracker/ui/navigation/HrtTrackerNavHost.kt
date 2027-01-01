@@ -2016,6 +2016,7 @@ fun HrtTrackerNavHost(
                             },
                             openedFromArchivedGroupsPage = openedFromArchivedGroupsPage,
                             viewModel = groupEditorViewModel,
+                            onErrorMessage = showErrorMessage,
                             // The screen still asks the host to "open the picker"
                             // with a slot localId; the host now navigates to the
                             // manager with a slotResultKey so the manager hosts the

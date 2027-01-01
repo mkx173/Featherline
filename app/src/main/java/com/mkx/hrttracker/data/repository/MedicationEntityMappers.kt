@@ -24,6 +24,13 @@ import com.mkx.hrttracker.model.medication.isValidPatchRemoval
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
 import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.data.local.MedicationGroupEntity
+import com.mkx.hrttracker.data.local.MedicationGroupRevisionEntity
+import com.mkx.hrttracker.data.local.MedicationGroupRevisionItemEntity
+import com.mkx.hrttracker.data.local.MedicationGroupRevisionScheduleTimeEntity
+import com.mkx.hrttracker.data.local.MedicationGroupRevisionWithItemsEntity
+import com.mkx.hrttracker.data.local.MedicationGroupWeeklyDayEntity
+import com.mkx.hrttracker.model.medication.PlanRevision
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -73,6 +80,74 @@ internal fun MedicationGroupWithItemsEntity.toMedicationGroupModel(
         includePastScheduledSlots = group.includePastScheduledSlots,
         replacedByGroupUuid = group.replacedByGroupUuid?.let(UUID::fromString),
         recreatedFromGroupUuid = group.recreatedFromGroupUuid?.let(UUID::fromString),
+        earlierRevisions = revisions.sortedBy { it.revision.position }.map { earlier ->
+            PlanRevision(
+                schedule = earlier.scheduleOf(group),
+                medications = earlier.items.map(MedicationGroupRevisionItemEntity::item)
+                    .sortedBy(MedicationGroupItemEntity::sortOrder)
+                    .map { item -> item.toMedicationGroupMedicationModel(medicinesByUuid) },
+                until = LocalDateTime.parse(earlier.revision.untilLocalIso),
+            )
+        },
+    )
+}
+
+private fun MedicationGroupRevisionWithItemsEntity.scheduleOf(group: MedicationGroupEntity): MedicationGroupSchedule =
+    MedicationGroupWithItemsEntity(
+        group = group.copy(
+            scheduleType = revision.scheduleType,
+            scheduleInterval = revision.scheduleInterval,
+            scheduleSinceEpochDay = revision.scheduleSinceEpochDay,
+        ),
+        items = emptyList(),
+        scheduleTimes = scheduleTimes.map(MedicationGroupRevisionScheduleTimeEntity::scheduleTime),
+        weeklyDays = revision.weeklyDays.split(',').filter(String::isNotEmpty)
+            .map { day -> MedicationGroupWeeklyDayEntity(groupUuid = group.uuid, dayOfWeek = day.toInt()) },
+    ).toScheduleModel()
+
+/** What this plan's own rows ask for, as the revision in force until [until], after those it has. */
+/** This revision, over by [now] at the latest. */
+internal fun MedicationGroupRevisionWithItemsEntity.endedBy(now: LocalDateTime): MedicationGroupRevisionWithItemsEntity =
+    copy(revision = revision.copy(untilLocalIso = minOf(LocalDateTime.parse(revision.untilLocalIso), now).toString()))
+
+internal fun MedicationGroupWithItemsEntity.asRevision(until: LocalDateTime): MedicationGroupRevisionWithItemsEntity =
+    revisionEntity(
+        groupUuid = group.uuid,
+        position = (revisions.maxOfOrNull { earlier -> earlier.revision.position } ?: -1) + 1,
+        until = until,
+        scheduleType = group.scheduleType,
+        scheduleInterval = group.scheduleInterval,
+        scheduleSinceEpochDay = group.scheduleSinceEpochDay,
+        weeklyDays = weeklyDays.map(MedicationGroupWeeklyDayEntity::dayOfWeek),
+        items = items,
+        scheduleTimes = scheduleTimes,
+    )
+
+internal fun revisionEntity(
+    groupUuid: String,
+    position: Int,
+    until: LocalDateTime,
+    scheduleType: String,
+    scheduleInterval: Int,
+    scheduleSinceEpochDay: Long,
+    weeklyDays: List<Int>,
+    items: List<MedicationGroupItemEntity>,
+    scheduleTimes: List<MedicationGroupScheduleTimeEntity>,
+): MedicationGroupRevisionWithItemsEntity {
+    val revisionUuid = UUID.randomUUID().toString()
+    return MedicationGroupRevisionWithItemsEntity(
+        revision = MedicationGroupRevisionEntity(
+            uuid = revisionUuid,
+            groupUuid = groupUuid,
+            position = position,
+            untilLocalIso = until.toString(),
+            scheduleType = scheduleType,
+            scheduleInterval = scheduleInterval,
+            scheduleSinceEpochDay = scheduleSinceEpochDay,
+            weeklyDays = weeklyDays.sorted().joinToString(","),
+        ),
+        items = items.map { item -> MedicationGroupRevisionItemEntity(revisionUuid, item) },
+        scheduleTimes = scheduleTimes.map { time -> MedicationGroupRevisionScheduleTimeEntity(revisionUuid, time) },
     )
 }
 
@@ -158,7 +233,7 @@ internal suspend fun HrtTrackerDatabase.resolveMedicinesForGroups(
     groups: List<MedicationGroupWithItemsEntity>,
 ): Map<String, Medicine> {
     val medicineUuids = groups
-        .flatMap { group -> group.items }
+        .flatMap { group -> group.items + group.revisions.flatMap { it.items.map(MedicationGroupRevisionItemEntity::item) } }
         .mapNotNull(MedicationGroupItemEntity::medicineUuid)
         .distinct()
     return loadMedicinesByUuid(medicineUuids)

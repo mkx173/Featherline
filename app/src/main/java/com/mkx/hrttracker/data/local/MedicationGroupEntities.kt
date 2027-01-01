@@ -7,6 +7,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import androidx.room.RoomWarnings
 import java.time.LocalDate
 import java.util.UUID
 
@@ -106,6 +107,93 @@ data class MedicationGroupWeeklyDayEntity(
     val dayOfWeek: Int,
 )
 
+/**
+ * What a plan asked for until [untilLocalIso], when a change took over. The plan's own rows hold the
+ * latest, and no plan from before v19 (MIGRATION_18_19) has any of these. In the order of [position].
+ */
+@Entity(
+    tableName = "medication_group_revisions",
+    foreignKeys = [
+        ForeignKey(
+            entity = MedicationGroupEntity::class,
+            parentColumns = ["uuid"],
+            childColumns = ["groupUuid"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("groupUuid")]
+)
+data class MedicationGroupRevisionEntity(
+    @PrimaryKey val uuid: String,
+    val groupUuid: String,
+    val position: Int,
+    val untilLocalIso: String,
+    val scheduleType: String,
+    val scheduleInterval: Int,
+    val scheduleSinceEpochDay: Long,
+    /** As "1,4", Monday to Sunday 1 to 7; empty for a daily schedule. */
+    val weeklyDays: String,
+)
+
+/** One of a revision's items, as [MedicationGroupItemEntity] had it: an item keeps its ID across revisions. */
+@Entity(
+    tableName = "medication_group_revision_items",
+    primaryKeys = ["revisionUuid", "uuid"],
+    foreignKeys = [
+        ForeignKey(
+            entity = MedicationGroupRevisionEntity::class,
+            parentColumns = ["uuid"],
+            childColumns = ["revisionUuid"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = MedicineEntity::class,
+            parentColumns = ["uuid"],
+            childColumns = ["medicineUuid"],
+            onDelete = ForeignKey.RESTRICT,
+        )
+    ],
+    indices = [Index("medicineUuid")]
+)
+@Suppress(RoomWarnings.PRIMARY_KEY_FROM_EMBEDDED_IS_DROPPED, RoomWarnings.INDEX_FROM_EMBEDDED_ENTITY_IS_DROPPED)
+data class MedicationGroupRevisionItemEntity(
+    val revisionUuid: String,
+    @Embedded val item: MedicationGroupItemEntity,
+)
+
+/** One of a revision's slots, as [MedicationGroupScheduleTimeEntity] had it: a slot keeps its ID across revisions. */
+@Entity(
+    tableName = "medication_group_revision_schedule_times",
+    primaryKeys = ["revisionUuid", "uuid"],
+    foreignKeys = [
+        ForeignKey(
+            entity = MedicationGroupRevisionEntity::class,
+            parentColumns = ["uuid"],
+            childColumns = ["revisionUuid"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+)
+@Suppress(RoomWarnings.PRIMARY_KEY_FROM_EMBEDDED_IS_DROPPED, RoomWarnings.INDEX_FROM_EMBEDDED_ENTITY_IS_DROPPED)
+data class MedicationGroupRevisionScheduleTimeEntity(
+    val revisionUuid: String,
+    @Embedded val scheduleTime: MedicationGroupScheduleTimeEntity,
+)
+
+data class MedicationGroupRevisionWithItemsEntity(
+    @Embedded val revision: MedicationGroupRevisionEntity,
+    @Relation(
+        parentColumn = "uuid",
+        entityColumn = "revisionUuid"
+    )
+    val items: List<MedicationGroupRevisionItemEntity>,
+    @Relation(
+        parentColumn = "uuid",
+        entityColumn = "revisionUuid"
+    )
+    val scheduleTimes: List<MedicationGroupRevisionScheduleTimeEntity>,
+)
+
 data class MedicationGroupWithItemsEntity(
     @Embedded val group: MedicationGroupEntity,
     @Relation(
@@ -123,4 +211,10 @@ data class MedicationGroupWithItemsEntity(
         entityColumn = "groupUuid"
     )
     val weeklyDays: List<MedicationGroupWeeklyDayEntity>,
+    @Relation(
+        entity = MedicationGroupRevisionEntity::class,
+        parentColumn = "uuid",
+        entityColumn = "groupUuid"
+    )
+    val revisions: List<MedicationGroupRevisionWithItemsEntity> = emptyList(),
 )

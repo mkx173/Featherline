@@ -1,10 +1,5 @@
 package com.mkx.hrttracker.ui.plan
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -57,7 +52,6 @@ internal fun DailyScheduleEditor(
     intervalEnabled: Boolean = true,
     addRemoveTimeEnabled: Boolean = true,
     timeEditEnabled: Boolean = true,
-    showLockedTimeNote: Boolean = false,
     shapeLocked: Boolean = false,
     /** A last row, given its segment index and the count. */
     dayEndingItem: (@Composable (index: Int, count: Int) -> Unit)? = null,
@@ -90,7 +84,6 @@ internal fun DailyScheduleEditor(
             onTimeClick = onTimeClick,
             addRemoveTimeEnabled = addRemoveTimeEnabled,
             timeEditEnabled = timeEditEnabled,
-            showLockedTimeNote = showLockedTimeNote,
             index = itemIndex++,
             count = totalCount
         )
@@ -113,7 +106,6 @@ private fun DailyTimesCard(
     onTimeClick: (String, LocalTime) -> Unit,
     addRemoveTimeEnabled: Boolean,
     timeEditEnabled: Boolean,
-    showLockedTimeNote: Boolean,
     index: Int = 0,
     count: Int = 1
 ) {
@@ -158,15 +150,6 @@ private fun DailyTimesCard(
                 if (index != sortedTimes.size - 1) {
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.list_segment_gap)))
                 }
-            }
-
-            AnimatedVisibility(
-                visible = showLockedTimeNote,
-                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                label = "daily-schedule-locked-time-note",
-            ) {
-                LockedScheduleTimeNoteRow()
             }
         }
     }

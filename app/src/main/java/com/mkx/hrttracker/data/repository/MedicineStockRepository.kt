@@ -10,7 +10,7 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
-import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
+import com.mkx.hrttracker.model.medication.timeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -230,19 +231,21 @@ class MedicineStockRepository @Inject constructor(
         zoneId: ZoneId,
     ): MedicineStockProjection {
         val total = computeTotalStock(medicine)
-        val rate = computeDosesPerDayMagnitude(medicine, activeGroups)
-        val runway = ScheduledRunwayCalculator.computeScheduledRunway(
+        val nowLocal = now.atZone(zoneId).toLocalDateTime()
+        val rate = computeDosesPerDayMagnitude(medicine, activeGroups, nowLocal)
+        val today = nowLocal.toLocalDate()
+        val owedDoses = ScheduledRunwayCalculator.enumerateUnfulfilledOccurrencesForMedicine(
             medicine = medicine,
             activeGroups = activeGroups,
             logEntries = logEntries,
-            now = now,
+            nowLocal = nowLocal,
+            horizonEnd = today.plusDays(ScheduledRunwayCalculator.HORIZON_DAYS),
             zoneId = zoneId,
         )
+        val runway = ScheduledRunwayCalculator.runwayOf(medicine, owedDoses, today)
         val intervalDays = computeIntervalDays(medicine, activeGroups, now, zoneId)
-        val maxPerAdministration = ScheduledRunwayCalculator.maxPerAdministration(
-            medicine = medicine,
-            activeGroups = activeGroups,
-        )
+        // Of the doses still owed: what a changed plan asked for before is not ahead any more.
+        val maxPerAdministration = owedDoses.maxOfOrNull(MedicineDoseOccurrence::perDose) ?: 0.0
         val imminentDoseCount = simulateNDoses(
             state = initialSimulatedStock(medicine),
             n = 2,
@@ -292,18 +295,20 @@ class MedicineStockRepository @Inject constructor(
     private fun computeDosesPerDayMagnitude(
         medicine: Medicine,
         activeGroups: List<MedicationGroup>,
+        nowLocal: LocalDateTime,
     ): Double {
         var sum = 0.0
         for (group in activeGroups) {
+            val inForce = group.timeline.revisionAt(nowLocal)
             val occurrencesPerDay = MedicineStockRateCalculator.occurrencesPerDay(
-                scheduleType = group.schedule.type,
-                interval = group.schedule.interval,
-                weeklyDaysOfWeek = group.schedule.weeklyDaysOfWeek,
-                scheduleTimesCount = group.schedule.times.size,
+                scheduleType = inForce.schedule.type,
+                interval = inForce.schedule.interval,
+                weeklyDaysOfWeek = inForce.schedule.weeklyDaysOfWeek,
+                scheduleTimesCount = inForce.schedule.times.size,
             )
             if (occurrencesPerDay == 0.0) continue
 
-            for (slot in group.medications) {
+            for (slot in inForce.medications) {
                 if (slot.medicine?.uuid != medicine.uuid) continue
                 val perAdministration = resolvePerAdministrationMagnitude(
                     medicine.preparation,
@@ -325,16 +330,13 @@ class MedicineStockRepository @Inject constructor(
         val horizonEnd = nowLocal.toLocalDate().plusDays(ScheduledRunwayCalculator.HORIZON_DAYS)
         val dates = activeGroups
             .asSequence()
-            .filter { group -> group.medications.any { slot -> slot.medicine?.uuid == medicine.uuid } }
-            .flatMap { group ->
-                group.occurrencesBetweenInPlanWindow(
-                    startDate = nowLocal.toLocalDate(),
-                    endDate = horizonEnd,
-                    zoneId = zoneId,
-                ).asSequence()
+            .map(MedicationGroup::timeline)
+            .filter { timeline -> timeline.asksForAny { medication -> medication.medicineUuid == medicine.uuid } }
+            .flatMap { timeline ->
+                timeline.dosesBetween(from = nowLocal, until = horizonEnd.plusDays(1).atStartOfDay())
             }
-            .filter { occurrence -> !occurrence.scheduledFor.isBefore(nowLocal) }
-            .map { occurrence -> occurrence.scheduledFor.toLocalDate() }
+            .filter { dose -> dose.medications.any { medication -> medication.medicineUuid == medicine.uuid } }
+            .map { dose -> dose.scheduledFor.toLocalDate() }
             .toSortedSet()
             .toList()
         if (dates.size < 2) return null

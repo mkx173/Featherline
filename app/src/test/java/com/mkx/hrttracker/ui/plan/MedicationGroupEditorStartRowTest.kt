@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -32,7 +33,7 @@ class MedicationGroupEditorStartRowTest {
     private val date = LocalDate.of(2026, 11, 8)
 
     @Test
-    fun aStartTimeRowNamesItsDateOnlyWhenItIsAnotherDay() {
+    fun aPlanInEffectFromLaterShowsThatInPlaceOfItsStartTime() {
         var shown by mutableStateOf(
             MedicationGroupEditorUiState(
                 sinceDate = date,
@@ -46,6 +47,7 @@ class MedicationGroupEditorStartRowTest {
                     sinceDate = shown.sinceDate,
                     startsNow = shown.startsNow,
                     start = shown.scheduleStartAt(date.atTime(12, 0)),
+                    effectiveFrom = shown.effectiveFrom,
                     dateFormatter = { it.toString() },
                     timeFormatter = DateTimeFormatter.ofPattern("HH:mm"),
                     onDateClick = {},
@@ -53,17 +55,22 @@ class MedicationGroupEditorStartRowTest {
                 )
             }
         }
-        val pastMidnight = ApplicationProvider.getApplicationContext<Context>()
-            .getString(R.string.medication_day_past_midnight)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val effectiveFrom = context.getString(R.string.group_schedule_effective_from).uppercase()
+        val startTime = context.getString(R.string.group_schedule_start_time).uppercase()
+        val pastMidnight = context.getString(R.string.medication_day_past_midnight)
 
         // A night owl's picked 01:00 is that calendar date's 01:00: no date repeated, no moon.
         composeRule.onNodeWithText("01:00").assertExists()
+        composeRule.onNodeWithText(effectiveFrom).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(pastMidnight).assertDoesNotExist()
 
-        // A start the form holds on another date (a hand-made state) still names its day.
+        // A plan that hid its past is in effect from a later day: its own row, and not a field.
         shown = shown.copy(scheduleStart = ScheduleStart.Loaded(LocalDateTime.of(date.plusDays(2), LocalTime.of(14, 0)), date))
         composeRule.waitForIdle()
         composeRule.onNodeWithText("01:00").assertDoesNotExist()
+        composeRule.onNodeWithText(startTime).assertDoesNotExist()
+        composeRule.onNodeWithText(effectiveFrom).assertIsNotEnabled()
         composeRule.onNodeWithText("${date.plusDays(2)}", substring = true).assertExists()
     }
 

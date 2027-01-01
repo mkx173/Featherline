@@ -45,11 +45,11 @@ class MedicationDayBoundaryCallersTest {
         // Calendar-day cadence would report Oct 31 and Nov 2 instead.
         assertEquals(
             LocalDateTime.of(2026, 10, 30, 1, 0),
-            group.previousScheduledForBefore(scheduledFor, zoneId = zone),
+            group.timeline.previousDoseAt(scheduledFor, zoneId = zone),
         )
         assertEquals(
             LocalDateTime.of(2026, 11, 3, 1, 0),
-            group.nextScheduledForAfter(scheduledFor, zoneId = zone),
+            group.timeline.nextDoseAt(scheduledFor),
         )
     }
 

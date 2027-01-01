@@ -22,6 +22,7 @@ import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
+import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
@@ -483,22 +484,7 @@ class BackupExportService @Inject constructor(
             name = name,
             colorKey = colorKey.name,
             notificationsEnabled = notificationsEnabled,
-            schedule = BackupMedicationGroupScheduleSnapshot(
-                type = schedule.type.name,
-                interval = schedule.interval,
-                sinceEpochDay = schedule.since.toEpochDay(),
-                weeklyDaysOfWeek = schedule.weeklyDaysOfWeek
-                    .map { dayOfWeek -> dayOfWeek.value }
-                    .sorted(),
-                times = schedule.timeSlots.map { slot ->
-                    BackupMedicationGroupScheduleTimeSnapshot(
-                        uuid = slot.uuid.toString(),
-                        hourOfDay = slot.time.hour,
-                        minuteOfHour = slot.time.minute,
-                        effectiveFromLocalIso = slot.effectiveFrom.toString(),
-                    )
-                },
-            ),
+            schedule = schedule.toBackupSnapshot(),
             medications = medications.map { medication -> medication.toBackupSnapshot() },
             createdAtEpochMillis = createdAt.toEpochMilli(),
             updatedAtEpochMillis = updatedAt.toEpochMilli(),
@@ -508,8 +494,32 @@ class BackupExportService @Inject constructor(
             replacedByGroupUuid = replacedByGroupUuid?.toString(),
             recreatedFromGroupUuid = recreatedFromGroupUuid?.toString(),
             dayEndsAtFourAm = schedule.dayBoundary.endsAtFourAm,
+            earlierRevisions = earlierRevisions.map { earlier ->
+                BackupPlanRevisionSnapshot(
+                    untilLocalIso = earlier.until.toString(),
+                    schedule = earlier.schedule.toBackupSnapshot(),
+                    medications = earlier.medications.map { medication -> medication.toBackupSnapshot() },
+                )
+            },
         )
     }
+
+    private fun MedicationGroupSchedule.toBackupSnapshot() = BackupMedicationGroupScheduleSnapshot(
+        type = type.name,
+        interval = interval,
+        sinceEpochDay = since.toEpochDay(),
+        weeklyDaysOfWeek = weeklyDaysOfWeek
+            .map { dayOfWeek -> dayOfWeek.value }
+            .sorted(),
+        times = timeSlots.map { slot ->
+            BackupMedicationGroupScheduleTimeSnapshot(
+                uuid = slot.uuid.toString(),
+                hourOfDay = slot.time.hour,
+                minuteOfHour = slot.time.minute,
+                effectiveFromLocalIso = slot.effectiveFrom.toString(),
+            )
+        },
+    )
 
     private fun MedicationGroupMedication.toBackupSnapshot(): BackupMedicationGroupItemSnapshot {
         val instructionFields = doseInstruction.toBackupFields()

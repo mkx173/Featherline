@@ -3,13 +3,13 @@ package com.mkx.hrttracker.ui.plan
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicinePreparation
-import com.mkx.hrttracker.model.medication.missingSlotCounts
+import com.mkx.hrttracker.model.medication.DoseStatus
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.testDoseStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.Instant
@@ -20,7 +20,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 /**
- * Batch Add on a partly logged dose time adds only what it misses, as [missingSlotCounts] (and so
+ * Batch Add on a partly logged dose time adds only what it misses, as [DoseStatus.missing] (and so
  * the write clamp, reminders and runway) counts it; a fully logged time is still skipped.
  */
 class PlanBatchAddPartlyLoggedSlotTest {
@@ -90,6 +90,23 @@ class PlanBatchAddPartlyLoggedSlotTest {
         assertEquals(0, batch.skippedEntryCount)
     }
 
+    /** A hand-edited backup can hold two slots at one time: one dose, here as on the calendar. */
+    @Test
+    fun twoSlotsAtOneTime_areOneDose() {
+        val plan = plan(testMedicationGroupMedication(medicine = estradiol)).let { plan ->
+            plan.copy(
+                schedule = plan.schedule.copy(
+                    times = plan.schedule.times + plan.schedule.times,
+                    timeSlots = plan.schedule.timeSlots + plan.schedule.timeSlots.single().copy(uuid = UUID.randomUUID()),
+                ),
+            )
+        }
+
+        val batch = buildPlanBatchAddEntryPlan(plan, emptyList(), day, day, now, zone)
+
+        assertEquals(listOf(1), batch.entries.map { it.count })
+    }
+
     @Test
     fun eachTimeReadsOnlyItsOwnDatesRecords() {
         // A month of twice-daily doses: the records are read once, not once per dose time.
@@ -132,11 +149,7 @@ class PlanBatchAddPartlyLoggedSlotTest {
     }
 
     private fun missing(plan: MedicationGroup, logged: List<com.mkx.hrttracker.model.medication.MedicationLogEntry>) =
-        missingSlotCounts(
-            group = plan,
-            slot = MedicationGroupSlotKey(plan.schedule.timeSlots.single().uuid, slotAt),
-            entries = logged,
-        ).values.sum()
+        testDoseStatus(plan, slotAt, logged, scheduleTimeUuid = plan.schedule.timeSlots.single().uuid).missing.values.sum()
 
     private fun record(plan: MedicationGroup, medicine: com.mkx.hrttracker.model.medication.Medicine, count: Int) =
         testMedicationLogEntry(

@@ -5,13 +5,12 @@ import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
-import com.mkx.hrttracker.model.medication.missingSlotCounts
-import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.testDoseStatus
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import org.junit.Assert.assertEquals
@@ -76,7 +75,7 @@ class ReminderPlannerDifferentialTest {
             repeat(16) { planIndex ->
                 val (group, periodDays) = plan(random, window.center.toLocalDate().minusDays(random.nextLong(0, 400)))
                 val repeats = repeatsVariants[planIndex % repeatsVariants.size]
-                val around = group.occurrencesInPlanWindowFrom(window.center.minusDays(3))
+                val around = group.timeline.dosesFrom(window.center.minusDays(3))
                     .takeWhile { dose -> dose.scheduledFor.isBefore(window.center.plusDays(3)) }
                     .map { dose -> dose.scheduledFor }.distinct().toList()
                 val entries = around.filter { random.nextInt(5) == 0 }.map { doseAt ->
@@ -158,7 +157,7 @@ class ReminderPlannerDifferentialTest {
                     dayBoundary = if (random.nextBoolean()) MedicationDayBoundary.FourAm else MedicationDayBoundary.Midnight,
                 )
                 val repeats = repeatsVariants[planIndex % repeatsVariants.size]
-                val around = group.occurrencesInPlanWindowFrom(window.center.minusDays(1))
+                val around = group.timeline.dosesFrom(window.center.minusDays(1))
                     .takeWhile { dose -> dose.scheduledFor.isBefore(window.center.plusDays(1)) }
                     .toList()
                 val entries = around.filter { random.nextInt(6) == 0 }.map { dose ->
@@ -208,7 +207,7 @@ class ReminderPlannerDifferentialTest {
         val zone: ZoneId,
     ) {
         fun alerts(from: LocalDateTime, until: LocalDateTime, wallOrderCut: Boolean): List<ReminderAlert> {
-            val doses = group.occurrencesInPlanWindowFrom(from)
+            val doses = group.timeline.dosesFrom(from)
                 .takeWhile { dose -> !dose.scheduledFor.isAfter(until) }
                 .toList()
             return doses.flatMap { dose ->
@@ -219,11 +218,9 @@ class ReminderPlannerDifferentialTest {
                 } else {
                     later.minOfOrNull { other -> other.scheduledFor.atZone(zone).toInstant() }
                 }
-                val rings = (skipped == null || doseAt.isAfter(skipped)) && missingSlotCounts(
-                    group = group,
-                    slot = MedicationGroupSlotKey(scheduleTimeUuid = dose.scheduleTimeUuid, scheduledFor = doseAt),
-                    entries = entries,
-                ).isNotEmpty()
+                val rings = (skipped == null || doseAt.isAfter(skipped)) && testDoseStatus(
+                    group, doseAt, entries, dose.scheduleTimeUuid,
+                ).missing.isNotEmpty()
                 if (!rings) return@flatMap emptyList()
                 val first = doseAt.atZone(zone).toInstant()
                 (0..repeats.count)

@@ -11,6 +11,7 @@ import com.mkx.hrttracker.model.medication.buildMedicationDaySections
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
+import com.mkx.hrttracker.model.medication.askedText
 import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.pk.windowEnd
@@ -261,6 +262,7 @@ private fun PlanDayScheduleEntry.toWidgetDoseRow(
         groupUuid = groupUuid.toString(),
         scheduleTimeUuid = scheduleTimeUuid?.toString(),
         medicationUuid = medication.uuid.toString(),
+        asked = listOf(medication).askedText(),
     )
 }
 

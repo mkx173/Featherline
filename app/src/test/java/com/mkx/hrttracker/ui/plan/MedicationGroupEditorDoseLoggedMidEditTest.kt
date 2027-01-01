@@ -18,6 +18,7 @@ import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.toEntity
 import com.mkx.hrttracker.data.repository.toMedicationLogEntryModel
+import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
@@ -25,6 +26,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.util.FakeAppTimeSource
@@ -129,12 +131,12 @@ class MedicationGroupEditorDoseLoggedMidEditTest {
 
     // 1 tablet -> 2 on a plan with no record; then its 08:00 dose is logged.
     @Test
-    fun aCountEdit_thenADoseLoggedAndSeen_isRefused() = runTest(dispatcher) {
+    fun aCountEdit_thenADoseLoggedAndSeen_leavesThatDoseAsItWas() = runTest(dispatcher) {
         aCountEditThenADoseLogged(seen = true)
     }
 
     @Test
-    fun aCountEdit_thenADoseLoggedUnseen_isRefusedByTheRepository() = runTest(dispatcher) {
+    fun aCountEdit_thenADoseLoggedUnseen_leavesThatDoseAsItWas() = runTest(dispatcher) {
         aCountEditThenADoseLogged(seen = false)
     }
 
@@ -151,14 +153,20 @@ class MedicationGroupEditorDoseLoggedMidEditTest {
         viewModel.saveGroup()
         advanceUntilIdle()
 
-        assertRefused(viewModel)
-        assertEquals(1, checkNotNull(repository.getGroup(groupUuid)).medications.single().count)
-        assertEquals("the edit stays in the form", 2, viewModel.uiState.value.medications.single().count)
+        assertTrue(viewModel.uiState.value.isSaved)
+        val plan = repository.getGroups().single()
+        assertEquals(groupUuid, plan.uuid)
+        assertEquals(2, plan.medications.single().count)
+        val today = now.toLocalDate()
+        assertEquals(
+            listOf(today.minusDays(1) to 1, today to 1, today.plusDays(1) to 2),
+            plan.timeline.dosesOn(today.minusDays(1), today.plusDays(1)).map { it.medicationDay to it.medications.single().count },
+        )
     }
 
     // "Hide past" picked on a plan with no record; then yesterday's dose is logged.
     @Test
-    fun hidingThePast_thenADoseLogged_isRefused() = runTest(dispatcher) {
+    fun hidingThePast_thenADoseLogged_keepsThePast() = runTest(dispatcher) {
         val groupUuid = createDailyPlan(LocalTime.of(8, 0))
         val viewModel = editor(groupUuid)
         viewModel.updateIncludePastScheduledSlots(false)
@@ -169,16 +177,14 @@ class MedicationGroupEditorDoseLoggedMidEditTest {
         viewModel.saveGroup()
         advanceUntilIdle()
 
-        assertRefused(viewModel)
-        assertTrue(checkNotNull(repository.getGroup(groupUuid)).includePastScheduledSlots)
-        assertFalse("the edit stays in the form", viewModel.uiState.value.includePastScheduledSlots)
+        assertTrue(viewModel.uiState.value.isSaved)
+        val plan = checkNotNull(repository.getGroup(groupUuid))
+        assertTrue(plan.includePastScheduledSlots)
+        assertEquals(since.atTime(8, 0), plan.dosesOn(since, days = 7).first())
     }
 
-    private fun assertRefused(viewModel: MedicationGroupEditorViewModel) {
-        val state = viewModel.uiState.value
-        assertFalse(state.isSaved)
-        assertEquals(SaveMedicationGroupResult.LOCKED_BY_RECORDS, state.saveMedicationGroupResult)
-    }
+    private fun MedicationGroup.dosesOn(from: LocalDate, days: Long): List<LocalDateTime> =
+        timeline.dosesOn(from, from.plusDays(days)).map { it.scheduledFor }
 
     private suspend fun createDailyPlan(vararg times: LocalTime): UUID {
         room.medicineDao().insert(medicine.toEntity())

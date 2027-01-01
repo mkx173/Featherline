@@ -14,11 +14,10 @@ import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
-import com.mkx.hrttracker.model.medication.nextScheduledForAfter
-import com.mkx.hrttracker.model.medication.previousScheduledForBefore
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.ui.medication.doseInstructionDraftFromInstruction
 import io.mockk.every
 import io.mockk.mockk
@@ -127,8 +126,8 @@ class EarlyDoseStockPreviewTest {
             val outsideWindow = shouldWarnScheduleWillNotBeFulfilled(
                 sourceGroupUuid = plan.uuid,
                 scheduledFor = slotAt,
-                sourceGroupPreviousScheduledFor = plan.previousScheduledForBefore(slotAt),
-                sourceGroupNextScheduledFor = plan.nextScheduledForAfter(slotAt),
+                sourceGroupPreviousScheduledFor = plan.timeline.previousDoseAt(slotAt),
+                sourceGroupNextScheduledFor = plan.timeline.nextDoseAt(slotAt),
                 appliedAt = loggedAt.atZone(ZoneOffset.UTC),
             )
             assertTrue(outsideWindow)

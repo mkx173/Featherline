@@ -7,7 +7,6 @@ import com.mkx.hrttracker.data.local.MedicationGroupItemEntity
 import com.mkx.hrttracker.data.local.MedicationGroupScheduleTimeEntity
 import com.mkx.hrttracker.data.local.MedicationGroupWeeklyDayEntity
 import com.mkx.hrttracker.data.local.MedicationGroupWithItemsEntity
-import com.mkx.hrttracker.data.local.ScheduledEntryEntity
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -18,15 +17,14 @@ import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
-import com.mkx.hrttracker.model.medication.isScheduledAt
 import com.mkx.hrttracker.model.medication.planCalendarDate
-import com.mkx.hrttracker.model.medication.time
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
+import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
+import com.mkx.hrttracker.model.medication.PlanRevision
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.util.MedicationDayBoundary
-import com.mkx.hrttracker.util.dateTimeOn
 import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.medicationDayStart
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
@@ -285,55 +283,10 @@ class MedicationGroupRepository @Inject constructor(
     }
 
     /**
-     * Moves each of a locked plan's records with its slot, keyed by the slot's uuid: to the slot's
-     * new time on the same medication day. With the day ending at 04:00, 23:00 moved to 01:00 is
-     * that night, not the morning before.
+     * Saves a new plan when [uuid] is null, else edits the plan [uuid]. What a plan with records asked
+     * for until [now] stays as it was: a change to its doses takes over from there, as its next
+     * revision ([changedBy]). Refused as [saveRefusal] says.
      */
-    private suspend fun moveRecordsWithTheirSlots(
-        database: HrtTrackerDatabase,
-        groupUuid: UUID,
-        savedSlots: List<MedicationGroupScheduleTimeEntity>,
-        timeSlots: List<MedicationGroupScheduleTimeInput>,
-        boundary: MedicationDayBoundary,
-    ) {
-        val logDao = database.medicationLogDao()
-        val newTimesBySlotUuid = timeSlots.associate { slot ->
-            slot.uuid.toString() to slot.time.withSecond(0).withNano(0)
-        }
-        // Every slot's records are read before any moves, so a swap doesn't move them twice.
-        val entriesBySlot = savedSlots.mapNotNull { savedSlot ->
-            val oldTime = LocalTime.of(savedSlot.hourOfDay, savedSlot.minuteOfHour)
-            val newTime = newTimesBySlotUuid[savedSlot.uuid]
-                ?.takeIf { time -> time != oldTime }
-                ?: return@mapNotNull null
-            newTime to logDao.getPlannedEntriesForGroupSlotTime(
-                groupUuid = groupUuid.toString(),
-                scheduleTimeUuid = savedSlot.uuid,
-                oldTimeIso = oldTime.toScheduleTimeIso(),
-            )
-        }
-        entriesBySlot.forEach { (newTime, entries) ->
-            // A slot's records share their old time, so they move by the same days, in bulk.
-            entries.groupBy { entry ->
-                val scheduledFor = LocalDateTime.parse(entry.scheduledForIso)
-                ChronoUnit.DAYS.between(
-                    scheduledFor.toLocalDate(),
-                    boundary.dateTimeOn(medicationDay(scheduledFor, boundary), newTime).toLocalDate(),
-                )
-            }.forEach { (dayShift, shiftedEntries) ->
-                // ponytail: chunked under SQLite's oldest 999-variable limit.
-                shiftedEntries.map(ScheduledEntryEntity::uuid).chunked(900).forEach { uuids ->
-                    logDao.moveScheduledForEntries(
-                        entryUuids = uuids,
-                        dayShift = "$dayShift days",
-                        newTimeIso = newTime.toScheduleTimeIso(),
-                    )
-                }
-            }
-        }
-    }
-
-    /** Saves a new plan when [uuid] is null, else edits the plan [uuid], refused as [saveRefusal] says. */
     suspend fun saveGroup(
         uuid: UUID?,
         name: String,
@@ -355,62 +308,43 @@ class MedicationGroupRepository @Inject constructor(
                 val existingGroup = uuid?.let { dao.getGroup(it.toString()) }
                 val existingGroupRow = existingGroup?.group
                 val createdAtEpochMillis = existingGroupRow?.createdAtEpochMillis ?: nowEpochMillis
-                val hasExistingRecords = existingGroupRow != null &&
-                        database.medicationLogDao().getEntryCountForGroup(groupUuid.toString()) > 0
-                // Each planned record is an occurrence of its slot, and stays one: the slots
-                // stay, and a slot's new time moves its records.
-                val plannedRecords = if (existingGroup == null) {
+                val doseTimes = if (existingGroup == null) {
                     emptyList()
                 } else {
                     database.medicationLogDao().getEntriesForGroup(groupUuid.toString())
-                }.mapNotNull { entry ->
-                    entry.scheduledForIso?.let { scheduledForIso ->
-                        MedicationGroupSlotKey(
-                            scheduleTimeUuid = entry.scheduleTimeUuid?.let(UUID::fromString),
-                            scheduledFor = LocalDateTime.parse(scheduledForIso),
-                        )
-                    }
-                }
+                }.map { entry -> entry.scheduledForIso?.let(LocalDateTime::parse) }
                 val savedGroup = existingGroup?.toMedicationGroupModel(
                     database.resolveMedicinesForGroups(listOf(existingGroup)),
                 )
+                val planWithPast = savedGroup?.takeIf { plan -> plan.keepsPast(hasRecords = doseTimes.isNotEmpty()) }
+                val loggedDoseTimes = doseTimes.filterNotNull()
                 saveRefusal(
                     isEditing = uuid != null,
                     saved = savedGroup,
                     schedule = schedule,
                     medications = medications,
-                    includePastScheduledSlots = includePastScheduledSlots,
-                    hasRecords = hasExistingRecords,
-                    records = plannedRecords,
+                    hasRecords = doseTimes.isNotEmpty(),
+                    loggedDoseTimes = loggedDoseTimes,
+                    now = nowLocal,
                 )?.let { refusal -> throw MedicationGroupSaveRefusedException(groupUuid, refusal) }
-                val isRecordLocked = plannedRecords.isNotEmpty()
-                if (isRecordLocked) {
-                    val lockedExistingGroup = checkNotNull(existingGroup)
-                    validateScheduleTimeMigration(
-                        oldTimes = lockedExistingGroup.toScheduleModel().times,
-                        newTimes = schedule.timeSlots.map(MedicationGroupScheduleTimeInput::time),
-                    )
-                    moveRecordsWithTheirSlots(
-                        database = database,
-                        groupUuid = groupUuid,
-                        savedSlots = lockedExistingGroup.scheduleTimes,
-                        timeSlots = schedule.timeSlots,
-                        boundary = checkNotNull(savedGroup).schedule.dayBoundary,
-                    )
+                val changedPlan = planWithPast?.takeIf { plan -> plan.isChangedBy(schedule, medications) }
+                    ?.changedBy(schedule, medications, loggedDoseTimes, nowLocal)
+                val revisions = existingGroup?.revisions.orEmpty().let { stored ->
+                    if (changedPlan == null) return@let stored
+                    val earlier = stored.map { it.endedBy(nowLocal) }
+                    if (changedPlan.earlierRevisions.size > earlier.size) {
+                        earlier + checkNotNull(existingGroup).asRevision(until = nowLocal)
+                    } else {
+                        earlier
+                    }
                 }
-                // Once a plan has records or is archived, its day ending stays.
-                // A new plan (no row yet) takes the input.
-                val resolvedDayEndsAtFourAm = if (
-                    existingGroupRow != null &&
-                    (hasExistingRecords || existingGroupRow.archivedAtEpochMillis != null)
-                ) {
-                    existingGroupRow.dayEndsAtFourAm
-                } else {
-                    schedule.dayBoundary.endsAtFourAm
-                }
+                // A plan with a past keeps its past option, also one that got its first record as it was edited.
+                val savedIncludePastScheduledSlots =
+                    planWithPast?.includePastScheduledSlots ?: includePastScheduledSlots
                 val didBackfillModeChange = existingGroupRow != null &&
-                        existingGroupRow.includePastScheduledSlots != includePastScheduledSlots
+                        existingGroupRow.includePastScheduledSlots != savedIncludePastScheduledSlots
                 val scheduleStartLocal = schedule.startAt ?: schedule.since.atStartOfDay()
+                val changedSlots = changedPlan?.schedule?.timeSlots
                 val existingScheduleTimesByUuid = existingGroup
                     ?.scheduleTimes
                     ?.associateBy(MedicationGroupScheduleTimeEntity::uuid)
@@ -418,13 +352,11 @@ class MedicationGroupRepository @Inject constructor(
                 val preparationTypesByMedicineUuid = database.resolvePreparationTypesByMedicineUuid(
                     medications = medications,
                 )
-                // saveRefusal keeps a locked plan's counts as the editor shows them, and it shows
-                // some legacy ones as 1, so the stored counts stand.
-                val lockedItemCounts = if (isRecordLocked) {
-                    checkNotNull(existingGroup).items.associate { item -> item.uuid to item.count }
-                } else {
-                    emptyMap()
-                }
+                // An item unchanged as the editor shows it keeps its stored count: it shows some legacy ones as 1.
+                val keptItemCounts = planWithPast?.let { plan ->
+                    val kept = medications.filter(plan::keepsItem).mapTo(mutableSetOf()) { medication -> medication.uuid.toString() }
+                    checkNotNull(existingGroup).items.filter { item -> item.uuid in kept }.associate { item -> item.uuid to item.count }
+                }.orEmpty()
 
                 dao.upsertGroupWithItems(
                     group = MedicationGroupEntity(
@@ -439,11 +371,11 @@ class MedicationGroupRepository @Inject constructor(
                         updatedAtEpochMillis = nowEpochMillis,
                         archivedAtEpochMillis = existingGroupRow?.archivedAtEpochMillis,
                         archivedAtLocalIso = existingGroupRow?.archivedAtLocalIso,
-                        includePastScheduledSlots = includePastScheduledSlots,
+                        includePastScheduledSlots = savedIncludePastScheduledSlots,
                         replacedByGroupUuid = existingGroupRow?.replacedByGroupUuid,
                         // Only carried: nothing reads it any more.
                         recreatedFromGroupUuid = existingGroupRow?.recreatedFromGroupUuid,
-                        dayEndsAtFourAm = resolvedDayEndsAtFourAm,
+                        dayEndsAtFourAm = schedule.dayBoundary.endsAtFourAm,
                     ),
                     items = medications.mapIndexed { index, medication ->
                         val preparationType = medication.medicineUuid
@@ -459,7 +391,7 @@ class MedicationGroupRepository @Inject constructor(
                             uuid = (medication.uuid ?: UUID.randomUUID()).toString(),
                             groupUuid = groupUuid.toString(),
                             sortOrder = index,
-                            count = lockedItemCounts[medication.uuid?.toString()] ?: medication.count,
+                            count = keptItemCounts[medication.uuid?.toString()] ?: medication.count,
                             medicineUuid = medication.medicineUuid?.toString(),
                             applicationType = medication.applicationType.name,
                             doseInstructionKind = doseInstructionFields.doseInstructionKind,
@@ -472,20 +404,20 @@ class MedicationGroupRepository @Inject constructor(
                             isSubcutaneous = medication.isSubcutaneous,
                         )
                     },
-                    scheduleTimes = schedule.timeSlots.mapIndexed { index, scheduleTime ->
+                    scheduleTimes = if (planWithPast != null && changedPlan == null) {
+                        checkNotNull(existingGroup).scheduleTimes
+                    } else schedule.timeSlots.mapIndexed { index, scheduleTime ->
                         val time = scheduleTime.time.withSecond(0).withNano(0)
-                        val scheduleTimeUuid = scheduleTime.uuid ?: UUID.randomUUID()
+                        val changedSlot = changedSlots?.get(index)
+                        val scheduleTimeUuid = changedSlot?.uuid ?: scheduleTime.uuid ?: UUID.randomUUID()
                         val existingScheduleTime =
                             existingScheduleTimesByUuid[scheduleTimeUuid.toString()]
-                        // A locked plan's slot moved its records to its new time: still the same slot.
                         val existingTime = existingScheduleTime?.let { existingTimeRow ->
-                            if (isRecordLocked) {
-                                time
-                            } else {
-                                LocalTime.of(existingTimeRow.hourOfDay, existingTimeRow.minuteOfHour)
-                            }
+                            LocalTime.of(existingTimeRow.hourOfDay, existingTimeRow.minuteOfHour)
                         }
                         val effectiveFromLocal = when {
+                            changedSlot != null -> changedSlot.effectiveFrom.toString()
+
                             includePastScheduledSlots ->
                                 scheduleStartLocal.toString()
 
@@ -497,7 +429,7 @@ class MedicationGroupRepository @Inject constructor(
 
                             // effectiveFrom marks when this time was added (now),
                             // not the start date. `since` already gates generation
-                            // via isScheduledAt, so a future start needs nothing
+                            // in PlanTimeline, so a future start needs nothing
                             // more here — and pinning effectiveFrom to `since`
                             // would orphan slots if the start is later edited
                             // earlier (the preserved future effectiveFrom would
@@ -522,7 +454,8 @@ class MedicationGroupRepository @Inject constructor(
                                 groupUuid = groupUuid.toString(),
                                 dayOfWeek = dayOfWeek.value
                             )
-                        }
+                        },
+                    revisions = revisions,
                 )
             }
         }
@@ -596,14 +529,6 @@ class ArchiveDateAfterTodayException(
     "Medication group $uuid archive date $archivedThroughDate is after maximum archive date $maxArchiveDate."
 )
 
-class ScheduleTimeCountMismatchException : IllegalArgumentException(
-    "Schedule time count cannot change in locked mode."
-)
-
-class ScheduleTimeDuplicateException : IllegalArgumentException(
-    "Schedule times must be unique."
-)
-
 class MedicationGroupAlreadyArchivedException(
     uuid: UUID,
 ) : IllegalStateException("Medication group $uuid is already archived.")
@@ -613,34 +538,17 @@ enum class SaveRefusal {
     /** The plan was deleted while it was being edited. */
     GROUP_DELETED,
 
-    /** The change would take the plan's records off their slots, medicines or day ending. */
-    LOCKED_BY_RECORDS,
+    /** The change is to what a plan with records keeps, its start or day ending, or the plan is archived. */
+    LOCKED,
 
-    /** A retime would move a logged dose, with its slot, to before the plan's start. */
-    LOGGED_DOSE_BEFORE_START,
+    /** The plan's doses can't change while one not due yet is logged. */
+    DOSE_LOGGED_AHEAD,
 }
 
 class MedicationGroupSaveRefusedException(
     uuid: UUID,
     val refusal: SaveRefusal,
 ) : IllegalStateException("Medication group $uuid can't be saved: $refusal.")
-
-internal fun validateScheduleTimeMigration(
-    oldTimes: List<LocalTime>,
-    newTimes: List<LocalTime>,
-) {
-    if (oldTimes.size != newTimes.size) {
-        throw ScheduleTimeCountMismatchException()
-    }
-    val normalizedNewTimes = newTimes.map { time -> time.withSecond(0).withNano(0) }
-    if (normalizedNewTimes.distinct().size != normalizedNewTimes.size) {
-        throw ScheduleTimeDuplicateException()
-    }
-}
-
-private fun LocalTime.toScheduleTimeIso(): String {
-    return withSecond(0).withNano(0).toString()
-}
 
 data class MedicationGroupMedicationInput(
     val uuid: UUID? = null,
@@ -671,127 +579,154 @@ data class MedicationGroupScheduleInput(
     },
     /** The first moment a slot can fall on; null starts with the whole of [since]. */
     val startAt: LocalDateTime? = null,
-    /** Ignored once the plan has records or is archived; it then keeps its stored day ending. */
+    /** It can't change once the plan has records ([saveRefusal]). */
     val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
 )
 
 /**
- * Why saving [schedule] and [medications] over the plan [saved] is refused, or null when it may
- * be. The editor asks it as a time is picked and at Save, and the repository at commit, so all
- * three refuse the same drafts for the same reason. Editing ([isEditing]) a plan with no [saved]
- * is editing one deleted since. Any record ([hasRecords]) keeps the plan's day ending, its past
- * option ([includePastScheduledSlots]) and its slots' medicines; a planned one ([records]) keeps
- * its slots and items (counts included) too, and stays an occurrence of its slot, from the plan's
- * start on.
+ * Why saving [schedule] and [medications] over the plan [saved] is refused, or null when it may be.
+ * An archived one doesn't change at all.
+ * A plan with a past ([keepsPast]) keeps its start and its day ending, and its doses can't change
+ * while one not due yet is logged ([loggedDoseTimes]): it would be a record of a dose that the plan
+ * no longer asks for as it did. Editing ([isEditing]) a plan with no [saved]
+ * is editing one deleted since.
  */
 internal fun saveRefusal(
     isEditing: Boolean,
     saved: MedicationGroup?,
     schedule: MedicationGroupScheduleInput,
     medications: List<MedicationGroupMedicationInput>,
-    includePastScheduledSlots: Boolean,
     hasRecords: Boolean,
-    records: List<MedicationGroupSlotKey>,
-): SaveRefusal? {
-    if (!isEditing) return null
-    if (saved == null) return SaveRefusal.GROUP_DELETED
-    if (!hasRecords) return null
-    val savedItems = saved.medications.associateBy(MedicationGroupMedication::uuid)
-    // Two null medicineUuids (patch-off slots) compare equal.
-    val repointsASlot = medications.any { medication ->
-        val savedItem = medication.uuid?.let(savedItems::get)
-        savedItem != null && savedItem.medicineUuid != medication.medicineUuid
-    }
-    if (
-        repointsASlot ||
-        schedule.dayBoundary != saved.schedule.dayBoundary ||
-        includePastScheduledSlots != saved.includePastScheduledSlots
-    ) {
-        return SaveRefusal.LOCKED_BY_RECORDS
-    }
-    if (records.isEmpty()) return null
-    if (!schedule.keepsRecordsOf(saved.schedule, records)) {
-        return if (schedule.movesARecordBeforeItsStart(saved.schedule, records)) {
-            SaveRefusal.LOGGED_DOSE_BEFORE_START
-        } else {
-            SaveRefusal.LOCKED_BY_RECORDS
-        }
-    }
-    // A record is on the plan while its medicine and dose are one of the plan's, and a slot is
-    // logged by its items' counts: the items stay as they are.
-    val keepsItems = medications.size == savedItems.size &&
-            medications.all { medication ->
-                val savedItem = medication.uuid?.let(savedItems::get)
-                savedItem != null &&
-                        savedItem.medicineUuid == medication.medicineUuid &&
-                        savedItem.applicationType == medication.applicationType &&
-                        savedItem.doseInstruction == medication.doseInstruction &&
-                        savedItem.patchWearHours == medication.patchWearHours &&
-                        // As the editor shows it: a count it can't edit shows as 1.
-                        medication.count == normalizeMedicationCount(
-                            applicationType = savedItem.applicationType,
-                            count = savedItem.count,
-                            preparationType = savedItem.medicine?.preparation?.type,
-                        )
-            }
-    return if (keepsItems) null else SaveRefusal.LOCKED_BY_RECORDS
+    loggedDoseTimes: List<LocalDateTime>,
+    now: LocalDateTime,
+): SaveRefusal? = when {
+    !isEditing -> null
+    saved == null -> SaveRefusal.GROUP_DELETED
+    // The editor saves none, so only one archived as it was edited gets here.
+    saved.archivedAt != null -> SaveRefusal.LOCKED
+    !saved.keepsPast(hasRecords) -> null
+    // The editor locks these, so only a record that came as it saved gets here.
+    !saved.schedule.areDaysKeptBy(schedule) -> SaveRefusal.LOCKED
+    !saved.isChangedBy(schedule, medications) -> null
+    loggedDoseTimes.any { doseAt -> !doseAt.isBefore(now) } -> SaveRefusal.DOSE_LOGGED_AHEAD
+    else -> null
 }
 
+/** Whether a change leaves this plan's doses until now as they are: it has records, or was changed before. */
+internal fun MedicationGroup.keepsPast(hasRecords: Boolean): Boolean = hasRecords || earlierRevisions.isNotEmpty()
+
+/** Whether saving these changes what the plan asks for, and not just its name, color or reminders. */
+internal fun MedicationGroup.isChangedBy(
+    schedule: MedicationGroupScheduleInput,
+    medications: List<MedicationGroupMedicationInput>,
+): Boolean = !keepsItems(medications) || !this.schedule.isKeptBy(schedule)
+
 /**
- * Whether saving this over a plan scheduled as [saved] keeps each of its [records] that is an
- * occurrence of a slot an occurrence of that slot, as a plan with records must: the same number
- * of slots, the record's own still there, and the record, moved with its slot's time to the same
- * medication day, still on one of the schedule's days from its start and its slot's on.
+ * This plan, one with a past, once [schedule] and [medications] are saved at [now]: when it has
+ * doses. What they ask for from then on is still the saved plan's here, as only the save reads the
+ * medicines. For the editor's preview.
+ *
+ * A change dated after [now] was made with the clock ahead of it. It is over too: this one would
+ * otherwise wait for that date.
  */
-private fun MedicationGroupScheduleInput.keepsRecordsOf(
-    saved: MedicationGroupSchedule,
-    records: List<MedicationGroupSlotKey>,
-): Boolean {
-    if (timeSlots.size != saved.timeSlots.size) return false
-    val edited = MedicationGroupSchedule(type, interval, since, weeklyDaysOfWeek, times, dayBoundary)
-    val start = startAt ?: medicationDayStart(since, dayBoundary)
-    return records.all { record ->
-        val savedSlot = saved.timeSlots.firstOrNull { slot -> slot.uuid == record.scheduleTimeUuid }
-            ?: saved.timeSlots.firstOrNull { slot ->
-                record.scheduleTimeUuid == null && slot.time == record.time
-            }
-        if (
-            savedSlot == null ||
-            !saved.isScheduledAt(record.scheduledFor) ||
-            record.scheduledFor.isBefore(savedSlot.effectiveFrom)
-        ) {
-            // Not an occurrence of a slot now, so a save can't take it off one.
-            return@all true
-        }
-        val time = timeSlots.firstOrNull { slot -> slot.uuid == savedSlot.uuid }
-            ?.time?.withSecond(0)?.withNano(0)
-            ?: return@all false
-        val scheduledFor = if (time == savedSlot.time) {
-            record.scheduledFor
-        } else {
-            saved.dayBoundary.dateTimeOn(medicationDay(record.scheduledFor, saved.dayBoundary), time)
-        }
-        // Not before the plan's start, nor before the slot's own (a slot added later starts then).
-        edited.isScheduledAt(scheduledFor) && !scheduledFor.isBefore(maxOf(start, savedSlot.effectiveFrom))
+internal fun MedicationGroup.changedBy(
+    schedule: MedicationGroupScheduleInput,
+    medications: List<MedicationGroupMedicationInput>,
+    loggedDoseTimes: List<LocalDateTime>,
+    now: LocalDateTime,
+): MedicationGroup {
+    if (!isChangedBy(schedule, medications)) return this
+    val plan = copy(earlierRevisions = earlierRevisions.map { earlier -> earlier.copy(until = minOf(earlier.until, now)) })
+    val changed = plan.copy(schedule = this.schedule.changedBy(schedule))
+    return if (changed.replacesTheLastChangeOf(plan, loggedDoseTimes, now)) {
+        changed
+    } else {
+        changed.copy(earlierRevisions = plan.earlierRevisions + PlanRevision(this.schedule, this.medications, until = now))
     }
 }
 
 /**
- * Whether saving this would move one of [records], with its slot's new time, to before the plan's
- * start or its slot's: [keepsRecordsOf] refuses it, but not with every slot back at its saved time.
- * A retime keeps a record on its medication day, so that is the only way a new time can lose it.
+ * Whether this, [plan] with a change made at [now], takes the place of the change before it instead
+ * of coming after it, as a correction does. Only on the same day, when none of that one's doses has
+ * come since or was logged ([loggedDoseTimes]), and none of this one's would have: then no day
+ * before [now] reads as anything it wasn't.
  */
-private fun MedicationGroupScheduleInput.movesARecordBeforeItsStart(
-    saved: MedicationGroupSchedule,
-    records: List<MedicationGroupSlotKey>,
+private fun MedicationGroup.replacesTheLastChangeOf(
+    plan: MedicationGroup,
+    loggedDoseTimes: List<LocalDateTime>,
+    now: LocalDateTime,
 ): Boolean {
-    val savedTimes = saved.timeSlots.associate { slot -> slot.uuid to slot.time }
-    val atSavedTimes = timeSlots.map { slot ->
-        slot.copy(time = slot.uuid?.let(savedTimes::get) ?: slot.time)
+    val changedAt = plan.earlierRevisions.lastOrNull()?.until ?: return false
+    val boundary = schedule.dayBoundary
+    val before = plan.timeline
+    return medicationDay(changedAt, boundary) == medicationDay(now, boundary) &&
+            before.dosesBetween(changedAt, now).none() &&
+            timeline.dosesBetween(changedAt, now).none() &&
+            loggedDoseTimes.none(before::isOfLatestRevision)
+}
+
+/**
+ * This schedule with [input]'s days and times. A slot keeps its ID, by which it counts once on the
+ * day of a change (PlanTimeline), and each starts with the plan, whose start is the earliest of
+ * theirs: the change itself says from when they have doses. Between daily and weekly, which have
+ * their times apart in the editor, the only slot is the only slot.
+ */
+private fun MedicationGroupSchedule.changedBy(input: MedicationGroupScheduleInput): MedicationGroupSchedule {
+    val startsAt = timeSlots.minOf(MedicationGroupScheduleTime::effectiveFrom)
+    val onlySlot = timeSlots.singleOrNull()?.takeIf { input.type != type && input.timeSlots.size == 1 }
+    val slots = input.timeSlots.map { slot ->
+        val saved = onlySlot ?: timeSlots.firstOrNull { it.uuid == slot.uuid }
+        MedicationGroupScheduleTime(
+            uuid = saved?.uuid ?: slot.uuid ?: UUID.randomUUID(),
+            time = slot.time.withSecond(0).withNano(0),
+            effectiveFrom = startsAt,
+        )
     }
-    return !keepsRecordsOf(saved, records) &&
-            copy(times = atSavedTimes.map { slot -> slot.time }, timeSlots = atSavedTimes)
-                .keepsRecordsOf(saved, records)
+    return copy(
+        type = input.type,
+        interval = input.interval,
+        weeklyDaysOfWeek = input.weeklyDaysOfWeek,
+        times = slots.map(MedicationGroupScheduleTime::time),
+        timeSlots = slots,
+    )
+}
+
+/** Whether a save of [medications] leaves the plan's own as they are. */
+internal fun MedicationGroup.keepsItems(medications: List<MedicationGroupMedicationInput>): Boolean =
+    medications.size == this.medications.size && medications.all(::keepsItem)
+
+/** Whether a save of [medication] leaves the item it is of as it is. */
+private fun MedicationGroup.keepsItem(medication: MedicationGroupMedicationInput): Boolean {
+    val saved = medications.firstOrNull { item -> item.uuid == medication.uuid } ?: return false
+    return saved.medicineUuid == medication.medicineUuid &&
+            saved.applicationType == medication.applicationType &&
+            saved.doseInstruction == medication.doseInstruction &&
+            saved.patchWearHours == medication.patchWearHours &&
+            (saved.isSubcutaneous == true) == (medication.isSubcutaneous == true) &&
+            // As the editor shows it: a count it can't edit shows as 1.
+            medication.count == normalizeMedicationCount(
+                applicationType = saved.applicationType,
+                count = saved.count,
+                preparationType = saved.medicine?.preparation?.type,
+            )
+}
+
+/** Whether a save of [input] leaves the plan's doses where they are; its start and day ending can't change. */
+internal fun MedicationGroupSchedule.isKeptBy(input: MedicationGroupScheduleInput): Boolean =
+    input.type == type &&
+            input.interval.coerceAtLeast(1) == interval.coerceAtLeast(1) &&
+            input.timeSlots.map { slot -> slot.time.withSecond(0).withNano(0) }.sorted() ==
+            timeSlots.map(MedicationGroupScheduleTime::time).sorted() &&
+            // A weekly plan stored with no weekday has no doses, and the editor shows it with one.
+            (type != MedicationGroupScheduleType.WEEKLY ||
+                    weeklyDaysOfWeek.isEmpty() ||
+                    input.weeklyDaysOfWeek == weeklyDaysOfWeek)
+
+/** Whether [input] starts when the plan does, with days that end as its do. */
+private fun MedicationGroupSchedule.areDaysKeptBy(input: MedicationGroupScheduleInput): Boolean {
+    val firstDayStart = medicationDayStart(since, dayBoundary)
+    fun startOf(startAt: LocalDateTime?) = maxOf(startAt ?: firstDayStart, firstDayStart)
+    return input.dayBoundary == dayBoundary && input.since == since && startOf(input.startAt) == startOf(pickedStartAt)
 }
 
 /**

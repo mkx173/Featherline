@@ -1353,6 +1353,32 @@ class PlanBatchAddViewModelTest {
         assertEquals(true, viewModel.uiState.value.selectedGroupHasTrackedMedicine)
     }
 
+    /** Batch add can log doses from before a change, so a medicine only they had counts. */
+    @Test
+    fun selectedGroupHasTrackedMedicine_trueWhenOnlyDosesBeforeAChangeHadIt() = runTest {
+        val tracked = estradiolMedicine().copy(
+            stock = com.mkx.hrttracker.model.medication.MedicineStock(trackingEnabled = true, unitsRemaining = 5.0),
+        )
+        val before = trackedMedicineGroup(medicines = listOf(tracked))
+        val group = trackedMedicineGroup(medicines = listOf(spironolactoneMedicine())).copy(
+            earlierRevisions = listOf(
+                com.mkx.hrttracker.model.medication.PlanRevision(before.schedule, before.medications, LocalDateTime.of(2026, 4, 24, 12, 0)),
+            ),
+        )
+        val viewModel = planBatchAddViewModelWithProjections(
+            group = group,
+            projections = listOf(
+                stockProjection(medicine = tracked, state = com.mkx.hrttracker.model.medication.MedicineStockState.HEALTHY),
+            ),
+        )
+        advanceUntilIdle()
+
+        viewModel.selectGroup(group.uuid)
+        advanceUntilIdle()
+
+        assertEquals(true, viewModel.uiState.value.selectedGroupHasTrackedMedicine)
+    }
+
     @Test
     fun selectedGroupHasTrackedMedicine_falseWhenNoGroupMedicineTracksStock() = runTest {
         val untracked = spironolactoneMedicine().copy(

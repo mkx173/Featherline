@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.widget
 
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
@@ -126,18 +127,45 @@ class WidgetSnapshotCodecTest {
     }
 
     @Test
-    fun `codec round-trips the source stamp, and reads a v19 record with an unknown one`() {
+    fun `codec round-trips the source stamp, and reads records of older versions`() {
         val stamped = baseRecord.copy(sourceGeneratedAtEpochMillis = 1_747_540_123_456L)
         assertEquals(stamped, WidgetSnapshotCodec.decode(WidgetSnapshotCodec.encode(stamped)))
 
-        // A v19 record is v20's bytes without the trailing stamp: still drawn after the update.
-        val v20 = WidgetSnapshotCodec.encode(baseRecord)
-        val v19 = v20.copyOf(v20.size - 1).also { bytes -> ByteBuffer.wrap(bytes).putInt(0, 19) }
-        assertEquals(baseRecord.copy(sourceGeneratedAtEpochMillis = null), WidgetSnapshotCodec.decode(v19))
+        // Older records are still drawn after the update.
+        for (version in 19..21) {
+            val read = WidgetSnapshotCodec.decode(olderRecord(version, stamp = 1_747_540_123_456L))
+            assertEquals(listOf("first", "second"), read.doseRows.map { row -> row.entryUuid })
+            assertEquals(listOf<String?>(null, null), read.doseRows.map { row -> row.asked })
+            assertEquals(1_747_540_123_456L.takeIf { version > 19 }, read.sourceGeneratedAtEpochMillis)
+            assertEquals(if (version > 20) PkHormone.TESTOSTERONE.name else PkHormone.ESTRADIOL.name, read.hormone)
+        }
+    }
+
+    /** A record of two rows as [version] wrote it: today's bytes without what came after. */
+    private fun olderRecord(version: Int, stamp: Long): ByteArray {
+        val hormone = PkHormone.TESTOSTERONE.name
+        val record = baseRecord.copy(
+            doseRows = listOf("first", "second").map { baseRecord.doseRows.first().copy(entryUuid = it, asked = null) },
+            pkProjection = null,
+            sourceGeneratedAtEpochMillis = stamp,
+            hormone = hormone,
+        )
+        // v22's "asked" is the one byte, null, after each row's entry ID.
+        var bytes = WidgetSnapshotCodec.encode(record).toList()
+        for (entryUuid in listOf("first", "second")) {
+            val end = java.util.Collections.indexOfSubList(bytes, entryUuid.toByteArray().toList()) + entryUuid.length
+            bytes = bytes.take(end) + bytes.drop(end + 1)
+        }
+        // At the end: the stamp, a flag and a long (v20), then the hormone, a length and its text (v21).
+        if (version < 21) bytes = bytes.dropLast(Int.SIZE_BYTES + hormone.length)
+        if (version < 20) bytes = bytes.dropLast(1 + Long.SIZE_BYTES)
+        return bytes.toByteArray().also { ByteBuffer.wrap(it).putInt(0, version) }
     }
 
     @Test
     fun `codec round-trips a full record`() {
+        val asked = baseRecord.copy(doseRows = baseRecord.doseRows.map { row -> row.copy(asked = "tablet*2") })
+        assertEquals(asked, WidgetSnapshotCodec.decode(WidgetSnapshotCodec.encode(asked)))
         val bytes = WidgetSnapshotCodec.encode(baseRecord)
         val decoded = WidgetSnapshotCodec.decode(bytes)
         assertEquals(baseRecord, decoded)

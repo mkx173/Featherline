@@ -393,6 +393,7 @@ internal fun TrailingButton(
                     ScheduleTimeUuidKey to (row.scheduleTimeUuid ?: ""),
                     ScheduledAtKey to row.scheduledAt.toString(),
                     MedicationUuidKey to (row.medicationUuid ?: ""),
+                    AskedKey to (row.asked ?: ""),
                     ArchivedGroupRowKey to row.isFromArchivedGroup,
                 )
             ),

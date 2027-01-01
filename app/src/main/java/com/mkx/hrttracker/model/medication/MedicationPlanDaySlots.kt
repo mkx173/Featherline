@@ -41,95 +41,51 @@ internal fun MedicationLogEntry.planCalendarDate(
     )
 }
 
-internal fun List<MedicationGroup>.scheduledGroupsForPlanDay(
-    date: LocalDate,
-    entries: List<MedicationLogEntry>,
-    zoneId: ZoneId = ZoneId.systemDefault(),
-): List<MedicationGroup> {
-    return filter { group ->
-        val hasScheduledSlots =
-            group.scheduledSlotsInPlanWindow(date, zoneId).isNotEmpty()
-        hasScheduledSlots ||
-                entries.any { entry ->
-                    entry.sourceGroupUuid == group.uuid &&
-                            entry.scheduledFor?.let { medicationDay(it, group.schedule.dayBoundary) } == date &&
-                            group.hasMedicationSignatureFor(entry)
-                }
-    }
-}
+/** A day's doses, each with its records, and the day's records that are for none of them. */
+internal class PlanDayDoses(
+    val doses: List<PlanDayDose>,
+    val offPlanEntries: List<MedicationLogEntry>,
+)
 
-internal fun isPlanOffPlanEntry(
-    entry: MedicationLogEntry,
-    scheduledGroups: List<MedicationGroup>,
-    date: LocalDate,
-    zoneId: ZoneId = ZoneId.systemDefault(),
-): Boolean {
-    val sourceGroupUuid = entry.sourceGroupUuid ?: return true
-    val scheduledFor = entry.scheduledFor ?: return true
-    val group =
-        scheduledGroups.firstOrNull { scheduledGroup -> scheduledGroup.uuid == sourceGroupUuid }
-            ?: return true
-    if (medicationDay(scheduledFor, group.schedule.dayBoundary) != date) {
-        return true
-    }
-    return !group.hasMedicationSignatureFor(entry)
-}
+internal class PlanDayDose(val group: MedicationGroup, val status: DoseStatus)
 
-internal fun MedicationGroup.scheduledSlotsInPlanWindow(
+/**
+ * The doses these plans have on medication day [date], with those logged on it that a plan no
+ * longer has, by plan and then time. Each of [dayEntries], the day's records of every plan and of
+ * none, is in exactly one place: under the one dose it was logged for, or off the plan. That is
+ * where a record of something its dose doesn't ask for is too, or of a plan that isn't here.
+ */
+internal fun List<MedicationGroup>.dosesForPlanDay(
     date: LocalDate,
-    zoneId: ZoneId = ZoneId.systemDefault(),
-): List<MedicationGroupSlotKey> {
-    if (date.isBefore(schedule.since)) {
-        return emptyList()
-    }
-    // A medication day can reach into the next civil day's early hours.
-    return occurrencesBetweenInPlanWindow(date, date.plusDays(1), zoneId)
-        .filter { occurrence -> medicationDay(occurrence.scheduledFor, schedule.dayBoundary) == date }
-        .map { occurrence -> occurrence.toMedicationGroupSlotKey() }
-}
-
-internal fun MedicationGroup.scheduledSlotsForPlanDay(
-    date: LocalDate,
-    entries: List<MedicationLogEntry>,
+    dayEntries: List<MedicationLogEntry>,
     zoneId: ZoneId = ZoneId.systemDefault(),
     includeUnloggedArchivedSlots: Boolean = true,
     unloggedArchivedSlotCutoff: LocalDateTime? = null,
-): List<MedicationGroupSlotKey> {
-    val visibleSlots = scheduledSlotsInPlanWindow(date, zoneId).filter { slot ->
-        isArchivedUnloggedPlanSlotVisible(
-            slotDateTime = slot.scheduledFor,
-            includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
-            unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
-        )
-    }
-    val loggedSlots = entries.mapNotNull { entry ->
-        val scheduledFor = entry.scheduledFor ?: return@mapNotNull null
-        if (
-            entry.sourceGroupUuid == uuid &&
-            medicationDay(scheduledFor, schedule.dayBoundary) == date &&
-            hasMedicationSignatureFor(entry)
-        ) {
-            if (
-                entry.scheduleTimeUuid != null &&
-                visibleSlots.any { slot ->
-                    slot.scheduleTimeUuid == entry.scheduleTimeUuid &&
-                            slot.scheduledFor.toLocalDate() == scheduledFor.toLocalDate()
-                }
-            ) {
-                return@mapNotNull null
-            }
-            MedicationGroupSlotKey(
-                scheduleTimeUuid = entry.scheduleTimeUuid,
-                scheduledFor = scheduledFor,
+): PlanDayDoses {
+    val placed = mutableSetOf<UUID>()
+    val doses = flatMap { group ->
+        val timeline = group.timeline
+        val visibleDoses = timeline.dosesOn(date).filter { dose ->
+            group.isArchivedUnloggedPlanSlotVisible(
+                slotDateTime = dose.scheduledFor,
+                includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
+                unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
             )
-        } else {
-            null
         }
+        val recordsByDose = visibleDoses.mapTo(mutableListOf()) { dose -> dose to mutableListOf<MedicationLogEntry>() }
+        dayEntries.forEach { entry ->
+            val named = timeline.doseOf(entry)?.takeIf { dose -> dose.medicationDay == date } ?: return@forEach
+            val (dose, records) = recordsByDose.firstOrNull { (dose, _) -> timeline.isFor(entry, dose) }
+                ?: (named to mutableListOf())
+            if (!dose.asksFor(entry)) return@forEach
+            if (records.isEmpty() && dose === named) recordsByDose += dose to records
+            records += entry
+            placed += entry.uuid
+        }
+        recordsByDose.sortedBy { (dose, _) -> dose.scheduledFor }
+            .map { (dose, records) -> PlanDayDose(group, timeline.statusOf(dose, records, zoneId)) }
     }
-
-    return (visibleSlots + loggedSlots)
-        .distinctBy(MedicationGroupSlotKey::scheduledFor)
-        .sortedBy { slot -> slot.scheduledFor }
+    return PlanDayDoses(doses, offPlanEntries = dayEntries.filterNot { entry -> entry.uuid in placed })
 }
 
 private fun MedicationGroup.isArchivedUnloggedPlanSlotVisible(
@@ -140,18 +96,4 @@ private fun MedicationGroup.isArchivedUnloggedPlanSlotVisible(
     return archivedAtLocal == null ||
             includeUnloggedArchivedSlots ||
             unloggedArchivedSlotCutoff?.let { cutoff -> slotDateTime.isBefore(cutoff) } == true
-}
-
-private fun MedicationGroup.hasMedicationSignatureFor(entry: MedicationLogEntry): Boolean {
-    val requiredSignatures = medications
-        .groupBy(MedicationSignature::fromGroupMedication)
-        .keys
-    return MedicationSignature.fromLogEntry(entry) in requiredSignatures
-}
-
-private fun MedicationGroupSlotOccurrence.toMedicationGroupSlotKey(): MedicationGroupSlotKey {
-    return MedicationGroupSlotKey(
-        scheduleTimeUuid = scheduleTimeUuid,
-        scheduledFor = scheduledFor,
-    )
 }

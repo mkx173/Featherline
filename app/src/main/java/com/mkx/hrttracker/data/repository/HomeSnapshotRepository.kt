@@ -14,6 +14,7 @@ import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.patchFacts
 import com.mkx.hrttracker.model.medication.shownFrom
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
 import com.mkx.hrttracker.model.pk.PkCalibrationEngine
@@ -679,23 +680,13 @@ class HomeSnapshotRepository @Inject constructor(
             option = option,
             weightKg = inputs.profile.weightKg,
             estradiolEntries = inputs.pkEntries,
-            plannedSources = inputs.activeGroups.filter { group ->
-                group.medications.any { medication ->
-                    medication.category == MedicationCategory.ESTRADIOL ||
-                        medication.applicationType == MedicationApplicationType.PATCH_OFF
-                }
-            },
+            plannedSources = inputs.activeGroups.plannedSourcesOf(MedicationCategory.ESTRADIOL),
             labs = inputs.calibrationLabs,
             labMetadata = inputs.calibrationMetadata,
             fit = fit,
             hormone = hrtMode.primaryHormone,
             testosteroneEntries = inputs.testosteronePkEntries,
-            testosteronePlannedSources = inputs.activeGroups.filter { group ->
-                group.medications.any { medication ->
-                    medication.category == MedicationCategory.TESTOSTERONE ||
-                        medication.applicationType == MedicationApplicationType.PATCH_OFF
-                }
-            },
+            testosteronePlannedSources = inputs.activeGroups.plannedSourcesOf(MedicationCategory.TESTOSTERONE),
         )
 
         // The check and the publish share the gate's lock, so no mutation can
@@ -893,13 +884,21 @@ private fun E2InputsRecord.diagnosticSummary(): String {
             "fitEpoch=${fit?.epoch}"
 }
 
+/** The plans whose doses can be on [category]'s curve, before a change too. */
+internal fun List<MedicationGroup>.plannedSourcesOf(category: MedicationCategory): List<MedicationGroup> = filter { group ->
+    group.timeline.asksForAny { medication ->
+        medication.category == category || medication.applicationType == MedicationApplicationType.PATCH_OFF
+    }
+}
+
 // Bumped to 9 with the Oct 2026 estradiol PK refit so every install rebuilt its cached
 // projections and calibration on the first open after the update. A PK or calibration
 // change now bumps PK_ENGINE_VERSION instead, which drops the E2 inputs part, so the next
 // run re-solves. A bump here, like a Home data codec bump, drops Home data only: the run
 // reuses the fit published in the still-valid E2 inputs part.
 // Bumped to 10 with MIGRATION_16_17, which can rename a medication.
-internal const val HOME_SNAPSHOT_SCHEMA_VERSION = 10
+// Bumped to 11 with plan revisions.
+internal const val HOME_SNAPSHOT_SCHEMA_VERSION = 11
 
 private const val TAG = "HomeSnapshotRepository"
 private const val HOME_SCHEDULE_LOOKAHEAD_DAYS = 90L

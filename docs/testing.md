@@ -99,7 +99,7 @@ Coverage includes:
 
 | Area | Scenarios |
 | --- | --- |
-| Plan editor | Turning Night owl on for a plan, the saved ending surviving recreation and relaunch, and the toggle locking once the plan has a record |
+| Plan editor | Turning Night owl on for a plan, the saved ending surviving recreation and relaunch, and the toggle locking once the plan has a record, while a change to its dose is saved and leaves that record's evening as it was |
 | Boundaries | Default midnight; a night-owl plan's 00:00–03:59 doses on the evening and its 04:00 dose on the new day, next to a midnight plan; manual records on their calendar day at 03:59:59 and 04:00; fulfillment-window neighbours, stock runway and planned PK doses for a night-owl plan every 2 days |
 | Home and plans | Each plan's own ordering (a midnight plan's 01:00 first, a night-owl plan's last), the moon without a day offset, no duplicated context rows, quick-log confirmation, completion counts, weekly Monday 01:00 recurrence; at 00:30 the Tomorrow header without a date until 04:00, the antiandrogen due label and the Coming up title each following its own plan, and the Plan tab's evening showing the 02:00 dose as Planned and the untaken 22:00 as Missed |
 | History and Plan | A night-owl 01:00 record on the evening's date with the moon and no "(+1)" in History and in the Plan tab's selected day, manual versus linked records, records never rewritten, edit/delete, archive visibility, month/year transitions and stored entry timezone |
@@ -127,7 +127,7 @@ waits include the Compose semantics tree in the failure message.
 - **Compose UI render tests** → fast JVM tests in `app/src/test/` via Robolectric (`@RunWith(RobolectricTestRunner)` + `@GraphicsMode(NATIVE)` + `createComposeRule()`) for layout/structure assertions (e.g. `HrtSectionRenderTest`); tests that need a real device stay in `app/src/androidTest/` with `ComposeRule` from `androidx.compose.ui.test.junit4`.
 - **BroadcastReceiver / AlarmManager / notification tests** → `app/src/test/` via Robolectric, which shadows `AlarmManager` and `NotificationManager` (e.g. `PatchRemovalReminderTest`); use `app/src/androidTest/` when the behaviour needs a real device.
 
-Test class naming follows `<ClassUnderTest>Test` — for example, `BloodTestCatalogTest`, `MedicationGroupSlotFulfillmentTest`, `BackupRestoreValidationTest`. Unit tests use JUnit 4 (`@Test`), [mockk](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml#L67) for mocks, [`kotlinx-coroutines-test`](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml#L69) for coroutine dispatchers.
+Test class naming follows `<ClassUnderTest>Test` — for example, `BloodTestCatalogTest`, `PlanTimelineTest`, `BackupRestoreValidationTest`. Unit tests use JUnit 4 (`@Test`), [mockk](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml#L67) for mocks, [`kotlinx-coroutines-test`](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml#L69) for coroutine dispatchers.
 
 ## Tests in CI
 

@@ -18,6 +18,7 @@ import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.toEntity
 import com.mkx.hrttracker.data.repository.toMedicationLogEntryModel
+import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
@@ -25,6 +26,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.util.FakeAppTimeSource
@@ -134,9 +136,9 @@ class MedicationGroupEditorRecordDuringSaveTest {
     }
 
     // A time is added; the 08:00 dose is logged and reaches the editor while its Save is
-    // in flight; the repository refuses the save. The form should then be locked.
+    // in flight; the repository, which reads the records in the save, keeps it as it was.
     @Test
-    fun aDoseLoggedWhileTheSaveIsInFlight_locksTheFormOnceTheSaveIsRefused() = runTest(dispatcher) {
+    fun aDoseLoggedWhileTheSaveIsInFlight_staysOnItsDose() = runTest(dispatcher) {
         val groupUuid = createDailyPlan(LocalTime.of(8, 0))
         val clock = FakeAppTimeSource(now)
         val viewModel = editor(groupUuid, clock)
@@ -149,10 +151,12 @@ class MedicationGroupEditorRecordDuringSaveTest {
         }
         viewModel.saveGroup()
         advanceUntilIdle()
-        assertEquals(SaveMedicationGroupResult.LOCKED_BY_RECORDS, viewModel.uiState.value.saveMedicationGroupResult)
-        assertFalse(viewModel.uiState.value.isSaving)
-        assertTrue("locked as soon as the save is refused", viewModel.uiState.value.isLocked)
-        assertEquals(1, viewModel.uiState.value.relatedEntryCount)
+        assertTrue(viewModel.uiState.value.isSaved)
+        val today = now.toLocalDate()
+        val plan = repository.getGroups().single()
+        assertEquals(groupUuid, plan.uuid)
+        assertEquals(1, plan.earlierRevisions.size)
+        assertEquals(listOf(today.atTime(8, 0), today.atTime(20, 0)), plan.timeline.dosesOn(today).map { it.scheduledFor })
     }
 
     // Deleting the plan's records sets the counts to 0 itself. The records flow may re-emit only
@@ -162,7 +166,7 @@ class MedicationGroupEditorRecordDuringSaveTest {
         val groupUuid = createDailyPlan(LocalTime.of(8, 0))
         logRecord(groupUuid, now.toLocalDate().atTime(8, 0))
         val viewModel = editor(groupUuid)
-        assertTrue(viewModel.uiState.value.isLocked)
+        assertTrue(viewModel.uiState.value.hasPast)
         // The real delete suspends (a Room transaction); the flow is left stale.
         coEvery { medicationLogRepository.deleteEntriesForGroup(any()) } coAnswers { delay(1) }
 
@@ -170,7 +174,7 @@ class MedicationGroupEditorRecordDuringSaveTest {
         advanceUntilIdle()
 
         assertEquals(0, viewModel.uiState.value.relatedEntryCount)
-        assertFalse(viewModel.uiState.value.isLocked)
+        assertFalse(viewModel.uiState.value.hasPast)
     }
 
     private suspend fun createDailyPlan(vararg times: LocalTime): UUID {

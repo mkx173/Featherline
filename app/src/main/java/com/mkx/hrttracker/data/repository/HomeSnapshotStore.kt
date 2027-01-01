@@ -43,6 +43,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
+import com.mkx.hrttracker.model.medication.PlanRevision
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
@@ -766,6 +767,11 @@ internal object HomeSnapshotCodec {
         writeBoolean(group.includePastScheduledSlots)
         writeNullableString(group.replacedByGroupUuid?.toString())
         writeNullableString(group.recreatedFromGroupUuid?.toString())
+        writeList(group.earlierRevisions) { earlier ->
+            writeMedicationGroupSchedule(earlier.schedule)
+            writeList(earlier.medications) { medication -> writeMedicationGroupMedication(medication) }
+            writeString(earlier.until.toString())
+        }
     }
 
     private fun DataInputStream.readMedicationGroup(): MedicationGroup {
@@ -783,6 +789,13 @@ internal object HomeSnapshotCodec {
             includePastScheduledSlots = readBoolean(),
             replacedByGroupUuid = readNullableString()?.let(UUID::fromString),
             recreatedFromGroupUuid = readNullableString()?.let(UUID::fromString),
+            earlierRevisions = readList {
+                PlanRevision(
+                    schedule = readMedicationGroupSchedule(),
+                    medications = readList { readMedicationGroupMedication() },
+                    until = LocalDateTime.parse(readString()),
+                )
+            },
         )
     }
 
@@ -1463,7 +1476,8 @@ private fun DataInputStream.readNullableBoolean(): Boolean? = when (readByte().t
 // v39 drops the oral food state from each record and plan item; development
 // builds wrote v38 with it.
 // v40 appends whose end a patch has, the import's or the user's, to each record.
-private const val SNAPSHOT_CODEC_VERSION = 40
+// v41 appends each plan's earlier revisions.
+private const val SNAPSHOT_CODEC_VERSION = 41
 // The E2 inputs record's own version, separate from the snapshot's. A bump
 // drops the inputs part, fit included, so the next run re-solves.
 // v5 adds the metadata epoch after the generation.
@@ -1473,7 +1487,8 @@ private const val SNAPSHOT_CODEC_VERSION = 40
 // v9 appends hormone identity plus testosterone PK entries and planned sources.
 // v10 drops the oral food state from each record, plan item and dose event;
 // development builds wrote v9 with it.
-private const val E2_INPUTS_CODEC_VERSION = 10
+// v11 appends each planned source's earlier revisions.
+private const val E2_INPUTS_CODEC_VERSION = 11
 // The Home E2 estimate record's own version, separate from the snapshot's.
 // v2 appends hormone identity to HomeEstimateKey.
 private const val HOME_E2_ESTIMATE_CODEC_VERSION = 2

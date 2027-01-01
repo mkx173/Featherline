@@ -11,6 +11,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
+import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineStock
@@ -249,6 +250,29 @@ class MedicationLogSlotWriteTest {
         assertEquals("the second finds it logged", 3, onTheSlot())
         assertEquals("estradiol stock", 8.0, stockOf(estradiol), 0.0)
         assertEquals("spironolactone stock", 9.0, stockOf(spironolactone), 0.0)
+    }
+
+    /**
+     * One of tonight's two tablets is logged for 20:00, and the dose is now at 01:00: the same
+     * night's, though on another date. What is loaded for it has that record, and so does the
+     * check when saving.
+     */
+    @Test
+    fun aRecordFromEarlierInTheNightCountsForTheDosePastMidnight() = runTest {
+        val plan = seedPlan(time = LocalTime.of(1, 0), dayBoundary = MedicationDayBoundary.FourAm)
+        val at = LocalDateTime.of(2026, 11, 9, 1, 0)
+        val slot = MedicationReminderSlot(plan.uuid, at, plan.schedule.timeSlots.single().uuid)
+        fun missing(entries: List<MedicationLogEntry>) = buildMissingScheduledLogEntries(
+            group = plan, slot = slot, entries = entries, appliedAt = testInstant(at),
+        ).filter { it.medicineUuid == estradiol.uuid }
+        logRepository.saveNewEntries(missing(emptyList()).map { it.copy(count = 1) })
+        val logged = database.medicationLogDao().getEntries().single()
+        database.medicationLogDao().insertEntries(listOf(logged.copy(scheduledForIso = LocalDateTime.of(2026, 11, 8, 20, 0).toString())))
+
+        assertEquals(listOf(1), missing(logRepository.getScheduledGroupEntriesSince(at)).map { it.count })
+        // A tap that read none of it still writes only what is missing.
+        logRepository.saveNewEntries(missing(emptyList()))
+        assertEquals(2, database.medicationLogDao().getEntries().sumOf { it.count })
     }
 
     // A morning plan: 2 estradiol tablets and 1 spironolactone tablet at 08:00.

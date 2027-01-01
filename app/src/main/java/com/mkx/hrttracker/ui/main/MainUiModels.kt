@@ -13,7 +13,6 @@ import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationDaySectionSource
 import com.mkx.hrttracker.model.medication.MedicationDayTimeRange
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
@@ -30,14 +29,15 @@ import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
 import com.mkx.hrttracker.model.medication.findLastEstradiolEntry
 import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.isArchived
-import com.mkx.hrttracker.model.medication.missingSlotCounts
 import com.mkx.hrttracker.model.medication.comingUpTimeRange
 import com.mkx.hrttracker.model.medication.isComingUpVisible
-import com.mkx.hrttracker.model.medication.nextScheduledForAfter
-import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
-import com.mkx.hrttracker.model.medication.previousScheduledForBefore
 import com.mkx.hrttracker.model.medication.scheduleFulfillmentAllowedOffset
 import com.mkx.hrttracker.model.medication.scheduleOffsetMinutes
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.toStorageValue
+import com.mkx.hrttracker.model.medication.statusOf
+import com.mkx.hrttracker.model.medication.PlanTimeline
+import com.mkx.hrttracker.model.medication.PlannedDose
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkHormone
@@ -209,6 +209,21 @@ data class MainAntiandrogenCardUiState(
     val isNextDosePastDue: Boolean = false,
     /** The plan's day ending, for the next dose's day label. */
     val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
+) {
+    /**
+     * The dose the card describes: the next one, beside its time, as the last one can be from
+     * before a change to the plan. With none ahead, as on a manual row, the last one taken.
+     */
+    val shownDose: LastDoseDisplay
+        get() = lastDose?.takeIf { nextDoseAt == null } ?: medication.toDoseDisplay()
+}
+
+internal fun MedicationGroupMedication.toDoseDisplay() = LastDoseDisplay(
+    medicine = medicine,
+    applicationType = applicationType,
+    doseInstruction = doseInstruction,
+    count = count,
+    patchWearHours = patchWearHours,
 )
 
 data class MainTodayDoseRowUiState(
@@ -632,10 +647,22 @@ internal fun buildMainAntiandrogenCards(
                 lastDoseCutoff.contains(entry.appliedAt)
     }
     return groups.sortedBy { it.createdAt }.flatMap { group ->
-        group.medications
+        val timeline = group.timeline
+        // A row for each medication the plan asks for now, or from a pending change; and for one
+        // a change dropped, while a dose of it from before is still due.
+        val dueFrom = now.toLocalDate().minusDays(MainAntiandrogenDueLookbackDays).atStartOfDay()
+        val fromNowOn = timeline.revisionsFrom(now)
+        val revisions = fromNowOn + timeline.revisionsFrom(dueFrom).dropLast(fromNowOn.size).asReversed()
+        revisions.flatMap { revision -> revision.medications }
             .filter { medication -> medication.category == category }
-            .groupBy { medication -> medication.medicine?.medicationNameKey().orEmpty() }
-            .flatMap { (nameKey, medicationsForName) ->
+            .map { medication -> medication.medicine?.medicationNameKey().orEmpty() }
+            .distinct()
+            .flatMap { nameKey ->
+                fun isOfTheName(medication: MedicationGroupMedication) =
+                    medication.category == category && medication.medicine?.medicationNameKey().orEmpty() == nameKey
+
+                val medicationsByRevision = revisions.map { revision -> revision.medications.filter(::isOfTheName) }
+                val medicationsForName = medicationsByRevision.first { it.isNotEmpty() }
                 val latestManual = antiandrogenEntriesAtOrBeforeNow
                     .asSequence()
                     .filter { entry -> entry.matchesManualAntiandrogenName(nameKey) }
@@ -644,28 +671,63 @@ internal fun buildMainAntiandrogenCards(
                     .asSequence()
                     .filter { entry -> entry.matchesGroupLinkedAntiandrogenName(group, nameKey) }
                     .maxByOrNull { entry -> entry.appliedAt }
-                val planRows = medicationsForName
-                    .groupBy(MedicationSignature::fromGroupMedication)
-                    .map { (_, medicationsForSignature) ->
-                        val medication = medicationsForSignature.first().copy(
-                            count = medicationsForSignature.sumOf { it.count }
-                        )
-                        val nextDose = group.nextMainAntiandrogenDueSlot(
-                            medication = medication,
+                val onlySignature = medicationsForName.map(MedicationSignature::fromGroupMedication).distinct().singleOrNull()
+                // A dose type that, whenever the plan had it, was its only one of this name became
+                // the only one it has now: one row. Every other has a row of its own, so each dose
+                // type of each revision is in exactly one row.
+                val signaturesByRevision = medicationsByRevision
+                    .map { medications -> medications.map(MedicationSignature::fromGroupMedication).distinct() }
+                val replacedSignatures = if (onlySignature == null) emptySet() else {
+                    signaturesByRevision.flatten().toSet() - signaturesByRevision.filter { it.size > 1 }.flatten().toSet() - onlySignature
+                }
+                val rowSignatures = signaturesByRevision.flatten().distinct() - replacedSignatures
+                // What a dose with [medications] has for the row of [signature]; null for nothing.
+                fun signatureFor(signature: MedicationSignature, medications: List<MedicationGroupMedication>): MedicationSignature? {
+                    val asked = medications.filter(::isOfTheName).mapTo(mutableSetOf(), MedicationSignature::fromGroupMedication)
+                    return signature.takeIf { it in asked }
+                        ?: asked.singleOrNull()?.takeIf { signature == onlySignature && it in replacedSignatures }
+                }
+                val dueByRow = rowSignatures
+                    .associateWith { signature ->
+                        timeline.nextMainAntiandrogenDueSlot(
+                            from = dueFrom,
+                            signatureOf = { medications -> signatureFor(signature, medications) },
                             entries = entries,
                             now = now,
                             nowInstant = nowInstant,
                             zoneId = zoneId,
                         )
+                    }
+                    .filter { (signature, nextDose) ->
+                        nextDose != null || fromNowOn.any { revision -> signatureFor(signature, revision.medications) != null }
+                    }
+                // A record is in the row of what was taken; of a type with no row any more, in the
+                // only one the plan has now, so the last dose stays through a change.
+                fun rowOf(entry: MedicationLogEntry): MedicationSignature? {
+                    val taken = MedicationSignature.fromLogEntry(entry)
+                    return taken.takeIf { it in dueByRow } ?: onlySignature?.takeIf {
+                        timeline.asksForAny { medication ->
+                            isOfTheName(medication) && MedicationSignature.fromGroupMedication(medication) == taken
+                        }
+                    }
+                }
+                val planRows = dueByRow
+                    .map { (signature, nextDose) ->
+                        // The due dose's own amount, which can be from before or after a change.
+                        val medication = (listOfNotNull(nextDose?.dose?.medications) + medicationsByRevision)
+                            .firstNotNullOf { medications ->
+                                signatureFor(signature, medications)?.let { asked ->
+                                    medications.filter { MedicationSignature.fromGroupMedication(it) == asked }
+                                }
+                            }
+                            .let { equal -> equal.first().copy(count = equal.sumOf { it.count }) }
                         val lastMatchingEntry = antiandrogenEntriesAtOrBeforeNow
                             .asSequence()
-                            .filter { entry ->
-                                entry.matchesAntiandrogenPlanSignature(group, medication)
-                            }
+                            .filter { entry -> entry.sourceGroupUuid == group.uuid && rowOf(entry) == signature }
                             .maxByOrNull { entry -> entry.appliedAt }
 
                         MainAntiandrogenCardUiState(
-                            id = "${group.uuid}:${medication.uuid}",
+                            id = "${group.uuid}:${signature.toStorageValue()}",
                             groupUuid = group.uuid,
                             groupName = group.name,
                             groupColorKey = group.colorKey,
@@ -673,12 +735,13 @@ internal fun buildMainAntiandrogenCards(
                             lastDose = lastMatchingEntry?.toLastDoseDisplay(),
                             lastDoseAt = lastMatchingEntry?.appliedAt,
                             isManualRow = false,
-                            nextDoseAt = nextDose?.scheduledAt,
+                            nextDoseAt = nextDose?.dose?.scheduledFor,
                             isNextDosePastDue = nextDose?.isPastDue == true,
                             dayBoundary = group.schedule.dayBoundary,
                         )
                     }
                 if (
+                    planRows.isEmpty() ||
                     latestManual == null ||
                     latestGroupLinkedForName?.appliedAt?.isAfter(latestManual.appliedAt) == true
                 ) {
@@ -1111,14 +1174,8 @@ private fun buildMainTodayRows(
             groupColorKey = scheduledEntry.groupColorKey,
             scheduleTimeUuid = scheduledEntry.scheduleTimeUuid,
             scheduledAt = scheduledAt,
-            sourceGroupPreviousScheduledFor = group?.previousScheduledForBefore(
-                scheduledFor = scheduledAt,
-                zoneId = zoneId,
-            ),
-            sourceGroupNextScheduledFor = group?.nextScheduledForAfter(
-                scheduledFor = scheduledAt,
-                zoneId = zoneId,
-            ),
+            sourceGroupPreviousScheduledFor = group?.timeline?.previousDoseAt(scheduledAt, zoneId),
+            sourceGroupNextScheduledFor = group?.timeline?.nextDoseAt(scheduledAt),
             medication = scheduledEntry.medication,
             status = when {
                 scheduledEntry.isFulfilled -> MainTodayDoseStatus.DONE
@@ -1237,10 +1294,7 @@ internal fun buildMainUpcomingSection(
     // its last record, so the scan below ends after the dosing days already logged ahead.
     val dosingGroups = groups.filter { group -> group.medications.isNotEmpty() }
     fun nextDosingDate(from: LocalDate): LocalDate? = dosingGroups.mapNotNull { group ->
-        val boundary = group.schedule.dayBoundary
-        group.occurrencesInPlanWindowFrom(start = medicationDayStart(from, boundary))
-            .firstOrNull()
-            ?.let { occurrence -> medicationDay(occurrence.scheduledFor, boundary) }
+        group.timeline.dosesFrom(medicationDayStart(from, group.schedule.dayBoundary)).firstOrNull()?.medicationDay
     }.minOrNull()
 
     // A date after every plan's own tomorrow, so the rows and the header name the same day.
@@ -1290,11 +1344,7 @@ private fun mainPreviewEntriesForDate(
         .filter { row ->
             // A record logged early or late still takes the dose off the list, as on the Plan
             // screen's upcoming list and in reminders.
-            MedicationSignature.fromGroupMedication(row.medication) in missingSlotCounts(
-                group = groupsByUuid.getValue(row.groupUuid),
-                slot = MedicationGroupSlotKey(row.scheduleTimeUuid, row.scheduledFor),
-                entries = entries,
-            )
+            row.isMissing
         }
 }
 
@@ -1308,18 +1358,6 @@ private fun PlanDayScheduleEntry.toMainUpcomingDoseRow(): MainUpcomingDoseRowUiS
         medication = medication,
         dayBoundary = dayBoundary,
     )
-
-// Group-linked logs are matched strictly to a plan row by group and full
-// signature, keeping two dose types for the same medicine pinned to their own
-// last dose.
-private fun MedicationLogEntry.matchesAntiandrogenPlanSignature(
-    group: MedicationGroup,
-    medication: MedicationGroupMedication,
-): Boolean {
-    return sourceGroupUuid == group.uuid &&
-            MedicationSignature.fromLogEntry(this) ==
-            MedicationSignature.fromGroupMedication(medication)
-}
 
 private fun MedicationLogEntry.matchesManualAntiandrogenName(nameKey: String): Boolean {
     return sourceGroupUuid == null && matchesAntiandrogenName(nameKey)
@@ -1359,35 +1397,27 @@ private fun MedicationLogEntry.toLastDoseDisplay(): LastDoseDisplay {
 }
 
 private data class MainAntiandrogenDueSlot(
-    val scheduledAt: LocalDateTime,
+    val dose: PlannedDose,
     val isPastDue: Boolean,
 )
 
-private fun MedicationGroup.nextMainAntiandrogenDueSlot(
-    medication: MedicationGroupMedication,
+private fun PlanTimeline.nextMainAntiandrogenDueSlot(
+    from: LocalDateTime,
+    /** What a dose with these medications has for the row; null for nothing. */
+    signatureOf: (List<MedicationGroupMedication>) -> MedicationSignature?,
     entries: List<MedicationLogEntry>,
     now: LocalDateTime,
     nowInstant: Instant,
     zoneId: ZoneId,
 ): MainAntiandrogenDueSlot? {
-    // No horizon, as reminders; the first slot past the medication's last record ends the scan.
-    return occurrencesInPlanWindowFrom(
-        start = now.toLocalDate().minusDays(MainAntiandrogenDueLookbackDays).atStartOfDay(),
-    )
-        .firstNotNullOfOrNull { occurrence ->
-            val scheduledAt = occurrence.scheduledFor
-            val slot = MedicationGroupSlotKey(
-                scheduleTimeUuid = occurrence.scheduleTimeUuid,
-                scheduledFor = scheduledAt,
-            )
+    // No horizon, as reminders. Only the doses with something for the row, so the first one past
+    // the last record ends the scan, or the change that dropped it does.
+    return dosesAskingFor(from) { medications -> signatureOf(medications) != null }
+        .firstNotNullOfOrNull { dose ->
+            val scheduledAt = dose.scheduledFor
             // A dose taken early or late, outside its window, is taken: Home doesn't
             // ask for it again, as reminders don't.
-            val isTaken = missingSlotCounts(
-                group = this,
-                slot = slot,
-                entries = entries,
-                medications = listOf(medication),
-            ).isEmpty()
+            val isTaken = signatureOf(dose.medications) !in statusOf(dose, entries, zoneId).missing
             if (isTaken) {
                 return@firstNotNullOfOrNull null
             }
@@ -1396,21 +1426,18 @@ private fun MedicationGroup.nextMainAntiandrogenDueSlot(
             val scheduledInstant = scheduledAt.atZone(zoneId).toInstant()
             if (nowInstant.isBefore(scheduledInstant.plus(MainAntiandrogenDisplayGracePeriod))) {
                 MainAntiandrogenDueSlot(
-                    scheduledAt = scheduledAt,
+                    dose = dose,
                     isPastDue = false,
                 )
             } else {
                 val pastDueWindow = scheduleFulfillmentAllowedOffset(
                     scheduledFor = scheduledAt,
-                    adjacentScheduledFor = nextScheduledForAfter(
-                        scheduledFor = scheduledAt,
-                        zoneId = zoneId,
-                    ),
+                    adjacentScheduledFor = nextDoseAt(scheduledAt),
                     zoneId = zoneId,
                 )
                 if (!nowInstant.isAfter(scheduledInstant.plus(pastDueWindow))) {
                     MainAntiandrogenDueSlot(
-                        scheduledAt = scheduledAt,
+                        dose = dose,
                         isPastDue = true,
                     )
                 } else {

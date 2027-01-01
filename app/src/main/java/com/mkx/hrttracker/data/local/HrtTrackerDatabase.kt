@@ -16,6 +16,9 @@ import com.mkx.hrttracker.shared.toNfc
         MedicationGroupItemEntity::class,
         MedicationGroupScheduleTimeEntity::class,
         MedicationGroupWeeklyDayEntity::class,
+        MedicationGroupRevisionEntity::class,
+        MedicationGroupRevisionItemEntity::class,
+        MedicationGroupRevisionScheduleTimeEntity::class,
         UserProfileEntity::class,
         BloodTestPanelEntity::class,
         BloodTestResultEntity::class,
@@ -24,7 +27,7 @@ import com.mkx.hrttracker.shared.toNfc
         TrackedDateEntity::class,
         NoteEntity::class,
     ],
-    version = 18,
+    version = 19,
     exportSchema = true,
 )
 abstract class HrtTrackerDatabase : RoomDatabase() {
@@ -396,5 +399,68 @@ internal val MIGRATION_16_17: Migration = object : Migration(16, 17) {
 internal val MIGRATION_17_18: Migration = object : Migration(17, 18) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN patchEndImported INTEGER")
+    }
+}
+
+/** A plan's earlier revisions. No plan has one yet: a change to a plan with records was refused. */
+internal val MIGRATION_18_19: Migration = object : Migration(18, 19) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE `medication_group_revisions` (
+                `uuid` TEXT NOT NULL,
+                `groupUuid` TEXT NOT NULL,
+                `position` INTEGER NOT NULL,
+                `untilLocalIso` TEXT NOT NULL,
+                `scheduleType` TEXT NOT NULL,
+                `scheduleInterval` INTEGER NOT NULL,
+                `scheduleSinceEpochDay` INTEGER NOT NULL,
+                `weeklyDays` TEXT NOT NULL,
+                PRIMARY KEY(`uuid`),
+                FOREIGN KEY(`groupUuid`) REFERENCES `medication_groups`(`uuid`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX `index_medication_group_revisions_groupUuid` ON `medication_group_revisions` (`groupUuid`)")
+        db.execSQL(
+            """
+            CREATE TABLE `medication_group_revision_items` (
+                `revisionUuid` TEXT NOT NULL,
+                `uuid` TEXT NOT NULL,
+                `groupUuid` TEXT NOT NULL,
+                `sortOrder` INTEGER NOT NULL,
+                `count` INTEGER NOT NULL,
+                `medicineUuid` TEXT,
+                `applicationType` TEXT NOT NULL,
+                `doseInstructionKind` TEXT NOT NULL,
+                `tabletFractionNumerator` INTEGER,
+                `tabletFractionDenominator` INTEGER,
+                `doseVolumeMl` REAL,
+                `doseWeightGrams` REAL,
+                `gelApplicationArea` TEXT NOT NULL,
+                `patchWearHours` REAL,
+                `isSubcutaneous` INTEGER,
+                PRIMARY KEY(`revisionUuid`, `uuid`),
+                FOREIGN KEY(`revisionUuid`) REFERENCES `medication_group_revisions`(`uuid`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`medicineUuid`) REFERENCES `medicines`(`uuid`) ON UPDATE NO ACTION ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX `index_medication_group_revision_items_medicineUuid` ON `medication_group_revision_items` (`medicineUuid`)")
+        db.execSQL(
+            """
+            CREATE TABLE `medication_group_revision_schedule_times` (
+                `revisionUuid` TEXT NOT NULL,
+                `groupUuid` TEXT NOT NULL,
+                `sortOrder` INTEGER NOT NULL,
+                `hourOfDay` INTEGER NOT NULL,
+                `minuteOfHour` INTEGER NOT NULL,
+                `effectiveFromLocalIso` TEXT NOT NULL,
+                `uuid` TEXT NOT NULL,
+                PRIMARY KEY(`revisionUuid`, `uuid`),
+                FOREIGN KEY(`revisionUuid`) REFERENCES `medication_group_revisions`(`uuid`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
     }
 }

@@ -169,6 +169,20 @@ data class BackupMedicationGroupSnapshot(
     // Added in v8: the plan's own day ending (night owl). A backup without it
     // restores the plan at midnight, as it was before the setting existed.
     val dayEndsAtFourAm: Boolean = false,
+    // Added in v10: what the plan asked for before its changes, oldest first. `schedule` and
+    // `medications` are the latest. A slot and an item keep their UUIDs across them. Left out
+    // when empty, as for a plan that never changed.
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val earlierRevisions: List<BackupPlanRevisionSnapshot> = emptyList(),
+)
+
+@Serializable
+data class BackupPlanRevisionSnapshot(
+    /** The local moment a change took over from it. */
+    val untilLocalIso: String,
+    val schedule: BackupMedicationGroupScheduleSnapshot,
+    val medications: List<BackupMedicationGroupItemSnapshot>,
 )
 
 @Serializable
@@ -365,7 +379,8 @@ data class BackupNoteSnapshot(
 // The 9→10 bump lets imported medicines be finasteride, dutasteride,
 // raloxifene, a GnRH agonist or a custom medication, and records come from Kira HRT Tracker;
 // a pre-v10 app refuses the whole backup over one of them, without saying it needs an update.
-// v10 also carries patchEndImported on records, left out where it is null.
+// v10 also carries patchEndImported on records, left out where it is null, and earlierRevisions on
+// plans, left out where it is empty.
 const val CURRENT_BACKUP_SNAPSHOT_VERSION = 10
 
 // The app language follows the phone's. Builds before it fall back to the phone's language

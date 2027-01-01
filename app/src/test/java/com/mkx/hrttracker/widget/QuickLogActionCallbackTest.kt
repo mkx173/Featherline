@@ -20,6 +20,7 @@ import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
+import com.mkx.hrttracker.model.medication.askedText
 import com.mkx.hrttracker.model.medication.testInstant
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
@@ -499,6 +500,100 @@ class QuickLogActionCallbackTest {
 
         coVerify(exactly = 0) { logRepository.saveNewEntries(any()) }
         coVerify { reminderScheduler.rescheduleGroup(group.uuid, any()) }
+    }
+
+    /** A row stands for every item of one medication and amount, and shows their sum, so a tap logs the sum. */
+    @Test
+    fun onAction_onARowOfTwoEqualItems_logsBoth() = runTest {
+        val scheduledAt = LocalDateTime.of(2026, 4, 20, 9, 0)
+        val group = medicationGroup(
+            uuid = UUID.fromString("c2b6f0d4-7a19-4e35-8f5c-1d9e3a7b6c28"),
+            scheduledTime = scheduledAt.toLocalTime(),
+            medicationKey = MedicationKey.ESTRADIOL,
+        ).let { group -> group.copy(medications = group.medications + group.medications.single().copy(uuid = UUID.randomUUID())) }
+        val logRepository: MedicationLogRepository = mockk()
+        val context = givenQuickLogEntryPoint(group, logRepository)
+        coEvery { logRepository.getScheduledGroupEntriesSince(scheduledAt) } returns emptyList()
+        coEvery { logRepository.saveNewEntries(any()) } coAnswers { firstArg<Collection<MedicationLogEntryInput>>().toList() }
+
+        QuickLogActionCallback().onAction(
+            context,
+            mockk(),
+            actionParametersOf(
+                GroupUuidKey to group.uuid.toString(),
+                ScheduleTimeUuidKey to group.schedule.timeSlots.single().uuid.toString(),
+                ScheduledAtKey to scheduledAt.toString(),
+                MedicationUuidKey to group.medications.first().uuid.toString(),
+            ),
+        )
+
+        coVerify { logRepository.saveNewEntries(match { entries -> entries.map { it.count } == listOf(2) }) }
+    }
+
+    /** A missed dose from before a change is logged as it was, though the plan no longer has its item. */
+    @Test
+    fun onAction_onADoseFromBeforeAChange_logsWhatItAskedFor() = runTest {
+        val scheduledAt = LocalDateTime.of(2026, 4, 20, 9, 0)
+        val before = medicationGroup(
+            uuid = UUID.fromString("e7a3c5b1-4d82-4f60-9b17-6c0d2f8e5a94"),
+            scheduledTime = scheduledAt.toLocalTime(),
+            medicationKey = MedicationKey.ESTRADIOL,
+        )
+        val group = before.copy(
+            medications = listOf(before.medications.single().copy(uuid = UUID.randomUUID(), count = 3)),
+            earlierRevisions = listOf(
+                com.mkx.hrttracker.model.medication.PlanRevision(before.schedule, before.medications, scheduledAt.plusHours(3)),
+            ),
+        )
+        val logRepository: MedicationLogRepository = mockk()
+        val context = givenQuickLogEntryPoint(group, logRepository)
+        coEvery { logRepository.getScheduledGroupEntriesSince(scheduledAt) } returns emptyList()
+        coEvery { logRepository.saveNewEntries(any()) } coAnswers { firstArg<Collection<MedicationLogEntryInput>>().toList() }
+
+        QuickLogActionCallback().onAction(
+            context,
+            mockk(),
+            actionParametersOf(
+                GroupUuidKey to group.uuid.toString(),
+                ScheduleTimeUuidKey to group.schedule.timeSlots.single().uuid.toString(),
+                ScheduledAtKey to scheduledAt.toString(),
+                MedicationUuidKey to before.medications.single().uuid.toString(),
+            ),
+        )
+
+        coVerify { logRepository.saveNewEntries(match { entries -> entries.map { it.count } == listOf(1) }) }
+    }
+
+    /** The widget still shows one tablet, for a moment after the plan went to two: a tap logs neither. */
+    @Test
+    fun onAction_onADoseChangedSinceTheRowWasDrawn_refreshesWithoutLogging() = runTest {
+        val scheduledAt = LocalDateTime.of(2026, 4, 20, 9, 0)
+        val shown = medicationGroup(
+            uuid = UUID.fromString("0b7d9f3a-5e21-4c68-a4d0-7f1e2c3b4a59"),
+            scheduledTime = scheduledAt.toLocalTime(),
+            medicationKey = MedicationKey.ESTRADIOL,
+        )
+        val logRepository: MedicationLogRepository = mockk()
+        coEvery { logRepository.getScheduledGroupEntriesSince(scheduledAt) } returns emptyList()
+        coEvery { logRepository.saveNewEntries(any()) } coAnswers { firstArg<Collection<MedicationLogEntryInput>>().toList() }
+        // A row of one medication, and one of the whole dose.
+        for (medicationUuid in listOf(shown.medications.single().uuid.toString(), "")) {
+            fun tap() = actionParametersOf(
+                GroupUuidKey to shown.uuid.toString(),
+                ScheduleTimeUuidKey to shown.schedule.timeSlots.single().uuid.toString(),
+                ScheduledAtKey to scheduledAt.toString(),
+                MedicationUuidKey to medicationUuid,
+                AskedKey to shown.medications.askedText(),
+            )
+            val changed = shown.copy(medications = shown.medications.map { it.copy(count = 2) })
+            QuickLogActionCallback().onAction(givenQuickLogEntryPoint(changed, logRepository), mockk(), tap())
+            coVerify(exactly = 0) { logRepository.saveNewEntries(any()) }
+            coVerify { updateAllHrtWidgets(any()) }
+
+            QuickLogActionCallback().onAction(givenQuickLogEntryPoint(shown, logRepository), mockk(), tap())
+            coVerify(exactly = 1) { logRepository.saveNewEntries(any()) }
+            io.mockk.clearMocks(logRepository, answers = false)
+        }
     }
 
     /** Wires the callback's entry point for [group], the reminder schedulers included. */

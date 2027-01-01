@@ -425,6 +425,7 @@
     <string name="group_schedule_since">开始日期</string>
     <string name="group_start_title">开始</string>
     <string name="group_schedule_start_time">开始时间</string>
+    <string name="group_schedule_effective_from">生效时间</string>
     <string name="group_schedule_start_now">现在</string>
     <string name="group_schedule_start_reset_to_now">重置</string>
     <string name="group_past_schedule_mark_completed">标记为已完成</string>
@@ -437,7 +438,6 @@
     <string name="group_schedule_times_with_count">每日时间 · %d</string>
     <string name="group_schedule_preview">预览</string>
     <string name="group_schedule_duplicate_time">该时间已存在于计划中</string>
-    <string name="group_schedule_time_moves_logged_dose_before_start">这个时间会让已记录的用药早于分组的开始时间，因此无法使用</string>
     <string name="group_medication_duplicate_exists">该药物已存在于分组中</string>
     <string name="group_schedule_since_summary">开始于 %1$s</string>
     <string name="field_date_of_application">用药日期</string>
@@ -451,6 +451,9 @@
     <string name="load_medication_group_failure">无法加载分组</string>
     <string name="load_medication_group_retry">重试</string>
     <string name="save_medication_group_failure">无法保存分组</string>
+    <plurals name="save_medication_group_current_or_future_planned_slots_block">
+        <item quantity="other">%1$d 个当前或未来计划时段有记录，因此无法保存更改</item>
+    </plurals>
     <string name="delete_medication_group_failure">无法删除分组</string>
     <string name="delete_group_related_records">删除记录</string>
     <string name="delete_group_also_related_records">同时删除相关记录</string>
@@ -481,8 +484,6 @@
     </plurals>
     <string name="archive_create_active_copy">归档后创建副本</string>
     <string name="duplicate_medication_group">复制为新分组</string>
-    <string name="group_locked_banner">这个分组已有相关的记录，因此你无法更改部分内容，如需调整，请归档当前分组并重新创建</string>
-    <string name="group_locked_time_note">更改计划时间也会更新历史记录中显示的计划时间</string>
     <string name="add">添加</string>
     <string name="group_schedule_reset_days_to_start">重置</string>
     <string name="add_medication_to_group">添加药物</string>

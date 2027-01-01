@@ -27,9 +27,7 @@ import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.model.medication.isCompatibleWith
 import com.mkx.hrttracker.model.medication.isWithinScheduleFulfillmentWindow
-import com.mkx.hrttracker.model.medication.nextScheduledForAfter
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
-import com.mkx.hrttracker.model.medication.previousScheduledForBefore
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.PostLogStockWarning
 import com.mkx.hrttracker.reminder.captureStockStatesForLog
@@ -42,7 +40,7 @@ import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.doseAmountDeltaForActual
 import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.matchingMedicationFor
-import com.mkx.hrttracker.model.medication.patchWearHoursFor
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.ui.medication.doseInstructionDraftFromInstruction
 import com.mkx.hrttracker.ui.medication.effectiveActualDoseAmount
 import com.mkx.hrttracker.ui.medication.medicationLogRecordIndicator
@@ -417,6 +415,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                     medicineUuid = medicine?.uuid,
                     applicationType = applicationType,
                     doseInstruction = doseInstruction,
+                    scheduledFor = scheduledFor,
                 )
                 val state = _uiState.value
                 val resolvedDrained = if (matchingMedication != null) {
@@ -462,6 +461,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                         medicineUuid = medicine?.uuid,
                         applicationType = applicationType,
                         doseInstruction = doseInstruction,
+                        scheduledFor = scheduledFor,
                     )
                     val planWearHours = matchingMedication?.patchWearHours
                     currentState.copy(
@@ -476,12 +476,8 @@ class MedicationLogEntryViewModel @Inject constructor(
                         sourceGroupName = group.name,
                         sourceGroupColorKey = group.colorKey,
                         sourceGroupIsArchived = group.isArchived(),
-                        sourceGroupPreviousScheduledFor = group.previousScheduledForBefore(
-                            scheduledFor,
-                        ),
-                        sourceGroupNextScheduledFor = group.nextScheduledForAfter(
-                            scheduledFor,
-                        ),
+                        sourceGroupPreviousScheduledFor = group.timeline.previousDoseAt(scheduledFor),
+                        sourceGroupNextScheduledFor = group.timeline.nextDoseAt(scheduledFor),
                         isLoading = false,
                     )
                 } else {
@@ -1374,18 +1370,18 @@ internal fun buildEditingUiState(
             ?: (hasMatchingSourceGroupSnapshot && sourceGroupIsArchived),
         patchRemovedByHand = representativeEntry.patchRemovedAt != null,
         scheduledFor = representativeEntry.scheduledFor,
-        // In the record's zone, as the status readers pick them (isEntryWithinScheduleFulfillmentWindow).
+        // In the record's zone, as the status readers pick them (PlanTimeline.isOnTime).
         // A loaded plan's neighbours win even when null: the snapshot's were picked in the device zone.
         sourceGroupPreviousScheduledFor = representativeEntry.scheduledFor?.let { scheduledFor ->
             if (matchingSourceGroup != null) {
-                matchingSourceGroup.previousScheduledForBefore(scheduledFor, zoneId = appliedZoneId)
+                matchingSourceGroup.timeline.previousDoseAt(scheduledFor, zoneId = appliedZoneId)
             } else {
                 sourceGroupPreviousScheduledFor?.takeIf { hasMatchingSourceGroupSnapshot }
             }
         },
         sourceGroupNextScheduledFor = representativeEntry.scheduledFor?.let { scheduledFor ->
             if (matchingSourceGroup != null) {
-                matchingSourceGroup.nextScheduledForAfter(scheduledFor, zoneId = appliedZoneId)
+                matchingSourceGroup.timeline.nextDoseAt(scheduledFor)
             } else {
                 sourceGroupNextScheduledFor?.takeIf { hasMatchingSourceGroupSnapshot }
             }
@@ -1494,6 +1490,7 @@ internal fun buildQuickLogUiState(
         medicineUuid = medicine?.uuid,
         applicationType = applicationType,
         doseInstruction = doseInstruction,
+        scheduledFor = scheduledFor,
     )
     // The caller's copy stands in until the plan is here.
     val planWearHours = if (group != null) {
@@ -1525,12 +1522,8 @@ internal fun buildQuickLogUiState(
         sourceGroupColorKey = group?.colorKey ?: sourceGroupColorKey,
         sourceGroupIsArchived = group?.isArchived() ?: sourceGroupIsArchived,
         scheduledFor = scheduledFor,
-        sourceGroupPreviousScheduledFor = group?.previousScheduledForBefore(
-            scheduledFor,
-        ) ?: sourceGroupPreviousScheduledFor,
-        sourceGroupNextScheduledFor = group?.nextScheduledForAfter(
-            scheduledFor,
-        ) ?: sourceGroupNextScheduledFor,
+        sourceGroupPreviousScheduledFor = group?.timeline?.previousDoseAt(scheduledFor) ?: sourceGroupPreviousScheduledFor,
+        sourceGroupNextScheduledFor = group?.timeline?.nextDoseAt(scheduledFor) ?: sourceGroupNextScheduledFor,
         countText = normalizeMedicationCount(
             applicationType = applicationType,
             count = medicationCount,

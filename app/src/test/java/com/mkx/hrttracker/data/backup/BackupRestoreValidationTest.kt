@@ -1394,6 +1394,72 @@ class BackupRestoreValidationTest {
         assertRejects(snapshot(pill.copy(patchRemovedAtEpochMillis = 300L)), "invalid patch removal time")
     }
 
+    /**
+     * Two slots at one time are one dose, as the editor has it: merged into the first, from the
+     * earlier start, with the second's records. Left apart, those records would be no dose's, and
+     * the dose would still ring and be offered again.
+     */
+    @Test
+    fun toValidatedSnapshot_mergesTwoSlotsAtOneTime_andTheirRecords() {
+        val medicineUuid = UUID(1, 1)
+        val (first, second, other) = List(3) { index -> UUID(2, index.toLong()).toString() }
+        fun slot(uuid: String, hour: Int, from: String) =
+            BackupMedicationGroupScheduleTimeSnapshot(uuid = uuid, hourOfDay = hour, minuteOfHour = 0, effectiveFromLocalIso = from)
+        val group = baselineMedicationGroupSnapshot(
+            groupUuid = UUID(3, 1),
+            item = capsuleWholeUnitGroupItemSnapshot(itemUuid = UUID(3, 2), medicineUuid = medicineUuid, applicationType = "ORAL"),
+        ).let { group ->
+            group.copy(
+                schedule = group.schedule.copy(
+                    times = listOf(
+                        slot(first, 8, "2026-05-02T00:00"), slot(second, 8, "2026-05-01T00:00"), slot(other, 20, "2026-05-03T00:00"),
+                    ),
+                ),
+            )
+        }
+        val log = capsuleWholeUnitLogSnapshot(logUuid = UUID(4, 1), medicineUuid = medicineUuid, applicationType = "ORAL").copy(
+            sourceGroupUuid = group.uuid,
+            scheduleTimeUuid = second,
+            scheduledForIso = "2026-05-04T08:00",
+        )
+
+        val validated = validationSnapshot(
+            medicines = listOf(capsuleMedicineSnapshot(medicineUuid)),
+            medicationGroups = listOf(group),
+            medicationLogs = listOf(
+                log,
+                log.copy(uuid = UUID(4, 2).toString(), scheduleTimeUuid = other, scheduledForIso = "2026-05-04T20:00"),
+                // Saying no slot, it takes the one at its time.
+                log.copy(uuid = UUID(4, 3).toString(), scheduleTimeUuid = null, scheduledForIso = "2026-05-05T08:00"),
+            ),
+        ).toValidatedSnapshot("com.mkx.hrttracker")
+
+        assertEquals(
+            listOf(first to "2026-05-01T00:00", other to "2026-05-03T00:00"),
+            validated.medicationGroupScheduleTimes.map { it.uuid to it.effectiveFromLocalIso },
+        )
+        assertEquals(listOf(first, other, first), validated.medicationLogs.map { it.scheduleTimeUuid })
+    }
+
+    /** A slot keeps its UUID across its plan's revisions, and is no other plan's. */
+    @Test
+    fun toValidatedSnapshot_takesASlotInTwoRevisions_andRefusesItInTwoPlans() {
+        val medicineUuid = UUID(1, 1)
+        val slot = BackupMedicationGroupScheduleTimeSnapshot(hourOfDay = 8, minuteOfHour = 0, uuid = UUID(2, 1).toString())
+        fun plan(id: Long) = baselineMedicationGroupSnapshot(
+            groupUuid = UUID(3, id),
+            item = capsuleWholeUnitGroupItemSnapshot(itemUuid = UUID(4, id), medicineUuid = medicineUuid, applicationType = "ORAL"),
+        ).let { plan -> plan.copy(schedule = plan.schedule.copy(times = listOf(slot))) }
+        fun validate(vararg plans: BackupMedicationGroupSnapshot) = validationSnapshot(
+            medicines = listOf(capsuleMedicineSnapshot(medicineUuid)), medicationGroups = plans.toList(),
+        ).toValidatedSnapshot("com.mkx.hrttracker")
+
+        val changed = plan(1).let { it.copy(earlierRevisions = listOf(BackupPlanRevisionSnapshot("2026-05-01T12:00", it.schedule, it.medications))) }
+        assertEquals(1, validate(changed).medicationGroupRevisions.size)
+        assertTrue(runCatching { validate(plan(1), plan(2)) }.exceptionOrNull()?.message.orEmpty().contains("Duplicate medication group schedule time"))
+        assertTrue(runCatching { validate(changed.copy(earlierRevisions = changed.earlierRevisions.map { it.copy(untilLocalIso = "+10000-01-01T00:00") })) }.isFailure)
+    }
+
     private fun patchMedicineSnapshot(uuid: UUID): BackupMedicineSnapshot {
         val preparation = MedicinePreparation.Patch(
             MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),

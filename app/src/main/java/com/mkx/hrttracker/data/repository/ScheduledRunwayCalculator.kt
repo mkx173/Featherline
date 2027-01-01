@@ -2,16 +2,17 @@ package com.mkx.hrttracker.data.repository
 
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationGroup
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.RunwayProjection
-import com.mkx.hrttracker.model.medication.missingSlotCounts
-import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
 import com.mkx.hrttracker.model.medication.toStorageValue
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.statusOf
+import com.mkx.hrttracker.model.medication.DoseRecordIndex
+import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -29,8 +30,6 @@ object ScheduledRunwayCalculator {
         now: Instant,
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): RunwayProjection {
-        if (!medicine.stock.trackingEnabled) return RunwayProjection.NoSchedule
-
         val nowLocal = now.atZone(zoneId).toLocalDateTime()
         val today = nowLocal.toLocalDate()
         val doses = enumerateUnfulfilledOccurrencesForMedicine(
@@ -41,7 +40,17 @@ object ScheduledRunwayCalculator {
             horizonEnd = today.plusDays(HORIZON_DAYS),
             zoneId = zoneId,
         )
-        if (doses.isEmpty()) return RunwayProjection.NoSchedule
+        return runwayOf(medicine, doses, today)
+    }
+
+    /** How long the stock lasts for [doses], those still owed from [today] on. */
+    internal fun runwayOf(
+        medicine: Medicine,
+        doses: List<MedicineDoseOccurrence>,
+        today: LocalDate,
+    ): RunwayProjection {
+        // Today's alone, as of a medication taken off its plan today, is the last of them: nothing uses it from then on.
+        if (doses.none { dose -> dose.scheduledFor.toLocalDate().isAfter(today) }) return RunwayProjection.NoSchedule
 
         var stock = initialSimulatedStock(medicine)
         var lastFulfillable: LocalDate? = null
@@ -73,43 +82,41 @@ object ScheduledRunwayCalculator {
         if (!medicine.stock.trackingEnabled) return emptyList()
 
         val doses = mutableListOf<MedicineDoseOccurrence>()
-        val logIndex = PlanSlotLogIndex(logEntries)
+        val recordIndex = DoseRecordIndex(logEntries)
         for (group in activeGroups) {
-            val required = requiredDosesBySignature(medicine = medicine, group = group)
-            if (required.isEmpty()) continue
+            val timeline = group.timeline
+            if (!timeline.asksForAny { medication -> medication.medicineUuid == medicine.uuid }) continue
 
-            val occurrences = group.occurrencesBetweenInPlanWindow(
-                startDate = nowLocal.toLocalDate(),
-                endDate = horizonEnd,
-                zoneId = zoneId,
+            // From the start of today: a scheduled dose is owed for the whole
+            // day it falls on, so today's doses keep counting as demand
+            // even after their time of day passes. Dropping them at the exact
+            // `now` instant made runway jump up the moment a slot went by
+            // unlogged; a date boundary keeps it stable through the day.
+            val plannedDoses = timeline.dosesBetween(
+                from = nowLocal.toLocalDate().atStartOfDay(),
+                until = horizonEnd.plusDays(1).atStartOfDay(),
             )
-            for (occurrence in occurrences) {
-                // Start-of-today cutoff: a scheduled dose is owed for the whole
-                // day it falls on, so today's occurrences keep counting as demand
-                // even after their time of day passes. Dropping them at the exact
-                // `now` instant made runway jump up the moment a slot went by
-                // unlogged; a date boundary keeps it stable through the day.
-                if (occurrence.scheduledFor.toLocalDate().isBefore(nowLocal.toLocalDate())) continue
-                val planSlot = MedicationGroupSlotKey(
-                    scheduleTimeUuid = occurrence.scheduleTimeUuid,
-                    scheduledFor = occurrence.scheduledFor,
-                )
+            // A plan's doses share their medications, so each list is read once.
+            var medications: List<MedicationGroupMedication>? = null
+            var required = emptyMap<MedicationSignature, DoseRequirement>()
+            for (plannedDose in plannedDoses) {
+                if (plannedDose.medications !== medications) {
+                    medications = plannedDose.medications
+                    required = requiredDosesBySignature(medicine = medicine, medications = medications)
+                }
+                if (required.isEmpty()) continue
                 // A late record's stock is already deducted, so it covers its slot's
                 // demand even though it doesn't count as on time.
-                val missingCounts = missingSlotCounts(
-                    group = group,
-                    slot = planSlot,
-                    entries = logIndex.candidatesFor(group.uuid, planSlot),
-                )
+                val missingCounts = timeline.statusOf(plannedDose, recordIndex.near(plannedDose), zoneId).missing
 
                 required.forEach { (signature, requirement) ->
                     val remaining = missingCounts[signature] ?: 0
                     if (remaining > 0) {
                         doses += MedicineDoseOccurrence(
-                            scheduledFor = occurrence.scheduledFor,
+                            scheduledFor = plannedDose.scheduledFor,
                             groupCreatedAt = group.createdAt,
                             groupUuid = group.uuid,
-                            scheduleTimeUuid = occurrence.scheduleTimeUuid,
+                            scheduleTimeUuid = plannedDose.scheduleTimeUuid,
                             signatureKey = signature.toStorageValue(),
                             perDose = requirement.perAdministration * remaining.toDouble(),
                         )
@@ -127,28 +134,11 @@ object ScheduledRunwayCalculator {
         )
     }
 
-    internal fun maxPerAdministration(
-        medicine: Medicine,
-        activeGroups: List<MedicationGroup>,
-    ): Double {
-        return activeGroups
-            .asSequence()
-            .flatMap { group ->
-                requiredDosesBySignature(medicine = medicine, group = group)
-                    .asSequence()
-                    .map { (_, requirement) ->
-                        requirement.perAdministration * requirement.requiredCount.toDouble()
-                    }
-            }
-            .maxOrNull()
-            ?: 0.0
-    }
-
     private fun requiredDosesBySignature(
         medicine: Medicine,
-        group: MedicationGroup,
+        medications: List<MedicationGroupMedication>,
     ): Map<MedicationSignature, DoseRequirement> {
-        return group.medications
+        return medications
             .asSequence()
             .filter { slot -> slot.medicineUuid == medicine.uuid }
             .mapNotNull { slot ->
@@ -176,73 +166,11 @@ object ScheduledRunwayCalculator {
     )
 }
 
-private data class LogPlanSlotKey(
-    val groupUuid: UUID,
-    val scheduledFor: LocalDateTime,
-)
-
-private data class LogScheduleTimeDateKey(
-    val groupUuid: UUID,
-    val scheduleTimeUuid: UUID,
-    val scheduledDate: LocalDate,
-)
-
-private class PlanSlotLogIndex(logEntries: List<MedicationLogEntry>) {
-    private val byExactSlot: Map<LogPlanSlotKey, List<MedicationLogEntry>>
-    private val byScheduleTimeDate: Map<LogScheduleTimeDateKey, List<MedicationLogEntry>>
-
-    init {
-        val exact = mutableMapOf<LogPlanSlotKey, MutableList<MedicationLogEntry>>()
-        val scheduleTimeDate =
-            mutableMapOf<LogScheduleTimeDateKey, MutableList<MedicationLogEntry>>()
-        for (entry in logEntries) {
-            val groupUuid = entry.sourceGroupUuid ?: continue
-            val scheduledFor = entry.scheduledFor ?: continue
-            exact.getOrPut(
-                LogPlanSlotKey(
-                    groupUuid = groupUuid,
-                    scheduledFor = scheduledFor,
-                )
-            ) { mutableListOf() } += entry
-            val scheduleTimeUuid = entry.scheduleTimeUuid
-            if (scheduleTimeUuid != null) {
-                scheduleTimeDate.getOrPut(
-                    LogScheduleTimeDateKey(
-                        groupUuid = groupUuid,
-                        scheduleTimeUuid = scheduleTimeUuid,
-                        scheduledDate = scheduledFor.toLocalDate(),
-                    )
-                ) { mutableListOf() } += entry
-            }
-        }
-        byExactSlot = exact
-        byScheduleTimeDate = scheduleTimeDate
-    }
-
-    fun candidatesFor(
-        groupUuid: UUID,
-        slot: MedicationGroupSlotKey,
-    ): List<MedicationLogEntry> {
-        val exact = byExactSlot[LogPlanSlotKey(groupUuid, slot.scheduledFor)].orEmpty()
-        val scheduleTimeUuid = slot.scheduleTimeUuid ?: return exact
-        val scheduleTimeDate = byScheduleTimeDate[
-            LogScheduleTimeDateKey(
-                groupUuid = groupUuid,
-                scheduleTimeUuid = scheduleTimeUuid,
-                scheduledDate = slot.scheduledFor.toLocalDate(),
-            )
-        ].orEmpty()
-        if (scheduleTimeDate.isEmpty()) return exact
-        if (exact.isEmpty()) return scheduleTimeDate
-        return (scheduleTimeDate + exact).distinctBy { entry -> entry.uuid }
-    }
-}
-
 internal data class MedicineDoseOccurrence(
     val scheduledFor: LocalDateTime,
     val groupCreatedAt: Instant,
     val groupUuid: UUID,
-    val scheduleTimeUuid: UUID,
+    val scheduleTimeUuid: UUID?,
     val signatureKey: String,
     val perDose: Double,
 )

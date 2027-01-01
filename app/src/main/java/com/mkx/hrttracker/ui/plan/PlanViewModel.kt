@@ -7,14 +7,11 @@ import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.di.DefaultDispatcher
 import com.mkx.hrttracker.model.medication.MedicationGroup
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PlanDaySchedule
 import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
 import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.isActive
-import com.mkx.hrttracker.model.medication.missingSlotCounts
-import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.settings.SettingsState
@@ -34,6 +31,9 @@ import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.patchFacts
+import com.mkx.hrttracker.model.medication.PlannedDose
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.statusOf
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -267,26 +267,20 @@ internal fun buildNextOccurrencesByGroup(
         // slot past the last record is missing, so the scan ends after `limit` plus the
         // records ahead.
         if (group.medications.isEmpty()) return@associate group.uuid to emptyList()
-        group.uuid to group
+        val timeline = group.timeline
+        group.uuid to timeline
             // Between instants, as reminders: from a day back, since a dose the clocks skipped comes
             // after its wall time, and one on a repeated hour's first pass has passed on its second.
-            .occurrencesInPlanWindowFrom(start = start.minusDays(1))
-            .filterNot { occurrence -> occurrence.scheduledFor.atZone(zoneId).toInstant().isBefore(startInstant) }
-            .filter { occurrence ->
+            .dosesFrom(start.minusDays(1))
+            .filterNot { dose -> dose.scheduledFor.atZone(zoneId).toInstant().isBefore(startInstant) }
+            .filter { dose ->
                 // A record logged early or late still takes the dose off the list.
-                missingSlotCounts(
-                    group = group,
-                    slot = MedicationGroupSlotKey(
-                        scheduleTimeUuid = occurrence.scheduleTimeUuid,
-                        scheduledFor = occurrence.scheduledFor,
-                    ),
-                    entries = entries,
-                ).isNotEmpty()
+                timeline.statusOf(dose, entries, zoneId).missing.isNotEmpty()
             }
             // By instant, not wall time: a dose the clocks skipped comes after the first ones past the
             // gap. At most a day's times are out of place, so that many more hold the first [limit].
-            .take(limit + group.schedule.timeSlots.size)
-            .map { occurrence -> occurrence.scheduledFor }
+            .take(limit + timeline.mostDosesADay)
+            .map(PlannedDose::scheduledFor)
             .sortedBy { scheduledFor -> scheduledFor.atZone(zoneId).toInstant() }
             .take(limit)
             .toList()

@@ -45,8 +45,3 @@ data class MedicationLogEntryEntity(
     // them say so). Null = not known: imported before this was recorded.
     val patchEndImported: Boolean? = null,
 )
-
-data class ScheduledEntryEntity(
-    val uuid: String,
-    val scheduledForIso: String,
-)

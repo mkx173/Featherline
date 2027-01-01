@@ -2,14 +2,13 @@ package com.mkx.hrttracker.reminder
 
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
-import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
+import com.mkx.hrttracker.model.medication.askedCounts
 import com.mkx.hrttracker.model.medication.isActive
-import com.mkx.hrttracker.model.medication.missingSlotCounts
-import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
-import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
 import com.mkx.hrttracker.model.medication.toStorageValue
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.statusOf
 import java.nio.charset.StandardCharsets
 import java.time.LocalDateTime
 import java.util.UUID
@@ -23,7 +22,10 @@ data class MedicationReminderSlot(
 data class MedicationReminderBundleItem(
     val slot: MedicationReminderSlot,
     val groupName: String,
+    /** What the dose still misses. */
     val medications: List<MedicationGroupMedication>,
+    /** How much of each the dose asks for, taken or not. */
+    val askedCounts: Map<MedicationSignature, Int> = emptyMap(),
 )
 
 /**
@@ -36,6 +38,8 @@ data class MedicationReminderBundleItem(
 data class MedicationReminderLogTarget(
     val slot: MedicationReminderSlot,
     val signature: MedicationSignature,
+    /** How much of it the dose asked for then. Null from a reminder an older version posted. */
+    val askedCount: Int? = null,
 )
 
 data class MedicationReminderBundle(
@@ -48,10 +52,8 @@ data class MedicationReminderBundle(
     val logTargets: List<MedicationReminderLogTarget>
         get() = items.flatMap { item ->
             item.medications.map { medication ->
-                MedicationReminderLogTarget(
-                    slot = item.slot,
-                    signature = MedicationSignature.fromGroupMedication(medication),
-                )
+                val signature = MedicationSignature.fromGroupMedication(medication)
+                MedicationReminderLogTarget(item.slot, signature, item.askedCounts[signature])
             }
         }
 
@@ -105,26 +107,14 @@ internal fun buildMedicationReminderBundle(
     if (!group.isActive() || !group.notificationsEnabled || group.medications.isEmpty()) {
         return null
     }
-    val items = group
-        .occurrencesBetweenInPlanWindow(
-            startDate = scheduledAt.toLocalDate(),
-            endDate = scheduledAt.toLocalDate(),
-        )
-        .asSequence()
-        .filter { occurrence -> occurrence.scheduledFor == scheduledAt }
-        .mapNotNull { occurrence ->
-            val missingCounts = missingSlotCounts(
-                group = group,
-                slot = MedicationGroupSlotKey(
-                    scheduleTimeUuid = occurrence.scheduleTimeUuid,
-                    scheduledFor = occurrence.scheduledFor,
-                ),
-                entries = entries,
-            )
+    val timeline = group.timeline
+    val items = timeline.dosesAt(scheduledAt)
+        .mapNotNull { dose ->
+            val missingCounts = timeline.statusOf(dose, entries).missing
             // A dose logged late, outside its window, is taken: only what the slot
             // still misses is reminded, and nothing once it misses nothing. One row per
             // medication, with what is left of it, as Log now writes.
-            val displayedMedications = group.medications
+            val displayedMedications = dose.medications
                 .distinctBy(MedicationSignature::fromGroupMedication)
                 .mapNotNull { medication ->
                     missingCounts[MedicationSignature.fromGroupMedication(medication)]
@@ -136,11 +126,12 @@ internal fun buildMedicationReminderBundle(
             MedicationReminderBundleItem(
                 slot = MedicationReminderSlot(
                     groupUuid = group.uuid,
-                    scheduledAt = occurrence.scheduledFor,
-                    scheduleTimeUuid = occurrence.scheduleTimeUuid,
+                    scheduledAt = dose.scheduledFor,
+                    scheduleTimeUuid = dose.scheduleTimeUuid,
                 ),
                 groupName = group.name,
                 medications = displayedMedications,
+                askedCounts = dose.medications.askedCounts(),
             )
         }
         .toList()
@@ -180,18 +171,12 @@ internal fun remainingMedicationReminderBundle(
 
 /**
  * Whether the dose at [slot] has had its day at [now]: the plan's next dose at the same schedule
- * time has come (tomorrow's, for a daily plan). Its reminder on screen goes then, so missed
- * ones don't pile up. v1.4.2's snooze lifetime, the same bound.
+ * time has come (tomorrow's, for a daily plan), or would have if a change hadn't taken that time
+ * away. Its reminder on screen goes then, so missed ones don't pile up. v1.4.2's snooze lifetime,
+ * the same bound.
  */
 internal fun MedicationGroup.doseLifetimeEnded(slot: MedicationReminderSlot, now: LocalDateTime): Boolean =
-    // Up to now only: the occurrences never end for an active plan, and a slot whose schedule
-    // time an edit removed never comes again.
-    occurrencesInPlanWindowFrom(start = slot.scheduledAt)
-        .takeWhile { occurrence -> !occurrence.scheduledFor.isAfter(now) }
-        .any { occurrence ->
-            occurrence.scheduledFor.isAfter(slot.scheduledAt) &&
-                    (slot.scheduleTimeUuid == null || occurrence.scheduleTimeUuid == slot.scheduleTimeUuid)
-        }
+    timeline.slotAgainAt(slot.scheduleTimeUuid, slot.scheduledAt)?.isAfter(now) == false
 
 internal fun medicationReminderNotificationTag(slots: List<MedicationReminderSlot>): String {
     val sortedSlotValues = slots.map(MedicationReminderSlot::toStorageValue).sorted()
@@ -226,18 +211,18 @@ internal fun medicationReminderSlotFromStorageValue(value: String): MedicationRe
     }.getOrNull()
 }
 
-// Pair encoding: `<slotStorageValue>;<signatureStorageValue>`. Both halves
-// use `|` internally; `;` is unused by either, so the split is unambiguous.
+// `<slotStorageValue>;<signatureStorageValue>`, then `;<askedCount>` where it is known. The first
+// two use `|` internally; `;` is unused by either, so the split is unambiguous.
 internal fun MedicationReminderLogTarget.toStorageValue(): String {
-    return "${slot.toStorageValue()};${signature.toStorageValue()}"
+    return listOfNotNull(slot.toStorageValue(), signature.toStorageValue(), askedCount).joinToString(separator = ";")
 }
 
 internal fun medicationReminderLogTargetFromStorageValue(value: String): MedicationReminderLogTarget? {
-    val parts = value.split(";", limit = 2)
-    if (parts.size != 2) {
+    val parts = value.split(";", limit = 3)
+    if (parts.size < 2) {
         return null
     }
     val slot = medicationReminderSlotFromStorageValue(parts[0]) ?: return null
     val signature = MedicationSignature.fromStorageValue(parts[1]) ?: return null
-    return MedicationReminderLogTarget(slot = slot, signature = signature)
+    return MedicationReminderLogTarget(slot = slot, signature = signature, askedCount = parts.getOrNull(2)?.toIntOrNull())
 }

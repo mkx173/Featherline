@@ -14,10 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A plan with records can be edited: its days, times, doses and medications. The change applies from the moment you save it, and every dose before then stays as it was. Before, such a plan had to be archived and created again. Its start and night owl stay as they are, and a change waits while a dose that is not due yet is already logged.
 - Backups made with this version can only be restored by this version or later.
 - A patch with a removal time of its own ends at that time, also when a “Remove patch” record comes before it.
 - Importing a file again replaces a result you added to an imported blood test when the file has a result of the same analyte for it. Before, the file’s result was skipped. Other results you added stay, and move along when the test’s time was changed in the other tracker.
 - Importing from HRT Recorder skips injections of plain estradiol, rather than of an ester such as estradiol valerate. The app has no such medication, and its estimate counted those doses as nothing.
+- On Home, the cards of antiandrogens, SERMs, and GnRH agonists show the amount of the next dose, next to the time it is due. They used to show the amount last logged.
 
 ### Fixed
 

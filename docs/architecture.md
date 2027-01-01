@@ -268,8 +268,14 @@ Gemini Nano); elsewhere the editor shows no scan button.
 ## Within `model/`
 
 - [`model/medication`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/medication) — group, schedule, slot, and log
-  domain types; the medication catalog; occurrence generation; slot
-  fulfillment math; dose formatting; signature/equivalence helpers.
+  domain types; the medication catalog; dose formatting;
+  signature/equivalence helpers. `PlanTimeline` is the only code that
+  works out when a plan has a dose and what it asks for (`PlannedDose`),
+  and `DoseStatus` the only code that matches records to one: which were
+  taken on time, which early or late, and what is still missing. Home,
+  Plan, History, the widget, reminders, stock and the planned curve all
+  read those two, never a schedule's days or a plan's current
+  medications (`ModelLayerPurityTest` guards the first).
   Also home to the catalog identity types: `Medicine` (consumed by
   `MedicineRepository` in `data/repository`), `MedicineIdentityKey`
   (the content-addressed dedup key), `MedicinePreparationForm` (the

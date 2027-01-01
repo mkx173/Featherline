@@ -28,6 +28,18 @@ data class MedicationGroup(
     val includePastScheduledSlots: Boolean = true,
     val replacedByGroupUuid: UUID? = null,
     val recreatedFromGroupUuid: UUID? = null,
+    /**
+     * What the plan asked for before its changes, oldest first; [schedule] and [medications] are
+     * the latest. A slot keeps its ID across them. What doses follow from it, only [PlanTimeline] says.
+     */
+    val earlierRevisions: List<PlanRevision> = emptyList(),
+)
+
+/** A plan's [schedule] and [medications] as they were until a change took over at [until]. */
+data class PlanRevision(
+    val schedule: MedicationGroupSchedule,
+    val medications: List<MedicationGroupMedication>,
+    val until: LocalDateTime,
 )
 
 data class MedicationGroupMedication(

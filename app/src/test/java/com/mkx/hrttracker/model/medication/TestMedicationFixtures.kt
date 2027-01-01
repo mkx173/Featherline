@@ -133,3 +133,14 @@ fun testMedicationLogEntry(
 fun testInstant(dateTime: LocalDateTime): Instant {
     return dateTime.atZone(ZoneId.systemDefault()).toInstant()
 }
+
+/** The status of [plan]'s dose at [scheduledFor], in slot [scheduleTimeUuid] when it says which. */
+internal fun testDoseStatus(
+    plan: MedicationGroup,
+    scheduledFor: LocalDateTime,
+    entries: List<MedicationLogEntry>,
+    scheduleTimeUuid: UUID? = null,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): DoseStatus = plan.timeline.let { timeline ->
+    timeline.statusOf(timeline.doseNamed(scheduleTimeUuid, scheduledFor), entries, zoneId)
+}

@@ -84,7 +84,7 @@ sequenceDiagram
 
 - `reminderAlerts(dosesFrom, entries, repeats, skippedThrough)` — every
   alert of a plan's doses from a time on, in instant order. A dose rings while
-  `missingSlotCounts` says it misses some medication (a dose logged
+  `DoseStatus.missing` says it misses some medication (a dose logged
   early or late, even outside its window, is taken) and it is after the
   plan's skip watermark. Its alerts are the dose time plus k × the
   interval, k = 0..count, before the plan's next dose (`withNextDoseAt`):
@@ -241,7 +241,9 @@ reaches) and `refreshDoseReminderNotifications`, but not by the pass
 from the Home snapshot, brings the reminders on screen in line with the
 plans, one per plan: one whose dose is gone (logged, moved by an edit,
 plan archived, deleted or muted) is cancelled, one whose medications
-changed is reposted silently in place.
+changed is reposted silently in place. Log now carries how much of each
+medication the dose asked for when posted; tapped before that repost, it
+logs nothing and leaves the reminder to it.
 With reminders off, every one goes. Turning Hide medication details on
 or off, and a change of the language the app shows (followed in
 `HrtTrackerApplication`'s `followAppLanguage`), repost every reminder on

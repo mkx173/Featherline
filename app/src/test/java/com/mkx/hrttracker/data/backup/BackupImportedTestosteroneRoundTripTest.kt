@@ -12,6 +12,7 @@ import com.mkx.hrttracker.data.repository.toMedicineModelStrict
 import com.mkx.hrttracker.model.bloodtest.BloodTestPanel
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
+import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
@@ -236,6 +237,7 @@ internal fun exportServiceFor(
     medicines: List<Medicine>,
     logs: List<MedicationLogEntry> = emptyList(),
     panels: List<BloodTestPanel> = emptyList(),
+    groups: List<MedicationGroup> = emptyList(),
 ): BackupExportService {
     val settingsRepository = mockk<SettingsRepository> {
         every { onboardingCompleted } returns flowOf(false)
@@ -252,7 +254,7 @@ internal fun exportServiceFor(
         coEvery { getAll() } returns medicines
     }
     val groupRepository = mockk<MedicationGroupRepository> {
-        coEvery { getGroups() } returns emptyList()
+        coEvery { getGroups() } returns groups
     }
     val logRepository = mockk<MedicationLogRepository> {
         coEvery { getEntries() } returns logs

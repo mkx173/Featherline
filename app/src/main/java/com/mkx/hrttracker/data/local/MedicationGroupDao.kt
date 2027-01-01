@@ -76,6 +76,15 @@ interface MedicationGroupDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertWeeklyDays(weeklyDays: List<MedicationGroupWeeklyDayEntity>)
 
+    @Insert
+    suspend fun insertRevisions(revisions: List<MedicationGroupRevisionEntity>)
+
+    @Insert
+    suspend fun insertRevisionItems(items: List<MedicationGroupRevisionItemEntity>)
+
+    @Insert
+    suspend fun insertRevisionScheduleTimes(scheduleTimes: List<MedicationGroupRevisionScheduleTimeEntity>)
+
     @Query(
         """
         DELETE FROM medication_groups
@@ -115,12 +124,17 @@ interface MedicationGroupDao {
     )
     suspend fun getMedicineUuidsForGroup(groupUuid: String): List<String>
 
+    /**
+     * Writes the whole plan. Replacing its row deletes every row under it, the revisions too, so
+     * [revisions] is all that it has after, those it had before included.
+     */
     @Transaction
     suspend fun upsertGroupWithItems(
         group: MedicationGroupEntity,
         items: List<MedicationGroupItemEntity>,
         scheduleTimes: List<MedicationGroupScheduleTimeEntity>,
-        weeklyDays: List<MedicationGroupWeeklyDayEntity>
+        weeklyDays: List<MedicationGroupWeeklyDayEntity>,
+        revisions: List<MedicationGroupRevisionWithItemsEntity> = emptyList(),
     ) {
         insertGroup(group)
         deleteItemsForGroup(group.uuid)
@@ -135,5 +149,14 @@ interface MedicationGroupDao {
         if (weeklyDays.isNotEmpty()) {
             insertWeeklyDays(weeklyDays)
         }
+        insertRevisionsWithItems(revisions)
+    }
+
+    @Transaction
+    suspend fun insertRevisionsWithItems(revisions: List<MedicationGroupRevisionWithItemsEntity>) {
+        if (revisions.isEmpty()) return
+        insertRevisions(revisions.map(MedicationGroupRevisionWithItemsEntity::revision))
+        insertRevisionItems(revisions.flatMap(MedicationGroupRevisionWithItemsEntity::items))
+        insertRevisionScheduleTimes(revisions.flatMap(MedicationGroupRevisionWithItemsEntity::scheduleTimes))
     }
 }

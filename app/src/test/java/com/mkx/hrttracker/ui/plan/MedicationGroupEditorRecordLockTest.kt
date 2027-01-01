@@ -1,12 +1,6 @@
 package com.mkx.hrttracker.ui.plan
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.room.withTransaction
@@ -16,6 +10,8 @@ import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.MedicationGroupDao
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
+import com.mkx.hrttracker.data.repository.ArchiveDateBeforeRecordedDoseException
+import com.mkx.hrttracker.data.repository.CurrentOrFuturePlannedSlotsBlockArchiveException
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.MedicationGroupMedicationInput
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
@@ -23,10 +19,10 @@ import com.mkx.hrttracker.data.repository.MedicationGroupScheduleInput
 import com.mkx.hrttracker.data.repository.MedicationGroupScheduleTimeInput
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.MedicineRepository
-import com.mkx.hrttracker.data.repository.SaveRefusal
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.toEntity
 import com.mkx.hrttracker.data.repository.toMedicationLogEntryModel
+import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroup
@@ -37,17 +33,21 @@ import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
-import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.asksFor
+import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
-import com.mkx.hrttracker.ui.components.TimePickerModal
+import com.mkx.hrttracker.reminder.buildNextMedicationReminderPlans
 import com.mkx.hrttracker.ui.catalog.MedicineSlotResult
+import com.mkx.hrttracker.util.medicationDayStart
 import com.mkx.hrttracker.util.FakeAppTimeSource
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.withAppLanguage
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -76,24 +76,20 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * A plan's records lock its slots: whatever the editor holds when one arrives, saving keeps every
- * record an occurrence of its own slot. Runs the editor over the real repository and database, so
- * a save that commits halfway shows.
+ * Whatever the editor holds when a record arrives, a save changes the plan from now on and leaves
+ * its past as it was. Runs the editor over the real repository and database, so a save that
+ * commits halfway shows.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 @OptIn(ExperimentalCoroutinesApi::class)
 class MedicationGroupEditorRecordLockTest {
-    @get:Rule
-    val composeRule = createComposeRule()
-
     private val dispatcher = StandardTestDispatcher()
     private val databaseHolder: DatabaseHolder = mockk()
     private val homeSnapshotRepository: HomeSnapshotRepository = mockk()
@@ -138,7 +134,7 @@ class MedicationGroupEditorRecordLockTest {
             .build()
         groupDao = spyk(room.medicationGroupDao())
         // The one failure a test injects: the plan's own write, after anything before it.
-        coEvery { groupDao.upsertGroupWithItems(any(), any(), any(), any()) } coAnswers {
+        coEvery { groupDao.upsertGroupWithItems(any(), any(), any(), any(), any()) } coAnswers {
             if (failNextUpsert) {
                 failNextUpsert = false
                 throw IllegalStateException("Injected plan write failure")
@@ -185,75 +181,59 @@ class MedicationGroupEditorRecordLockTest {
     }
 
     @Test
-    fun aRecordArrivingMidEditRevertsNothingAndRefusesASaveItConflictsWith() = runTest(dispatcher) {
+    fun aRecordArrivingMidEditRevertsNothingAndStaysOnItsDoseOnceSaved() = runTest(dispatcher) {
         val edits = listOf<Pair<String, (MedicationGroupEditorViewModel) -> Unit>>(
             "weekly" to { viewModel -> viewModel.updateScheduleType(MedicationGroupScheduleType.WEEKLY) },
             "a time added" to { viewModel -> viewModel.addDailyTime(LocalTime.of(20, 0)) },
+            "a time removed" to { viewModel ->
+                viewModel.addDailyTime(LocalTime.of(21, 0))
+                viewModel.removeDailyTime(viewModel.uiState.value.dailyTimes.first().localId)
+            },
             "a medicine removed" to { viewModel ->
                 viewModel.removeMedication(
                     viewModel.uiState.value.medications.single { it.medicineUuid == medicine.uuid }.localId
                 )
             },
-            "night owl on" to { viewModel -> viewModel.updateDayEndsAtFourAm(true) },
-            "start date moved past the record" to { viewModel ->
-                viewModel.updateSinceDate(now.toLocalDate().plusDays(2))
-            },
         )
-        for ((name, edit) in edits) {
+        for ((name, edit) in edits) for (observed in listOf(true, false)) {
+            val case = "$name, ${if (observed) "seen" else "unseen"}"
             val groupUuid = createDailyPlan(LocalTime.of(8, 0), medicines = planMedicines)
             val viewModel = editor(groupUuid)
             viewModel.updateGroupName("Mornings")
             edit(viewModel)
             val edited = viewModel.uiState.value
 
-            val record = logRecord(groupUuid, now.toLocalDate().atTime(8, 0))
-            // Seen, and the draft is as the user left it.
-            assertTrue(name, viewModel.uiState.value.isLocked)
-            assertEquals(name, edited.toEditedDraft(), viewModel.uiState.value.toEditedDraft())
+            val record = logRecord(groupUuid, now.toLocalDate().atTime(8, 0), observe = observed)
+            assertEquals(case, observed, viewModel.uiState.value.hasPast)
+            assertEquals(case, edited.toEditedDraft(), viewModel.uiState.value.toEditedDraft())
+            val before = pastDays(groupUuid)
             viewModel.saveGroup()
             advanceUntilIdle()
 
-            assertEquals(name, SaveMedicationGroupResult.LOCKED_BY_RECORDS, viewModel.uiState.value.saveMedicationGroupResult)
-            assertFalse(name, viewModel.uiState.value.isSaved)
-            assertEquals(name, "Mornings", viewModel.uiState.value.groupName)
-            // Nothing written: the plan is as it was.
-            assertEquals(name, "Plan", repository.getGroup(groupUuid)?.name)
-            assertRecordOnItsSlot(groupUuid, record)
+            assertTrue(case, viewModel.uiState.value.isSaved)
+            assertEquals(case, "Mornings", latest(groupUuid).name)
+            assertEquals(case, before, pastDays(groupUuid))
+            assertRecordOnItsDose(groupUuid, record)
         }
     }
 
     @Test
-    fun aRecordLandingAsTheSaveStartsRefusesAScheduleTypeChangeAndSoDoesTheEditorOnceItSeesIt() =
-        runTest(dispatcher) {
-            val groupUuid = createDailyPlan(LocalTime.of(8, 0))
-            val viewModel = editor(groupUuid)
-            viewModel.updateScheduleType(MedicationGroupScheduleType.WEEKLY)
+    fun aChangeThatTouchesNoDoseMakesNoRevision() = runTest(dispatcher) {
+        val groupUuid = createDailyPlan(LocalTime.of(8, 0), LocalTime.of(20, 0))
+        logRecord(groupUuid, since.atTime(8, 0))
+        val before = latest(groupUuid)
+        val viewModel = editor(groupUuid)
+        viewModel.updateGroupName("Mornings")
+        assertFalse(viewModel.uiState.value.changesFromNowOn(now))
+        viewModel.saveGroup()
+        advanceUntilIdle()
 
-            // Written, but not yet observed by the editor: the repository refuses it at commit.
-            val record = logRecord(groupUuid, now.toLocalDate().atTime(8, 0), observe = false)
-            viewModel.saveGroup()
-            advanceUntilIdle()
-
-            assertRecordOnItsSlot(groupUuid, record)
-            assertEquals(
-                SaveMedicationGroupResult.LOCKED_BY_RECORDS,
-                viewModel.uiState.value.saveMedicationGroupResult,
-            )
-
-            // Seen now, the editor refuses it for the same reason, and keeps the edit.
-            observeRecords()
-            advanceUntilIdle()
-            viewModel.consumeSaveMedicationGroupResult()
-            viewModel.saveGroup()
-            advanceUntilIdle()
-
-            assertEquals(
-                SaveMedicationGroupResult.LOCKED_BY_RECORDS,
-                viewModel.uiState.value.saveMedicationGroupResult,
-            )
-            assertEquals(MedicationGroupScheduleType.WEEKLY, viewModel.uiState.value.scheduleType)
-            assertEquals(MedicationGroupScheduleType.DAILY, repository.getGroup(groupUuid)?.schedule?.type)
-        }
+        val after = latest(groupUuid)
+        assertEquals("Mornings", after.name)
+        assertEquals(before.schedule, after.schedule)
+        assertEquals(groupUuid, after.uuid)
+        assertEquals(1, revisions(groupUuid))
+    }
 
     @Test
     fun aDeletedPlansSaveIsRefusedWithItsOwnReason() = runTest(dispatcher) {
@@ -271,143 +251,335 @@ class MedicationGroupEditorRecordLockTest {
     }
 
     @Test
-    fun aLockedRetimeBeforeTheStartIsRefusedAsItIsPickedWithItsOwnReason() = runTest(dispatcher) {
-        // The plan starts at 07:00 on its first day, and that day's 08:00 dose is logged.
-        val groupUuid = createDailyPlan(LocalTime.of(8, 0), startAt = since.atTime(7, 0))
-        val record = logRecord(groupUuid, since.atTime(8, 0))
+    fun aNewTimeAppliesFromNowOnAndMovesNoRecord() = runTest(dispatcher) {
+        // 12:00, on a plan with 08:00 and 20:00. Taken today: 08:00.
+        val groupUuid = createDailyPlan(LocalTime.of(8, 0), LocalTime.of(20, 0))
+        val record = logRecord(groupUuid, now.toLocalDate().atTime(8, 0))
         val viewModel = editor(groupUuid)
-        assertTrue(viewModel.uiState.value.isLocked)
-
-        // 06:00 would move that dose before the plan's start.
-        assertEquals(
-            SaveRefusal.LOGGED_DOSE_BEFORE_START,
-            viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.single().localId, LocalTime.of(6, 0)),
-        )
-
-        assertEquals(LocalTime.of(8, 0), viewModel.uiState.value.dailyTimes.single().time)
-        // 07:00 is the start itself, so it is taken.
-        assertNull(viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.single().localId, LocalTime.of(7, 0)))
+        val times = viewModel.uiState.value.dailyTimes
+        viewModel.updateDailyTime(times.single { it.time == LocalTime.of(8, 0) }.localId, LocalTime.of(13, 0))
+        viewModel.updateDailyTime(times.single { it.time == LocalTime.of(20, 0) }.localId, LocalTime.of(21, 0))
+        assertTrue(viewModel.uiState.value.changesFromNowOn(now))
+        val preview = buildMedicationGroupEditorUpcomingOccurrences(viewModel.uiState.value, now)
         viewModel.saveGroup()
         advanceUntilIdle()
 
-        assertTrue(viewModel.uiState.value.isSaved)
-        assertEquals(since.atTime(7, 0).toString(), room.medicationLogDao().getEntry(record)?.scheduledForIso)
-        assertRecordOnItsSlot(groupUuid, record)
+        assertEquals(
+            now.toLocalDate().atTime(8, 0).toString(),
+            room.medicationLogDao().getEntry(record)?.scheduledForIso,
+        )
+        val today = now.toLocalDate()
+        val plan = latest(groupUuid)
+        // 08:00 was taken, so 13:00 starts tomorrow; 20:00 wasn't, so it is tonight at 21:00.
+        assertEquals(
+            listOf(today.atTime(8, 0), today.atTime(21, 0), today.plusDays(1).atTime(13, 0), today.plusDays(1).atTime(21, 0)),
+            doses(groupUuid, today, today.plusDays(1)),
+        )
+        assertEquals(
+            preview,
+            doses(groupUuid, today, today.plusDays(9)).filter { it.isAfter(now) }.take(preview.size),
+        )
     }
 
     @Test
-    fun aRefusedTimeKeepsThePickerOpenWithItsReason() = runTest(dispatcher) {
-        val groupUuid = createDailyPlan(LocalTime.of(8, 0), startAt = since.atTime(7, 0))
-        logRecord(groupUuid, since.atTime(8, 0))
-        val viewModel = editor(groupUuid)
-        val localId = viewModel.uiState.value.dailyTimes.single().localId
-        val shown = mutableListOf<SaveRefusal>()
-        val confirmText = ApplicationProvider.getApplicationContext<Context>().getString(R.string.confirm)
-        var pickedTime by mutableStateOf<LocalTime?>(LocalTime.of(6, 0))
-        composeRule.setContent {
-            pickedTime?.let { initialTime ->
-                TimePickerModal(
-                    onTimeSelected = { time -> pickedTimeCloses(viewModel.updateDailyTime(localId, time), shown::add) },
-                    onDismiss = { pickedTime = null },
-                    initialTime = initialTime,
-                    is24Hour = true,
-                )
-            }
+    fun theOnlyTimeIsTheSameOneBetweenDailyAndWeekly() = runTest(dispatcher) {
+        // Sunday, 12:00, with the 08:00 dose taken: 14:00 starts at the plan's next dose.
+        val today = now.toLocalDate()
+        val daily = createDailyPlan(LocalTime.of(8, 0))
+        logRecord(daily, today.atTime(8, 0))
+        editor(daily).let { viewModel ->
+            viewModel.updateScheduleType(MedicationGroupScheduleType.WEEKLY)
+            viewModel.updateWeeklyTime(LocalTime.of(14, 0))
+            viewModel.saveGroup()
+            advanceUntilIdle()
+        }
+        assertEquals(
+            listOf(today.atTime(8, 0), today.plusDays(7).atTime(14, 0)),
+            doses(daily, today, today.plusDays(7)),
+        )
+
+        val weekly = createDailyPlan(LocalTime.of(8, 0), weeklyOn = setOf(DayOfWeek.SUNDAY))
+        logRecord(weekly, today.atTime(8, 0))
+        editor(weekly).let { viewModel ->
+            viewModel.updateScheduleType(MedicationGroupScheduleType.DAILY)
+            assertEquals(listOf(LocalTime.of(8, 0)), viewModel.uiState.value.dailyTimes.map { it.time })
+            viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.single().localId, LocalTime.of(14, 0))
+            viewModel.saveGroup()
+            advanceUntilIdle()
+        }
+        assertEquals(
+            listOf(today.atTime(8, 0), today.plusDays(1).atTime(14, 0)),
+            doses(weekly, today, today.plusDays(1)),
+        )
+    }
+
+    @Test
+    fun aMissingDoseRingsOnAfterAChangeUntilThePlansNextDose() = runTest(dispatcher) {
+        val zone = ZoneId.systemDefault()
+        val today = now.toLocalDate()
+        // The alerts ahead at 12:00, as times of today, with 11:55 not logged.
+        suspend fun alerts(): List<LocalTime> = buildNextMedicationReminderPlans(
+            groups = repository.getGroups(),
+            entries = emptyList(),
+            now = now.atZone(zone).toInstant(),
+            repeats = ReminderRepeats(count = 3, intervalMinutes = 15),
+            zone = zone,
+        ).map { LocalDateTime.ofInstant(it.alertAt, zone) }.filter { it.toLocalDate() == today }.map { it.toLocalTime() }
+        suspend fun TestScope.moveEvening(time: LocalTime): UUID {
+            val groupUuid = createDailyPlan(LocalTime.of(11, 55), LocalTime.of(20, 0), notificationsEnabled = true)
+            logRecord(groupUuid, today.minusDays(1).atTime(11, 55))
+            val viewModel = editor(groupUuid)
+            viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.last().localId, time)
+            viewModel.saveGroup()
+            advanceUntilIdle()
+            assertEquals(2, revisions(groupUuid))
+            return groupUuid
         }
 
-        composeRule.onNodeWithText(confirmText).performClick()
-        composeRule.waitForIdle()
+        val groupUuid = moveEvening(LocalTime.of(21, 0))
+        // One plan, one alarm at a time: after the 11:55's last, tonight's 21:00.
+        assertEquals(listOf(LocalTime.of(12, 10)), alerts())
 
-        // 06:00 would put the logged dose before the start: still open, with the reason.
-        assertEquals(LocalTime.of(6, 0), pickedTime)
-        assertEquals(listOf(SaveRefusal.LOGGED_DOSE_BEFORE_START), shown)
-        assertEquals(LocalTime.of(8, 0), viewModel.uiState.value.dailyTimes.single().time)
+        // The reminders switch is the whole plan's, either way, and no change to its doses.
+        for (enabled in listOf(false, true)) {
+            val viewModel = editor(groupUuid)
+            viewModel.updateNotificationsEnabled(enabled)
+            viewModel.saveGroup()
+            advanceUntilIdle()
+            assertEquals(enabled, latest(groupUuid).notificationsEnabled)
+            assertEquals(2, revisions(groupUuid))
+            assertEquals(if (enabled) 1 else 0, alerts().size)
+        }
 
-        // Opened afresh, as a tap on the time does.
-        pickedTime = null
-        composeRule.waitForIdle()
-        pickedTime = LocalTime.of(9, 0)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirmText).performClick()
-        composeRule.waitForIdle()
+        // Once the plan is over, nothing rings.
+        repository.archiveGroup(latest(groupUuid).uuid, now = now.atZone(zone).toInstant())
+        assertEquals(emptyList<LocalTime>(), alerts())
 
-        assertNull(pickedTime)
-        assertEquals(LocalTime.of(9, 0), viewModel.uiState.value.dailyTimes.single().time)
+        // 12:10 isn't before the plan's next dose.
+        moveEvening(LocalTime.of(12, 5))
+        assertEquals(listOf(LocalTime.of(12, 5)), alerts())
     }
 
     @Test
-    fun aRetimeBeforeTheStartIsRefusedAtTheSaveWithItsReasonOnceARecordArrives() = runTest(dispatcher) {
-        val groupUuid = createDailyPlan(LocalTime.of(8, 0), startAt = since.atTime(7, 0))
+    fun aPlansEarlierPartsCountForIt_fromTheStart_andOnAClockSetBack() = runTest(dispatcher) {
+        val groupUuid = createDailyPlan(LocalTime.of(11, 0), LocalTime.of(20, 0))
+        logRecord(groupUuid, now.toLocalDate().atTime(11, 0))
+        editor(groupUuid).let { viewModel ->
+            viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.last().localId, LocalTime.of(21, 0))
+            viewModel.saveGroup()
+            advanceUntilIdle()
+        }
+        // Before the list of plans has come, which never does here.
+        assertEquals(latest(groupUuid), editor(groupUuid).uiState.value.savedPlan)
+
+        // At 10:30 again, the 11:00 logged on the earlier part is ahead.
+        val before = repository.getGroups()
+        val archived = runCatching {
+            repository.archiveGroup(
+                latest(groupUuid).uuid,
+                now = now.withHour(10).withMinute(30).atZone(ZoneId.systemDefault()).toInstant(),
+            )
+        }
+        assertTrue("$archived", archived.exceptionOrNull() is CurrentOrFuturePlannedSlotsBlockArchiveException)
+        assertEquals(before, repository.getGroups())
+    }
+
+    @Test
+    fun aChangeKeepsThePastAndTheRhythmInTheSamePlan() = runTest(dispatcher) {
+        // Every 2 days at 20:00 from Nov 1; Nov 7's dose is logged, Nov 5's was missed.
+        val groupUuid = createDailyPlan(LocalTime.of(20, 0), interval = 2)
+        val record = logRecord(groupUuid, LocalDate.of(2026, 11, 7).atTime(20, 0))
+        val before = pastDays(groupUuid)
+        editor(groupUuid).let { viewModel ->
+            viewModel.showMedicationEditor(viewModel.uiState.value.medications.single().localId)
+            viewModel.increaseEditingMedicationCount()
+            viewModel.saveEditingMedication()
+            viewModel.saveGroup()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.isSaved)
+        }
+
+        assertEquals(1, repository.getGroups().size)
+        assertEquals(2, revisions(groupUuid))
+        val plan = latest(groupUuid)
+        assertNull(plan.archivedAt)
+        assertEquals(2, plan.medications.single().count)
+        assertEquals(before, pastDays(groupUuid))
+        assertRecordOnItsDose(groupUuid, record)
+        assertEquals(
+            listOf(1, 3, 5, 7, 9, 11).map { day -> LocalDate.of(2026, 11, day).atTime(20, 0) },
+            doses(groupUuid, since, now.toLocalDate().plusDays(3)),
+        )
+        coVerify { medicationReminderScheduler.rescheduleGroup(groupUuid, any()) }
+
+        // Reopened it shows its start as entered, with no change. A new name leaves its revisions.
+        val again = editor(groupUuid)
+        assertEquals(since, again.uiState.value.sinceDate)
+        assertEquals(ScheduleStart.WholeDay, again.uiState.value.scheduleStart)
+        assertTrue(again.uiState.value.areDaysLocked)
+        assertFalse(again.hasUnsavedChanges.value)
+        again.updateGroupName("Evenings")
+        again.saveGroup()
+        advanceUntilIdle()
+        val renamed = latest(groupUuid)
+        assertEquals("Evenings", renamed.name)
+        assertEquals(plan.schedule, renamed.schedule)
+        assertEquals(plan.earlierRevisions, renamed.earlierRevisions)
+
+        // And changed once more, the past is still as it was.
+        val third = editor(groupUuid)
+        third.updateDailyIntervalDays("3")
+        third.saveGroup()
+        advanceUntilIdle()
+        assertEquals(before, pastDays(groupUuid))
+
+        // Deleted, all of it goes, records and all.
+        editor(groupUuid).deleteGroupAndRelatedEntries()
+        advanceUntilIdle()
+        assertEquals(emptyList<Any>(), repository.getGroups())
+        assertEquals(emptyList<Any>(), room.medicationLogDao().getEntries())
+    }
+
+    @Test
+    fun aFailedSaveLeavesThePlanAsItWas() = runTest(dispatcher) {
+        val groupUuid = createDailyPlan(LocalTime.of(8, 0))
+        logRecord(groupUuid, now.toLocalDate().atTime(8, 0))
+        val before = repository.getGroups()
         val viewModel = editor(groupUuid)
         viewModel.updateDailyIntervalDays("2")
-        assertNull(viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.single().localId, LocalTime.of(6, 0)))
 
-        // The first day's dose, logged after the retime: the editor learns of it only now.
-        val record = logRecord(groupUuid, since.atTime(8, 0))
-        // Nothing goes back.
-        assertEquals("2", viewModel.uiState.value.dailyIntervalDays)
-        assertEquals(LocalTime.of(6, 0), viewModel.uiState.value.dailyTimes.single().time)
+        failNextUpsert = true
         viewModel.saveGroup()
         advanceUntilIdle()
 
-        assertEquals(
-            SaveMedicationGroupResult.LOGGED_DOSE_BEFORE_START,
-            viewModel.uiState.value.saveMedicationGroupResult,
-        )
-        assertEquals(since.atTime(8, 0).toString(), room.medicationLogDao().getEntry(record)?.scheduledForIso)
-        assertRecordOnItsSlot(groupUuid, record)
-
-        // The time put back, the plan saves every other day.
+        assertEquals(SaveMedicationGroupResult.FAILURE, viewModel.uiState.value.saveMedicationGroupResult)
+        assertEquals(before, repository.getGroups())
         viewModel.consumeSaveMedicationGroupResult()
-        assertNull(viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.single().localId, LocalTime.of(8, 0)))
         viewModel.saveGroup()
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isSaved)
-        assertEquals(2, repository.getGroup(groupUuid)?.schedule?.interval)
-        assertRecordOnItsSlot(groupUuid, record)
     }
 
     @Test
-    fun aDraftAlreadyRefusedTakesAnyTimeAndSaveSaysWhy() = runTest(dispatcher) {
-        val groupUuid = createDailyPlan(LocalTime.of(8, 0), LocalTime.of(20, 0), startAt = since.atTime(7, 0))
+    fun aDoseLoggedAheadHoldsAChangeBackUntilItsRecordIsGone() = runTest(dispatcher) {
+        // 12:00 now, and tonight's 20:00 dose is already logged.
+        val groupUuid = createDailyPlan(LocalTime.of(20, 0))
+        val record = logRecord(groupUuid, now.toLocalDate().atTime(20, 0))
+        val before = repository.getGroups()
         val viewModel = editor(groupUuid)
-        val (morning, evening) = viewModel.uiState.value.dailyTimes
-        viewModel.updateDailyTime(morning.localId, LocalTime.of(6, 0))
-        // Both of the first day's doses, logged after: 06:00 stays for the save to refuse.
-        logRecord(groupUuid, since.atTime(8, 0))
-        logRecord(groupUuid, since.atTime(20, 0))
-
-        // The picker refuses only a time that makes the draft refused; this one already is.
-        assertNull(viewModel.updateDailyTime(evening.localId, LocalTime.of(21, 0)))
-        assertEquals(
-            listOf(LocalTime.of(6, 0), LocalTime.of(21, 0)),
-            viewModel.uiState.value.dailyTimes.map { it.time },
-        )
+        viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.single().localId, LocalTime.of(22, 0))
         viewModel.saveGroup()
         advanceUntilIdle()
-        assertEquals(SaveMedicationGroupResult.LOGGED_DOSE_BEFORE_START, viewModel.uiState.value.saveMedicationGroupResult)
-        // Once it is saveable, a time that would refuse it is refused again as it is picked.
+
+        assertEquals(SaveMedicationGroupResult.DOSE_LOGGED_AHEAD, viewModel.uiState.value.saveMedicationGroupResult)
+        assertFalse(viewModel.uiState.value.isSaved)
+        assertEquals(before, repository.getGroups())
+        // The draft stays, and saves once the record is gone.
+        assertEquals(LocalTime.of(22, 0), viewModel.uiState.value.dailyTimes.single().time)
         viewModel.consumeSaveMedicationGroupResult()
-        assertNull(viewModel.updateDailyTime(morning.localId, LocalTime.of(7, 30)))
-        assertEquals(SaveRefusal.LOGGED_DOSE_BEFORE_START, viewModel.updateDailyTime(evening.localId, LocalTime.of(6, 30)))
+        room.medicationLogDao().deleteEntries(listOf(record))
+        viewModel.saveGroup()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isSaved)
+        assertEquals(listOf(LocalTime.of(22, 0)), latest(groupUuid).schedule?.times)
+
+        // A name touches no dose, so it saves whatever is logged.
+        logRecord(groupUuid, now.toLocalDate().atTime(22, 0))
+        val renaming = editor(groupUuid)
+        renaming.updateGroupName("Evenings")
+        renaming.saveGroup()
+        advanceUntilIdle()
+        assertTrue(renaming.uiState.value.isSaved)
+        assertEquals("Evenings", latest(groupUuid).name)
     }
 
     @Test
-    fun aLockedWeeklyRetimeBeforeTheStartIsRefusedAsItIsPicked() = runTest(dispatcher) {
-        val groupUuid = createDailyPlan(
-            LocalTime.of(8, 0),
-            startAt = since.atTime(7, 0),
-            weeklyOn = setOf(since.dayOfWeek),
-        )
-        logRecord(groupUuid, since.atTime(8, 0))
-        val viewModel = editor(groupUuid)
-        assertTrue(viewModel.uiState.value.isLocked)
+    fun archivedThroughADayItEndsWithThatDaysDosesWhateverEndingTheyHad() = runTest(dispatcher) {
+        // Changed on Nov 8 and archived through Nov 6. The 01:00 of Nov 7 is a night owl's Nov 6, else
+        // it is Nov 7's.
+        val dose = LocalDate.of(2026, 11, 7).atTime(1, 0)
+        fun archive(groupUuid: UUID) = suspend {
+            repository.archiveGroup(
+                latest(groupUuid).uuid, archivedThroughDate = LocalDate.of(2026, 11, 6), now = now.atZone(ZoneId.systemDefault()).toInstant(),
+            )
+        }
+        for (saved in MedicationDayBoundary.entries) for (logged in listOf(false, true)) {
+            val case = "$saved, logged $logged"
+            val groupUuid = createDailyPlan(LocalTime.of(1, 0), startAt = medicationDayStart(since, saved), dayBoundary = saved)
+            logRecord(groupUuid, since.plusDays(2).atTime(1, 0))
+            if (logged) logRecord(groupUuid, dose)
+            editor(groupUuid).let { viewModel ->
+                viewModel.addDailyTime(LocalTime.of(22, 0))
+                viewModel.saveGroup()
+                advanceUntilIdle()
+                assertTrue(case, viewModel.uiState.value.isSaved)
+            }
+            databaseFlow.value = database
+            advanceUntilIdle()
+            val earliest = editor(groupUuid).uiState.value.archiveDateWindow.minDate
+            databaseFlow.value = null
+            val result = runCatching { archive(groupUuid)() }
+            if (logged && !saved.endsAtFourAm) {
+                assertEquals(case, dose.toLocalDate(), earliest)
+                assertTrue(case, result.exceptionOrNull() is ArchiveDateBeforeRecordedDoseException)
+                continue
+            }
+            if (logged) assertEquals(case, dose.toLocalDate().minusDays(1), earliest)
+            result.getOrThrow()
+            assertEquals(
+                case,
+                if (saved.endsAtFourAm) dose else dose.minusDays(1),
+                doses(groupUuid, since, now.toLocalDate()).last(),
+            )
+        }
+    }
 
-        assertEquals(SaveRefusal.LOGGED_DOSE_BEFORE_START, viewModel.updateWeeklyTime(LocalTime.of(6, 0)))
+    @Test
+    fun aPlanAnOlderBuildRecreatedKeepsToItself() = runTest(dispatcher) {
+        // Archived and copied by an older build, which linked the two.
+        val old = createDailyPlan(LocalTime.of(8, 0))
+        val record = logRecord(old, since.atTime(8, 0))
+        repository.archiveGroup(old, now = now.minusDays(1).atZone(ZoneId.systemDefault()).toInstant())
+        val copy = createDailyPlan(LocalTime.of(20, 0))
+        room.openHelper.writableDatabase.execSQL("UPDATE medication_groups SET replacedByGroupUuid = '$copy' WHERE uuid = '$old'")
 
-        assertEquals(LocalTime.of(8, 0), viewModel.uiState.value.weeklyTime)
-        assertNull(viewModel.updateWeeklyTime(LocalTime.of(9, 0)))
-        assertEquals(LocalTime.of(9, 0), viewModel.uiState.value.weeklyTime)
+        editor(copy).let { viewModel ->
+            assertFalse(viewModel.uiState.value.hasPast)
+            viewModel.updateGroupName("Evenings")
+            viewModel.saveGroup()
+            advanceUntilIdle()
+        }
+        assertEquals("Plan", repository.getGroup(old)?.name)
+        repository.deleteGroupAndRelatedEntries(copy)
+        assertEquals(listOf(old), repository.getGroups().map { it.uuid })
+        assertNotNull(room.medicationLogDao().getEntry(record))
+    }
+
+    private suspend fun latest(groupUuid: UUID): MedicationGroup = checkNotNull(repository.getGroup(groupUuid))
+
+    /** How many revisions the plan has, the latest included. */
+    private suspend fun revisions(groupUuid: UUID): Int = latest(groupUuid).earlierRevisions.size + 1
+
+    private suspend fun doses(groupUuid: UUID, from: LocalDate, to: LocalDate): List<LocalDateTime> =
+        latest(groupUuid).timeline.dosesBetween(from.atStartOfDay(), to.plusDays(1).atStartOfDay()).map { it.scheduledFor }.toList()
+
+    /** Each day before the change, as the calendar and the day's list show it. */
+    private suspend fun pastDays(groupUuid: UUID): List<Any> {
+        val plan = latest(groupUuid)
+        val records = room.medicationLogDao().getEntries()
+            .filter { entry -> entry.sourceGroupUuid == groupUuid.toString() }
+            .map { it.toMedicationLogEntryModel(planMedicines.associateBy { medicine -> medicine.uuid.toString() }) }
+        val groups = mapOf(plan.uuid to plan)
+        return generateSequence(since.minusDays(2)) { it.plusDays(1) }.takeWhile { it.isBefore(now.toLocalDate()) }
+            .map { date ->
+                val day = buildPlanDaySchedule(date, listOf(plan), records, now, groupsByUuid = groups)
+                listOf(
+                    buildPlanCalendarDayUiState(listOf(plan), records, date, date, now, groupsByUuid = groups),
+                    day.scheduledEntries.map { listOf(it.scheduledFor, it.medication, it.isFulfilled, it.loggedCount) },
+                    day.unplannedEntries,
+                )
+            }
+            .toList()
     }
 
     @Test
@@ -421,7 +593,7 @@ class MedicationGroupEditorRecordLockTest {
         advanceUntilIdle()
 
         val draft = viewModel.uiState.value
-        assertNotNull(repository.getGroup(groupUuid)?.archivedAt)
+        assertNotNull(latest(groupUuid).archivedAt)
         assertNull(draft.editingGroupId)
         assertFalse(draft.isFinishingAfterDeleteOrArchive)
         assertEquals(now.toLocalDate(), draft.sinceDate)
@@ -440,7 +612,7 @@ class MedicationGroupEditorRecordLockTest {
         assertNull(copy.recreatedFromGroupUuid)
         assertEquals(
             listOf(now.toLocalDate().atTime(12, 15)),
-            copy.occurrencesBetweenInPlanWindow(now.toLocalDate(), now.toLocalDate()).map { it.scheduledFor },
+            copy.timeline.dosesBetween(now.toLocalDate().atStartOfDay(), now.toLocalDate().plusDays(1).atStartOfDay()).map { it.scheduledFor }.toList(),
         )
     }
 
@@ -469,7 +641,7 @@ class MedicationGroupEditorRecordLockTest {
             assertEquals(
                 "$nightOwl",
                 listOf(cutoff.toLocalDate().atTime(8, 0)),
-                copy.occurrencesBetweenInPlanWindow(cutoff.toLocalDate(), cutoff.toLocalDate()).map { it.scheduledFor },
+                copy.timeline.dosesBetween(cutoff.toLocalDate().atStartOfDay(), cutoff.toLocalDate().plusDays(1).atStartOfDay()).map { it.scheduledFor }.toList(),
             )
         }
     }
@@ -478,7 +650,7 @@ class MedicationGroupEditorRecordLockTest {
     fun theArchiveShortcutsCopySurvivesProcessDeathWithItsCutoffStart() = runTest(dispatcher) {
         val groupUuid = createDailyPlan(LocalTime.of(8, 0))
         val handle = SavedStateHandle(mapOf(MedicationGroupEditorViewModel.GROUP_ID_ARG to groupUuid.toString()))
-        val viewModel = editor(groupUuid, savedStateHandle = handle)
+        val viewModel = editor(groupUuid, savedState = handle)
         viewModel.archiveGroup(archivedThroughDate = now.toLocalDate().minusDays(1), thenDuplicate = true)
         advanceUntilIdle()
 
@@ -486,7 +658,7 @@ class MedicationGroupEditorRecordLockTest {
         val restored = editor(
             groupUuid,
             FakeAppTimeSource(now.plusHours(1)),
-            savedStateHandle = SavedStateHandle(handle.keys().associateWith { key -> handle.get<Any>(key) }),
+            savedState = SavedStateHandle(handle.keys().associateWith { key -> handle.get<Any>(key) }),
         )
 
         val state = restored.uiState.value
@@ -503,7 +675,7 @@ class MedicationGroupEditorRecordLockTest {
         val start = LocalDate.of(2026, 11, 9).atTime(1, 0)
         for (nightOwl in listOf(true, false)) {
             val groupUuid = createThroughTheEditor(nightOwl, start)
-            val saved = checkNotNull(repository.getGroup(groupUuid)).schedule
+            val saved = latest(groupUuid).schedule
             val firstDay = if (nightOwl) start.toLocalDate().minusDays(1) else start.toLocalDate()
             assertEquals("$nightOwl", firstDay, saved.since)
             for (edit in listOf("untouched", "time confirmed", "time 02:00", "night owl toggled")) {
@@ -523,7 +695,7 @@ class MedicationGroupEditorRecordLockTest {
                 viewModel.saveGroup()
                 advanceUntilIdle()
                 assertTrue(case, viewModel.uiState.value.isSaved)
-                val after = checkNotNull(repository.getGroup(groupUuid)).schedule
+                val after = latest(groupUuid).schedule
                 when (edit) {
                     // (a), (b): the identical plan.
                     "untouched", "time confirmed" -> assertEquals(case, saved, after)
@@ -546,7 +718,7 @@ class MedicationGroupEditorRecordLockTest {
                     ),
                     medications = listOf(
                         MedicationGroupMedicationInput(
-                            uuid = checkNotNull(repository.getGroup(groupUuid)).medications.single().uuid,
+                            uuid = latest(groupUuid).medications.single().uuid,
                             medicineUuid = medicine.uuid,
                             applicationType = MedicationApplicationType.ORAL,
                             doseInstruction = DoseInstruction.TabletFraction(1, 1),
@@ -555,7 +727,7 @@ class MedicationGroupEditorRecordLockTest {
                     includePastScheduledSlots = true,
                     now = since.atStartOfDay().atZone(ZoneId.systemDefault()).toInstant(),
                 )
-                assertEquals(case, saved, checkNotNull(repository.getGroup(groupUuid)).schedule)
+                assertEquals(case, saved, latest(groupUuid).schedule)
             }
         }
     }
@@ -567,34 +739,150 @@ class MedicationGroupEditorRecordLockTest {
         val groupUuid = createDailyPlan(
             LocalTime.of(8, 0), interval = 5, includePastScheduledSlots = false, savedAt = since.plusDays(3).atTime(12, 0),
         )
-        val saved = checkNotNull(repository.getGroup(groupUuid))
+        val saved = latest(groupUuid)
         assertEquals(since, saved.schedule.since)
-        fun MedicationGroup.doseDays() = occurrencesBetweenInPlanWindow(since, since.plusDays(30)).map { it.scheduledFor.toLocalDate() }
+        fun MedicationGroup.doseDays() = timeline.dosesBetween(since.atStartOfDay(), since.plusDays(30).plusDays(1).atStartOfDay()).map { it.scheduledFor.toLocalDate() }.toList()
         assertEquals(listOf(6, 11, 16, 21, 26, 31).map { since.plusDays(it - 1L) }, saved.doseDays())
         for (edit in listOf("untouched", "time confirmed", "time 13:00")) {
             val viewModel = editor(groupUuid)
-            // The form's date is the first day as entered, Nov 1; the time row names the start's own date.
+            // The form's date is the first day as entered, Nov 1; when it took effect is its own row.
             assertEquals(edit, since, viewModel.uiState.value.sinceDate)
-            assertEquals(edit, since.plusDays(3).atTime(12, 0), viewModel.uiState.value.scheduleStartAt(now))
+            assertEquals(edit, since.plusDays(3).atTime(12, 0), viewModel.uiState.value.effectiveFrom)
             when (edit) {
                 "time confirmed" -> viewModel.updateStartTime(LocalTime.of(12, 0))
                 "time 13:00" -> viewModel.updateStartTime(LocalTime.of(13, 0))
             }
             advanceUntilIdle()
-            // A same-time confirm is no edit, and stores the identical plan.
-            assertEquals(edit, edit == "time 13:00", viewModel.hasUnsavedChanges.value)
+            // It has no start time to edit.
+            assertFalse(edit, viewModel.hasUnsavedChanges.value)
             viewModel.saveGroup()
             advanceUntilIdle()
-            val after = checkNotNull(repository.getGroup(groupUuid))
-            // The time moves on the start's own date, and the count stays on Nov 1.
-            assertEquals(edit, since, after.schedule.since)
-            assertEquals(edit, saved.doseDays(), after.doseDays())
-            if (edit == "time 13:00") {
-                assertEquals(edit, listOf(since.plusDays(3).atTime(13, 0)), after.schedule.timeSlots.map { it.effectiveFrom })
-            } else {
-                assertEquals(edit, saved.schedule, after.schedule)
-            }
+            val after = latest(groupUuid)
+            assertEquals(edit, saved.schedule, after.schedule)
         }
+    }
+
+    @Test
+    fun aWholeDayStartStaysOneWhenNightOwlIsTurnedOnOrOff() = runTest(dispatcher) {
+        for (saved in MedicationDayBoundary.entries) {
+            // A night-owl whole day starts at 04:00, which is no time the user picked.
+            val groupUuid = createDailyPlan(
+                LocalTime.of(20, 0), startAt = medicationDayStart(since, saved), dayBoundary = saved,
+            )
+            val viewModel = editor(groupUuid)
+            viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
+            viewModel.saveGroup()
+            advanceUntilIdle()
+
+            assertNull("$saved", latest(groupUuid).schedule.pickedStartAt)
+            assertEquals("$saved", ScheduleStart.WholeDay, editor(groupUuid).uiState.value.scheduleStart)
+        }
+    }
+
+    @Test
+    fun aPlanWithAPastKeepsItsStart() = runTest(dispatcher) {
+        // Its start can be changed until a record comes, seen or not; then it is as saved again.
+        for (observed in listOf(true, false)) {
+            val groupUuid = createDailyPlan(LocalTime.of(20, 0), interval = 2, startAt = since.atTime(9, 30))
+            val viewModel = editor(groupUuid)
+            viewModel.updateSinceDate(now.toLocalDate())
+            viewModel.updateStartTime(LocalTime.of(18, 0))
+            viewModel.updateDayEndsAtFourAm(true)
+            viewModel.addDailyTime(LocalTime.of(21, 0))
+            assertEquals(now.toLocalDate().atTime(18, 0), viewModel.uiState.value.scheduleStartAt(now))
+            logRecord(groupUuid, since.atTime(20, 0), observe = observed)
+            if (observed) {
+                assertEquals(since.atTime(9, 30), viewModel.uiState.value.scheduleStartAt(now))
+                viewModel.updateSinceDate(now.toLocalDate())
+                viewModel.updateStartTime(LocalTime.of(18, 0))
+                viewModel.resetStartToNow()
+                assertEquals(since.atTime(9, 30), viewModel.uiState.value.scheduleStartAt(now))
+            }
+            viewModel.saveGroup()
+            advanceUntilIdle()
+            if (!observed) {
+                // Not dropped without a word: the save fails, and the form locks once it sees the record.
+                assertEquals(SaveMedicationGroupResult.FAILURE, viewModel.uiState.value.saveMedicationGroupResult)
+                assertEquals(1, revisions(groupUuid))
+                observeRecords()
+                advanceUntilIdle()
+                assertEquals(since.atTime(9, 30), viewModel.uiState.value.scheduleStartAt(now))
+                viewModel.saveGroup()
+                advanceUntilIdle()
+            }
+
+            assertTrue(viewModel.uiState.value.isSaved)
+            val plan = latest(groupUuid)
+            assertEquals(2, revisions(groupUuid))
+            assertEquals(since, plan.schedule.since)
+            assertEquals(since.atTime(9, 30), plan.schedule.pickedStartAt)
+            assertEquals(MedicationDayBoundary.Midnight, plan.schedule.dayBoundary)
+            // Every 2 days from Nov 1: today, Nov 8, isn't one; the added 21:00 comes with tomorrow's.
+            assertEquals(
+                listOf(1, 3, 5, 7).map { LocalDate.of(2026, 11, it).atTime(20, 0) } +
+                    listOf(20, 21).map { LocalDate.of(2026, 11, 9).atTime(it, 0) },
+                doses(groupUuid, since, LocalDate.of(2026, 11, 9)),
+            )
+            // The records gone, the plan still has its earlier part, so its start stays.
+            room.medicationLogDao().deleteAllEntries()
+            observeRecords()
+            assertTrue(editor(groupUuid).uiState.value.areDaysLocked)
+        }
+    }
+
+    @Test
+    fun weekdaysThatFollowedAChangedStartGoBackWithIt_andPickedOnesStay() = runTest(dispatcher) {
+        for (picksADay in listOf(false, true)) {
+            val groupUuid = createDailyPlan(LocalTime.of(20, 0), weeklyOn = setOf(DayOfWeek.SUNDAY, DayOfWeek.WEDNESDAY))
+            val viewModel = editor(groupUuid)
+            viewModel.updateSinceDate(now.toLocalDate().plusDays(2))
+            assertEquals(setOf(DayOfWeek.TUESDAY), viewModel.uiState.value.weeklyDaysOfWeek)
+            if (picksADay) viewModel.toggleWeeklyDayOfWeek(DayOfWeek.FRIDAY)
+
+            logRecord(groupUuid, since.atTime(20, 0))
+            assertEquals(since, viewModel.uiState.value.sinceDate)
+            assertEquals(
+                if (picksADay) setOf(DayOfWeek.TUESDAY, DayOfWeek.FRIDAY) else setOf(DayOfWeek.SUNDAY, DayOfWeek.WEDNESDAY),
+                viewModel.uiState.value.weeklyDaysOfWeek,
+            )
+            assertEquals(picksADay, viewModel.hasUnsavedChanges.value)
+        }
+    }
+
+    @Test
+    fun weekdaysResetByTheUserStayAsTheClockTicks() = runTest(dispatcher) {
+        val groupUuid = createDailyPlan(LocalTime.of(20, 0), weeklyOn = setOf(DayOfWeek.SUNDAY, DayOfWeek.WEDNESDAY))
+        logRecord(groupUuid, since.atTime(20, 0))
+        val clock = FakeAppTimeSource(now)
+        val viewModel = editor(groupUuid, clock)
+        viewModel.resetWeeklyDaysOfWeekToDefault()
+        clock.setCurrentMinute(now.plusMinutes(1))
+        advanceUntilIdle()
+
+        assertEquals(setOf(DayOfWeek.SUNDAY), viewModel.uiState.value.weeklyDaysOfWeek)
+        viewModel.saveGroup()
+        advanceUntilIdle()
+        assertEquals(setOf(DayOfWeek.SUNDAY), latest(groupUuid).schedule.weeklyDaysOfWeek)
+    }
+
+    @Test
+    fun aNightOwlPlanChangedOnItsFirstNightKeepsItsStartDate() = runTest(dispatcher) {
+        // Every 2 days at 20:00 from Nov 1, its first dose taken, then changed at 01:00 that night.
+        val groupUuid = createDailyPlan(LocalTime.of(20, 0), interval = 2, dayBoundary = MedicationDayBoundary.FourAm)
+        val record = logRecord(groupUuid, since.atTime(20, 0))
+        val night = since.plusDays(1).atTime(1, 0)
+        editor(groupUuid, FakeAppTimeSource(night)).let { viewModel ->
+            viewModel.addDailyTime(LocalTime.of(14, 0))
+            viewModel.saveGroup()
+            advanceUntilIdle()
+        }
+
+        assertEquals(since, latest(groupUuid).schedule.startDate)
+        assertRecordOnItsDose(groupUuid, record)
+        val viewModel = editor(groupUuid, FakeAppTimeSource(night))
+        assertEquals(since, viewModel.uiState.value.sinceDate)
+        assertNull(viewModel.uiState.value.effectiveFrom)
+        assertFalse(viewModel.hasUnsavedChanges.value)
     }
 
     /** A new plan made in the editor, every 2 days at 03:00, started at [start]. */
@@ -632,14 +920,14 @@ class MedicationGroupEditorRecordLockTest {
         val groupUuid = createDailyPlan(LocalTime.of(8, 0))
         repository.archiveGroup(groupUuid, now = now.minusDays(1).atZone(ZoneId.systemDefault()).toInstant())
         val handle = SavedStateHandle(mapOf(MedicationGroupEditorViewModel.GROUP_ID_ARG to groupUuid.toString()))
-        val viewModel = editor(groupUuid, savedStateHandle = handle)
+        val viewModel = editor(groupUuid, savedState = handle)
         viewModel.duplicateArchivedGroup()
         assertTrue(viewModel.uiState.value.startsNow)
         advanceUntilIdle()
 
         val restored = editor(
             groupUuid,
-            savedStateHandle = SavedStateHandle(handle.keys().associateWith { key -> handle.get<Any>(key) }),
+            savedState = SavedStateHandle(handle.keys().associateWith { key -> handle.get<Any>(key) }),
         )
 
         assertEquals(groupUuid.toString(), restored.uiState.value.duplicateSourceGroupId)
@@ -647,71 +935,6 @@ class MedicationGroupEditorRecordLockTest {
         // A plain duplicate, untouched, loses nothing on leaving.
         assertFalse(restored.hasUnsavedChanges.value)
     }
-
-    @Test
-    fun aRecordLandingAsTheSaveStartsRefusesANightOwlOrTimeCountChangeAsLockedByRecords() =
-        runTest(dispatcher) {
-            val edits = listOf<Pair<String, (MedicationGroupEditorViewModel) -> Unit>>(
-                "night owl on" to { viewModel -> viewModel.updateDayEndsAtFourAm(true) },
-                "a time added" to { viewModel -> viewModel.addDailyTime(LocalTime.of(14, 0)) },
-                "a time removed" to { viewModel ->
-                    viewModel.removeDailyTime(viewModel.uiState.value.dailyTimes.first().localId)
-                },
-            )
-            for ((name, edit) in edits) {
-                val groupUuid = createDailyPlan(LocalTime.of(8, 0), LocalTime.of(20, 0))
-                val viewModel = editor(groupUuid)
-                val opened = viewModel.uiState.value
-                edit(viewModel)
-                assertTrue(name, viewModel.uiState.value != opened)
-
-                // Written, but not yet observed by the editor.
-                logRecord(groupUuid, now.toLocalDate().minusDays(1).atTime(20, 0), observe = false)
-                viewModel.saveGroup()
-                advanceUntilIdle()
-
-                assertEquals(
-                    name,
-                    SaveMedicationGroupResult.LOCKED_BY_RECORDS,
-                    viewModel.uiState.value.saveMedicationGroupResult,
-                )
-            }
-        }
-
-    @Test
-    fun aLockedTimeChangeRetriedAfterAFailedSaveMovesEachRecordWithItsOwnSlot() =
-        runTest(dispatcher) {
-            val groupUuid = createDailyPlan(LocalTime.of(8, 0), LocalTime.of(20, 0))
-            val (morningSlot, eveningSlot) = slotUuids(groupUuid)
-            val yesterday = now.toLocalDate().minusDays(1)
-            val morning = logRecord(groupUuid, yesterday.atTime(8, 0))
-            val evening = logRecord(groupUuid, yesterday.atTime(20, 0))
-            val viewModel = editor(groupUuid)
-            assertTrue(viewModel.uiState.value.isLocked)
-            val times = viewModel.uiState.value.dailyTimes
-            viewModel.updateDailyTime(times.single { it.time == LocalTime.of(8, 0) }.localId, LocalTime.of(21, 0))
-            viewModel.updateDailyTime(times.single { it.time == LocalTime.of(20, 0) }.localId, LocalTime.of(7, 0))
-
-            failNextUpsert = true
-            viewModel.saveGroup()
-            advanceUntilIdle()
-            assertEquals(
-                SaveMedicationGroupResult.FAILURE,
-                viewModel.uiState.value.saveMedicationGroupResult,
-            )
-            viewModel.consumeSaveMedicationGroupResult()
-            viewModel.saveGroup()
-            advanceUntilIdle()
-
-            assertTrue(viewModel.uiState.value.isSaved)
-            val records = room.medicationLogDao().getEntries().associateBy { it.uuid }
-            assertEquals(yesterday.atTime(21, 0).toString(), records.getValue(morning).scheduledForIso)
-            assertEquals(morningSlot.toString(), records.getValue(morning).scheduleTimeUuid)
-            assertEquals(yesterday.atTime(7, 0).toString(), records.getValue(evening).scheduledForIso)
-            assertEquals(eveningSlot.toString(), records.getValue(evening).scheduleTimeUuid)
-            assertRecordOnItsSlot(groupUuid, morning)
-            assertRecordOnItsSlot(groupUuid, evening)
-        }
 
     private suspend fun createDailyPlan(
         vararg times: LocalTime,
@@ -723,6 +946,7 @@ class MedicationGroupEditorRecordLockTest {
         dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
         // A weekly plan on those days instead.
         weeklyOn: Set<DayOfWeek> = emptySet(),
+        notificationsEnabled: Boolean = false,
     ): UUID {
         medicines.forEach { planMedicine ->
             // Once, for every plan a test makes.
@@ -750,16 +974,16 @@ class MedicationGroupEditorRecordLockTest {
                     doseInstruction = DoseInstruction.TabletFraction(1, 1),
                 )
             },
+            notificationsEnabled = notificationsEnabled,
             includePastScheduledSlots = includePastScheduledSlots,
             now = savedAt.atZone(ZoneId.systemDefault()).toInstant(),
         )
     }
 
-    private fun TestScope.editor(
+    private suspend fun TestScope.editor(
         groupUuid: UUID,
         clock: FakeAppTimeSource = FakeAppTimeSource(now),
-        savedStateHandle: SavedStateHandle =
-            SavedStateHandle(mapOf(MedicationGroupEditorViewModel.GROUP_ID_ARG to groupUuid.toString())),
+        savedState: SavedStateHandle? = null,
     ): MedicationGroupEditorViewModel {
         val viewModel = MedicationGroupEditorViewModel(
             medicationGroupRepository = repository,
@@ -768,7 +992,8 @@ class MedicationGroupEditorRecordLockTest {
             settingsRepository = settingsRepository,
             medicationReminderScheduler = medicationReminderScheduler,
             context = context,
-            savedStateHandle = savedStateHandle,
+            savedStateHandle = savedState
+                ?: SavedStateHandle(mapOf(MedicationGroupEditorViewModel.GROUP_ID_ARG to latest(groupUuid).uuid.toString())),
             appTimeSource = clock,
         )
         advanceUntilIdle()
@@ -777,7 +1002,7 @@ class MedicationGroupEditorRecordLockTest {
     }
 
     private suspend fun slotUuids(groupUuid: UUID): List<UUID> =
-        checkNotNull(repository.getGroup(groupUuid)).schedule.timeSlots
+        latest(groupUuid).schedule.timeSlots
             .sortedBy { it.time }
             .map { it.uuid }
 
@@ -787,7 +1012,7 @@ class MedicationGroupEditorRecordLockTest {
         scheduledFor: LocalDateTime,
         observe: Boolean = true,
     ): String {
-        val slot = checkNotNull(repository.getGroup(groupUuid)).schedule.timeSlots
+        val slot = latest(groupUuid).schedule.timeSlots
             .single { it.time == scheduledFor.toLocalTime() }
         val uuid = UUID.randomUUID().toString()
         room.medicationLogDao().insertEntry(
@@ -837,19 +1062,12 @@ class MedicationGroupEditorRecordLockTest {
         )
     }
 
-    /** The record is still an occurrence of the slot it was logged for, so the plan counts it. */
-    private suspend fun assertRecordOnItsSlot(groupUuid: UUID, recordUuid: String) {
+    /** The record is still on its dose, in the part it was logged on, and of one of its medications. */
+    private suspend fun assertRecordOnItsDose(groupUuid: UUID, recordUuid: String) {
         val record = checkNotNull(room.medicationLogDao().getEntry(recordUuid))
-        val scheduledFor = LocalDateTime.parse(record.scheduledForIso)
-        val plan = checkNotNull(repository.getGroup(groupUuid))
-        assertTrue(
-            "Record at $scheduledFor lost its slot ${record.scheduleTimeUuid}: " +
-                    "the plan's slots are now ${plan.schedule.timeSlots}",
-            plan.occurrencesBetweenInPlanWindow(scheduledFor.toLocalDate(), scheduledFor.toLocalDate())
-                .any { occurrence ->
-                    occurrence.scheduleTimeUuid.toString() == record.scheduleTimeUuid &&
-                            occurrence.scheduledFor == scheduledFor
-                },
-        )
+            .toMedicationLogEntryModel(planMedicines.associateBy { it.uuid.toString() })
+        val timeline = latest(groupUuid).timeline
+        val dose = timeline.dosesAt(checkNotNull(record.scheduledFor)).singleOrNull { dose -> timeline.isFor(record, dose) }
+        assertTrue("Record at ${record.scheduledFor} is on $dose", dose != null && dose.asksFor(record))
     }
 }

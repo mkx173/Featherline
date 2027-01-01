@@ -37,7 +37,10 @@ data class PlanDayScheduleEntry(
     /** [scheduleOffsetMinutes] to the last fulfilling log, else the last one outside the window. */
     val loggedOffsetMinutes: Long? = null,
     val loggedCount: Int = 0,
+    /** Taken on time, all of it. */
     val isFulfilled: Boolean,
+    /** Not all of it is taken, at whatever time: what there is still to log. */
+    val isMissing: Boolean = !isFulfilled,
     val isDueSoon: Boolean,
     val isPastDue: Boolean,
     /** The row's own plan's day ending: its moon and day label follow it. */
@@ -70,130 +73,96 @@ fun buildPlanDaySchedule(
     val dayEntries = entries.filter { entry ->
         entry.planCalendarDate(entry.dayBoundary(groupsByUuid), zoneId) == date
     }
-    val scheduledGroups = groups.scheduledGroupsForPlanDay(
+    val planDay = groups.dosesForPlanDay(
         date = date,
-        entries = dayEntries,
+        dayEntries = dayEntries,
         zoneId = zoneId,
+        includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
+        unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
     )
-    val scheduledEntries = scheduledGroups
-        .flatMap { group ->
-            val medicationsBySignature = group.medications
+    val scheduledEntries = planDay.doses
+        .flatMap { planDayDose ->
+            val group = planDayDose.group
+            val status = planDayDose.status
+            val dose = status.dose
+            val slotDateTime = dose.scheduledFor
+            val medicationsBySignature = dose.medications
                 .withIndex()
                 .groupBy { indexedMedication ->
                     MedicationSignature.fromGroupMedication(indexedMedication.value)
                 }
-            group.scheduledSlotsForPlanDay(
-                date = date,
-                entries = entries,
-                zoneId = zoneId,
-                includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
-                unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
-            ).flatMap { slot ->
-                val slotDateTime = slot.scheduledFor
-                val matchingSlotLogs = entries.filter { entry ->
-                    isEntryForPlanSlot(
-                        group = group,
-                        slot = slot,
-                        entry = entry,
-                    )
-                }
-                val slotLogs = matchingSlotLogs.filter { entry ->
-                    isEntryFulfillingPlanSlot(
-                        group = group,
-                        slot = slot,
-                        entry = entry,
-                        zoneId = zoneId,
-                    )
-                }
-                val logsBySignature = slotLogs.groupBy(MedicationSignature::fromLogEntry)
-                val outsideWindowLogsBySignature = matchingSlotLogs
-                    .filter { entry ->
-                        !isEntryWithinScheduleFulfillmentWindow(
-                            group = group,
-                            entry = entry,
-                            zoneId = zoneId,
-                        )
-                    }
-                    .groupBy(MedicationSignature::fromLogEntry)
-                val isDueSoonSlot = isDueSoon(slotDateTime, now, zoneId, clockNow)
+            val logsBySignature = status.onTimeRecords.groupBy(MedicationSignature::fromLogEntry)
+            val outsideWindowLogsBySignature = status.otherRecords.groupBy(MedicationSignature::fromLogEntry)
+            val isDueSoonSlot = isDueSoon(slotDateTime, now, zoneId, clockNow)
 
-                medicationsBySignature.map { (signature, indexedMedicationsForSignature) ->
-                    val requiredCount = indexedMedicationsForSignature.sumOf { indexedMedication ->
-                        indexedMedication.value.count
-                    }
-                    val medicationSortOrder =
-                        indexedMedicationsForSignature.minOf { indexedMedication ->
-                            indexedMedication.index
-                        }
-                    val matchingLogs = logsBySignature[signature].orEmpty()
-                        .sortedBy(MedicationLogEntry::appliedAt)
-                    val outsideWindowLogs = outsideWindowLogsBySignature[signature].orEmpty()
-                        .sortedBy(MedicationLogEntry::appliedAt)
-                    val loggedCount = matchingLogs.recordedCount()
-                    val isFulfilled = loggedCount >= requiredCount
-                    val lastFulfillingEntry = matchingLogs.lastOrNull()
-                    val lastOutsideWindowEntry = outsideWindowLogs.lastOrNull()
-                    PlanDayScheduleEntry(
-                        groupUuid = group.uuid,
-                        groupName = group.name,
-                        groupColorKey = group.colorKey,
-                        groupCreatedAt = group.createdAt,
-                        scheduleTimeUuid = slot.scheduleTimeUuid,
-                        scheduledFor = slotDateTime,
-                        scheduledTime = slot.time,
-                        medication = indexedMedicationsForSignature.first().value.copy(count = requiredCount),
-                        medicationSortOrder = medicationSortOrder,
-                        fulfillingEntryUuids = matchingLogs.map { it.uuid },
-                        doseAmountDelta = lastFulfillingEntry?.doseAmountDelta,
-                        patchWearHours = if (lastFulfillingEntry != null) {
-                            lastFulfillingEntry.patchWearHours
-                        } else {
-                            indexedMedicationsForSignature.first().value.patchWearHours
-                        },
-                        outsideScheduleWindowEntryUuids = outsideWindowLogs.map { it.uuid },
-                        loggedAt = lastFulfillingEntry?.let {
-                            appliedAtAsLocalDateTime(
-                                it,
-                                zoneId
-                            )
-                        },
-                        isLastFulfillingEntryCrossZone = lastFulfillingEntry?.let {
-                            isCrossZone(
-                                it,
-                                zoneId
-                            )
-                        } == true,
-                        isImportedRecord = (matchingLogs + outsideWindowLogs)
-                            .any { entry -> entry.importSourceApp != null },
-                        outsideScheduleWindowLoggedAt = lastOutsideWindowEntry?.let {
-                            appliedAtAsLocalDateTime(
-                                it,
-                                zoneId
-                            )
-                        },
-                        loggedOffsetMinutes = (lastFulfillingEntry ?: lastOutsideWindowEntry)
-                            ?.let { entry -> scheduleOffsetMinutes(slotDateTime, entry, zoneId) },
-                        loggedCount = loggedCount,
-                        isFulfilled = isFulfilled,
-                        isDueSoon = !isFulfilled && isDueSoonSlot,
-                        isPastDue = !isFulfilled && isPastDue(slotDateTime, now, zoneId, clockNow),
-                        dayBoundary = group.schedule.dayBoundary,
-                    )
+            medicationsBySignature.map { (signature, indexedMedicationsForSignature) ->
+                val requiredCount = indexedMedicationsForSignature.sumOf { indexedMedication ->
+                    indexedMedication.value.count
                 }
+                val medicationSortOrder =
+                    indexedMedicationsForSignature.minOf { indexedMedication ->
+                        indexedMedication.index
+                    }
+                val matchingLogs = logsBySignature[signature].orEmpty()
+                    .sortedBy(MedicationLogEntry::appliedAt)
+                val outsideWindowLogs = outsideWindowLogsBySignature[signature].orEmpty()
+                    .sortedBy(MedicationLogEntry::appliedAt)
+                val loggedCount = matchingLogs.recordedCount()
+                val isFulfilled = loggedCount >= requiredCount
+                val lastFulfillingEntry = matchingLogs.lastOrNull()
+                val lastOutsideWindowEntry = outsideWindowLogs.lastOrNull()
+                PlanDayScheduleEntry(
+                    groupUuid = group.uuid,
+                    groupName = group.name,
+                    groupColorKey = group.colorKey,
+                    groupCreatedAt = group.createdAt,
+                    scheduleTimeUuid = dose.scheduleTimeUuid,
+                    scheduledFor = slotDateTime,
+                    scheduledTime = dose.scheduledFor.toLocalTime(),
+                    medication = indexedMedicationsForSignature.first().value.copy(count = requiredCount),
+                    medicationSortOrder = medicationSortOrder,
+                    fulfillingEntryUuids = matchingLogs.map { it.uuid },
+                    doseAmountDelta = lastFulfillingEntry?.doseAmountDelta,
+                    patchWearHours = if (lastFulfillingEntry != null) {
+                        lastFulfillingEntry.patchWearHours
+                    } else {
+                        indexedMedicationsForSignature.first().value.patchWearHours
+                    },
+                    outsideScheduleWindowEntryUuids = outsideWindowLogs.map { it.uuid },
+                    loggedAt = lastFulfillingEntry?.let {
+                        appliedAtAsLocalDateTime(
+                            it,
+                            zoneId
+                        )
+                    },
+                    isLastFulfillingEntryCrossZone = lastFulfillingEntry?.let {
+                        isCrossZone(
+                            it,
+                            zoneId
+                        )
+                    } == true,
+                    isImportedRecord = (matchingLogs + outsideWindowLogs)
+                        .any { entry -> entry.importSourceApp != null },
+                    outsideScheduleWindowLoggedAt = lastOutsideWindowEntry?.let {
+                        appliedAtAsLocalDateTime(
+                            it,
+                            zoneId
+                        )
+                    },
+                    loggedOffsetMinutes = (lastFulfillingEntry ?: lastOutsideWindowEntry)
+                        ?.let { entry -> scheduleOffsetMinutes(slotDateTime, entry, zoneId) },
+                    loggedCount = loggedCount,
+                    isFulfilled = isFulfilled,
+                    isMissing = signature in status.missing,
+                    isDueSoon = !isFulfilled && isDueSoonSlot,
+                    isPastDue = !isFulfilled && isPastDue(slotDateTime, now, zoneId, clockNow),
+                    dayBoundary = group.schedule.dayBoundary,
+                )
             }
         }
         .sortedWith(planDayScheduleEntryComparator)
 
-    val unplannedEntries = dayEntries
-        .filter { entry ->
-            isPlanOffPlanEntry(
-                entry = entry,
-                scheduledGroups = scheduledGroups,
-                date = date,
-                zoneId = zoneId,
-            )
-        }
-        .sortedBy { it.appliedAt }
+    val unplannedEntries = planDay.offPlanEntries.sortedBy(MedicationLogEntry::appliedAt)
 
     return PlanDaySchedule(
         date = date,

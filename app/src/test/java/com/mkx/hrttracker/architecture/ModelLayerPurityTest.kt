@@ -42,7 +42,32 @@ class ModelLayerPurityTest {
         )
     }
 
+    /**
+     * Only [PLAN_TIMELINE] works out when a plan has a dose. A reader that steps through a schedule's
+     * days itself misses whatever the timeline knows about the plan. The editor and its save hold a
+     * schedule as data, so this looks for the rhythm's arithmetic: counting days from `since`.
+     */
+    @Test
+    fun only_the_plan_timeline_steps_through_a_schedule() {
+        val sources = File("src/main/java/com/mkx/hrttracker")
+        require(sources.isDirectory) { "Expected main sources at ${sources.absolutePath}." }
+
+        val offenders = sources.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && it.name != PLAN_TIMELINE }
+            .filter { file -> SCHEDULE_STEPPING.containsMatchIn(file.readText()) }
+            .map { file -> file.relativeTo(sources).path }
+            .toList()
+
+        assertTrue("ask $PLAN_TIMELINE for doses instead: $offenders", offenders.isEmpty())
+        assertTrue(
+            "the pattern no longer finds $PLAN_TIMELINE's own arithmetic",
+            SCHEDULE_STEPPING.containsMatchIn(File(sources, "model/medication/$PLAN_TIMELINE").readText()),
+        )
+    }
+
     private companion object {
+        private const val PLAN_TIMELINE = "PlanTimeline.kt"
+        private val SCHEDULE_STEPPING = Regex("""DAYS\.between\(\s*(\w+\.)*since\b""")
         private val FORBIDDEN_IMPORT = Regex("""^\s*import\s+com\.mkx\.hrttracker\.data\.""")
     }
 }

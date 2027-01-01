@@ -31,6 +31,8 @@ data class WidgetDoseRow(
     val scheduleTimeUuid: String?,
     val medicationUuid: String? = null,
     val entryUuid: String? = null,
+    /** What the row shows the dose asks for (askedText). Null in a row an older version drew. */
+    val asked: String? = null,
 )
 
 data class WidgetPkDoseMarkerRecord(

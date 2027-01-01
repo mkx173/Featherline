@@ -12,9 +12,9 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 
-class MedicationGroupSlotFulfillmentTest {
+class DoseStatusTest {
     @Test
-    fun isSlotFulfilled_requires_the_full_stored_count_for_matching_medications() {
+    fun isFulfilled_requires_the_full_stored_count_for_matching_medications() {
         val group = medicationGroup(
             uuid = UUID.fromString("6c7cf2ef-f59d-4ec6-bad9-fb0f80ec4ebb"),
             schedule = MedicationGroupSchedule(
@@ -48,26 +48,26 @@ class MedicationGroupSlotFulfillmentTest {
 
         assertEquals(
             false,
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(firstEntry),
-            )
+            ).isFulfilled
         )
         assertEquals(
             true,
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(firstEntry, secondEntry),
-            )
+            ).isFulfilled
         )
     }
 
     @Test
-    fun isSlotFulfilled_accepts_single_counted_log_row_when_its_count_meets_requirement() {
+    fun isFulfilled_accepts_single_counted_log_row_when_its_count_meets_requirement() {
         val group = medicationGroup(
             uuid = UUID.fromString("71a82ba5-4f60-455f-b2b2-acd98265f933"),
             schedule = MedicationGroupSchedule(
@@ -89,10 +89,10 @@ class MedicationGroupSlotFulfillmentTest {
 
         assertEquals(
             false,
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(
                     groupEntry(
                         groupUuid = group.uuid,
@@ -102,14 +102,14 @@ class MedicationGroupSlotFulfillmentTest {
                         count = 1
                     )
                 ),
-            )
+            ).isFulfilled
         )
         assertEquals(
             true,
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(
                     groupEntry(
                         groupUuid = group.uuid,
@@ -119,12 +119,12 @@ class MedicationGroupSlotFulfillmentTest {
                         count = 2
                     )
                 ),
-            )
+            ).isFulfilled
         )
     }
 
     @Test
-    fun isSlotFulfilled_uses_strict_schedule_fulfillment_window() {
+    fun isFulfilled_uses_strict_schedule_fulfillment_window() {
         val group = medicationGroup(
             uuid = UUID.fromString("570b5e05-5409-4979-971e-140f26eba0fd"),
             schedule = MedicationGroupSchedule(
@@ -145,10 +145,10 @@ class MedicationGroupSlotFulfillmentTest {
 
         assertEquals(
             false,
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(
                     groupEntry(
                         groupUuid = group.uuid,
@@ -157,14 +157,14 @@ class MedicationGroupSlotFulfillmentTest {
                         scheduledFor = scheduledFor
                     )
                 ),
-            )
+            ).isFulfilled
         )
         assertEquals(
             true,
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(
                     groupEntry(
                         groupUuid = group.uuid,
@@ -173,14 +173,14 @@ class MedicationGroupSlotFulfillmentTest {
                         scheduledFor = scheduledFor
                     )
                 ),
-            )
+            ).isFulfilled
         )
         assertEquals(
             false,
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(
                     groupEntry(
                         groupUuid = group.uuid,
@@ -189,14 +189,14 @@ class MedicationGroupSlotFulfillmentTest {
                         scheduledFor = scheduledFor
                     )
                 ),
-            )
+            ).isFulfilled
         )
         assertEquals(
             true,
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(
                     groupEntry(
                         groupUuid = group.uuid,
@@ -205,14 +205,14 @@ class MedicationGroupSlotFulfillmentTest {
                         scheduledFor = scheduledFor
                     )
                 ),
-            )
+            ).isFulfilled
         )
         assertEquals(
             false,
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(
                     groupEntry(
                         groupUuid = group.uuid,
@@ -221,14 +221,14 @@ class MedicationGroupSlotFulfillmentTest {
                         scheduledFor = scheduledFor
                     )
                 ),
-            )
+            ).isFulfilled
         )
         assertEquals(
             false,
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(
                     groupEntry(
                         groupUuid = group.uuid,
@@ -237,12 +237,12 @@ class MedicationGroupSlotFulfillmentTest {
                         scheduledFor = scheduledFor
                     )
                 ),
-            )
+            ).isFulfilled
         )
     }
 
     @Test
-    fun isSlotFulfilled_recognizes_cross_timezone_entry() {
+    fun isFulfilled_recognizes_cross_timezone_entry() {
         val tokyoZone = ZoneId.of("Asia/Tokyo")
         val scheduledFor = LocalDateTime.of(2026, 4, 16, 8, 0)
 
@@ -280,17 +280,17 @@ class MedicationGroupSlotFulfillmentTest {
         )
 
         assertTrue(
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(entry),
-            )
+            ).isFulfilled
         )
     }
 
     @Test
-    fun isSlotFulfilled_rejects_cross_timezone_entry_outside_fulfillment_window() {
+    fun isFulfilled_rejects_cross_timezone_entry_outside_fulfillment_window() {
         val tokyoZone = ZoneId.of("Asia/Tokyo")
         val scheduledFor = LocalDateTime.of(2026, 4, 16, 8, 0)
 
@@ -329,14 +329,70 @@ class MedicationGroupSlotFulfillmentTest {
         )
 
         assertFalse(
-            isSlotFulfilled(
-                group = group,
-                date = scheduledFor.toLocalDate(),
-                time = scheduledFor.toLocalTime(),
+            testDoseStatus(
+                plan = group,
+                scheduledFor = scheduledFor,
+                scheduleTimeUuid = group.schedule.timeSlots.first { it.time == scheduledFor.toLocalTime() }.uuid,
                 entries = listOf(entry),
-            )
+            ).isFulfilled
         )
     }
+
+    /** A dose taken too late was taken: nothing is missing, yet it isn't fulfilled. An untaken one misses all. */
+    @Test
+    fun aLateDoseIsNeitherMissingNorFulfilled() {
+        val group = twoTabletsAtNine()
+        val at = LocalDateTime.of(2026, 4, 16, 9, 0)
+        val late = groupEntry(group.uuid, group.medications.single().medicine, appliedAt = at.plusHours(20), scheduledFor = at, count = 2)
+        val signature = MedicationSignature.fromGroupMedication(group.medications.single())
+
+        val taken = testDoseStatus(group, at, listOf(late))
+        assertEquals(emptyMap<MedicationSignature, Int>(), taken.missing)
+        assertEquals(listOf(late), taken.otherRecords)
+        assertFalse(taken.isFulfilled)
+        assertFalse(taken.hasOnTimeRecord)
+
+        val untaken = testDoseStatus(group, at, emptyList())
+        assertEquals(mapOf(signature to 2), untaken.missing)
+        assertFalse(untaken.isFulfilled)
+
+        val half = testDoseStatus(group, at, listOf(late.copy(appliedAt = testInstant(at), count = 1)))
+        assertEquals(mapOf(signature to 1), half.missing)
+        assertTrue(half.hasOnTimeRecord)
+        assertFalse(half.isFulfilled)
+    }
+
+    /** A dose is judged by what it asked for, whatever its plan asks for now. */
+    @Test
+    fun aDoseIsJudgedByItsOwnMedications() {
+        val group = twoTabletsAtNine()
+        val at = LocalDateTime.of(2026, 4, 16, 9, 0)
+        val one = groupEntry(group.uuid, group.medications.single().medicine, appliedAt = at, scheduledFor = at, count = 1)
+        val dose = group.timeline.dosesAt(at).single()
+        val askedForOne = dose.copy(medications = dose.medications.map { it.copy(count = 1) })
+
+        assertFalse(group.timeline.statusOf(dose, listOf(one)).isFulfilled)
+        assertTrue(group.timeline.statusOf(askedForOne, listOf(one)).isFulfilled)
+        assertEquals(emptyMap<MedicationSignature, Int>(), group.timeline.statusOf(askedForOne, listOf(one)).missing)
+    }
+
+    private fun twoTabletsAtNine() = medicationGroup(
+        uuid = UUID.fromString("0c1f4a0e-6f0f-4f0b-8a55-3a9c6f1d2b77"),
+        schedule = MedicationGroupSchedule(
+            type = MedicationGroupScheduleType.DAILY,
+            interval = 1,
+            since = LocalDate.of(2026, 4, 1),
+            weeklyDaysOfWeek = emptySet(),
+            times = listOf(LocalTime.of(9, 0)),
+        ),
+        medications = listOf(
+            medication(
+                uuid = UUID.fromString("5d0f7a53-4f3e-4d6b-9a53-0b7a0f6c9e21"),
+                medicine = estradiolMedicine(dose = 2.0),
+                count = 2,
+            ),
+        ),
+    )
 
     private fun medicationGroup(
         uuid: UUID,

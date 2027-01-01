@@ -178,6 +178,32 @@ class PkPlannedEntriesTest {
         )
     }
 
+    /** A dose logged ahead by a record that doesn't say which slot counts once, as on every screen. */
+    @Test
+    fun build_realEntryWithoutASlot_atADosesTime_suppressesItsVirtual() {
+        val group = dailyEstradiolGroup(since = LocalDate.of(2026, 5, 1), time = LocalTime.of(8, 0))
+        val loggedAhead = LocalDateTime.of(2026, 5, 7, 8, 0)
+        val record = testMedicationLogEntry(
+            medicine = estradiolMedicine(),
+            applicationType = MedicationApplicationType.ORAL,
+            doseInstruction = DoseInstruction.TabletFraction(1, 1),
+            sourceGroupUuid = group.uuid,
+            appliedAt = testInstant(loggedAhead),
+            scheduledFor = loggedAhead,
+            scheduleTimeUuid = null,
+        )
+
+        val result = buildEstradiolPkSimulationEntries(
+            realEntries = listOf(record),
+            activeGroups = listOf(group),
+            now = LocalDateTime.of(2026, 5, 6, 10, 0),
+            horizon = LocalDateTime.of(2026, 5, 9, 0, 0),
+            zoneId = zoneId,
+        )
+
+        assertEquals(listOf(LocalDateTime.of(2026, 5, 8, 8, 0)), result.planned.map { it.scheduledFor })
+    }
+
     @Test
     fun build_realEntryWithDifferentSlotTime_doesNotSuppressVirtual() {
         val now = LocalDateTime.of(2026, 5, 6, 10, 0)

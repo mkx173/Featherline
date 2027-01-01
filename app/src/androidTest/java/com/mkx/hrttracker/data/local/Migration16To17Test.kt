@@ -108,7 +108,7 @@ class Migration16To17Test {
         // factory used by production, and read as a backup does: every key is the one its names give.
         val roomDatabase = Room.databaseBuilder(context, HrtTrackerDatabase::class.java, testDb)
             .openHelperFactory(cipherFactory())
-            .addMigrations(MIGRATION_16_17, MIGRATION_17_18)
+            .addMigrations(MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
             .allowMainThreadQueries()
             .build()
         migrationHelper.closeWhenFinished(roomDatabase)
