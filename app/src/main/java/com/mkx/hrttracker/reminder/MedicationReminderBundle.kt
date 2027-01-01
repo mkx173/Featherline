@@ -4,6 +4,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
+import com.mkx.hrttracker.model.medication.askedCounts
 import com.mkx.hrttracker.model.medication.isActive
 import com.mkx.hrttracker.model.medication.toStorageValue
 import com.mkx.hrttracker.model.medication.timeline
@@ -21,7 +22,10 @@ data class MedicationReminderSlot(
 data class MedicationReminderBundleItem(
     val slot: MedicationReminderSlot,
     val groupName: String,
+    /** What the dose still misses. */
     val medications: List<MedicationGroupMedication>,
+    /** How much of each the dose asks for, taken or not. */
+    val askedCounts: Map<MedicationSignature, Int> = emptyMap(),
 )
 
 /**
@@ -34,6 +38,8 @@ data class MedicationReminderBundleItem(
 data class MedicationReminderLogTarget(
     val slot: MedicationReminderSlot,
     val signature: MedicationSignature,
+    /** How much of it the dose asked for then. Null from a reminder an older version posted. */
+    val askedCount: Int? = null,
 )
 
 data class MedicationReminderBundle(
@@ -46,10 +52,8 @@ data class MedicationReminderBundle(
     val logTargets: List<MedicationReminderLogTarget>
         get() = items.flatMap { item ->
             item.medications.map { medication ->
-                MedicationReminderLogTarget(
-                    slot = item.slot,
-                    signature = MedicationSignature.fromGroupMedication(medication),
-                )
+                val signature = MedicationSignature.fromGroupMedication(medication)
+                MedicationReminderLogTarget(item.slot, signature, item.askedCounts[signature])
             }
         }
 
@@ -127,6 +131,7 @@ internal fun buildMedicationReminderBundle(
                 ),
                 groupName = group.name,
                 medications = displayedMedications,
+                askedCounts = dose.medications.askedCounts(),
             )
         }
         .toList()
@@ -206,18 +211,18 @@ internal fun medicationReminderSlotFromStorageValue(value: String): MedicationRe
     }.getOrNull()
 }
 
-// Pair encoding: `<slotStorageValue>;<signatureStorageValue>`. Both halves
-// use `|` internally; `;` is unused by either, so the split is unambiguous.
+// `<slotStorageValue>;<signatureStorageValue>`, then `;<askedCount>` where it is known. The first
+// two use `|` internally; `;` is unused by either, so the split is unambiguous.
 internal fun MedicationReminderLogTarget.toStorageValue(): String {
-    return "${slot.toStorageValue()};${signature.toStorageValue()}"
+    return listOfNotNull(slot.toStorageValue(), signature.toStorageValue(), askedCount).joinToString(separator = ";")
 }
 
 internal fun medicationReminderLogTargetFromStorageValue(value: String): MedicationReminderLogTarget? {
-    val parts = value.split(";", limit = 2)
-    if (parts.size != 2) {
+    val parts = value.split(";", limit = 3)
+    if (parts.size < 2) {
         return null
     }
     val slot = medicationReminderSlotFromStorageValue(parts[0]) ?: return null
     val signature = MedicationSignature.fromStorageValue(parts[1]) ?: return null
-    return MedicationReminderLogTarget(slot = slot, signature = signature)
+    return MedicationReminderLogTarget(slot = slot, signature = signature, askedCount = parts.getOrNull(2)?.toIntOrNull())
 }

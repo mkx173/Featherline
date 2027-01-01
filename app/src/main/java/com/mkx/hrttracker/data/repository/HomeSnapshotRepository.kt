@@ -897,7 +897,7 @@ internal fun List<MedicationGroup>.plannedSourcesOf(category: MedicationCategory
     }
 }
 
-internal const val HOME_SNAPSHOT_SCHEMA_VERSION = 10
+internal const val HOME_SNAPSHOT_SCHEMA_VERSION = 11
 
 private const val TAG = "HomeSnapshotRepository"
 private const val HOME_SCHEDULE_LOOKAHEAD_DAYS = 90L

@@ -68,6 +68,9 @@ import com.mkx.hrttracker.widget.WidgetAppearance
 import com.mkx.hrttracker.widget.WidgetAppearanceCodec
 import com.mkx.hrttracker.widget.WidgetAppearanceRepository
 import com.mkx.hrttracker.widget.legacyWidgetAppearance
+import com.mkx.hrttracker.data.local.MedicationGroupRevisionScheduleTimeEntity
+import com.mkx.hrttracker.data.local.MedicationGroupRevisionWithItemsEntity
+import com.mkx.hrttracker.data.repository.revisionEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -402,6 +405,8 @@ class BackupRestoreService @Inject constructor(
                         database.medicationGroupDao()
                             .insertWeeklyDays(validatedSnapshot.medicationGroupWeeklyDays)
                     }
+                    database.medicationGroupDao()
+                        .insertRevisionsWithItems(validatedSnapshot.medicationGroupRevisions)
                     if (validatedSnapshot.medicationLogs.isNotEmpty()) {
                         database.medicationLogDao().insertEntries(validatedSnapshot.medicationLogs)
                     }
@@ -725,43 +730,39 @@ internal fun BackupSnapshot.toValidatedSnapshot(
     val groupItemEntities = mutableListOf<MedicationGroupItemEntity>()
     val groupScheduleTimeEntities = mutableListOf<MedicationGroupScheduleTimeEntity>()
     val groupWeeklyDayEntities = mutableListOf<MedicationGroupWeeklyDayEntity>()
+    val groupRevisions = mutableListOf<MedicationGroupRevisionWithItemsEntity>()
     val seenGroupUuids = mutableSetOf<String>()
-    val seenGroupItemUuids = mutableSetOf<String>()
-    val seenScheduleTimeUuids = mutableSetOf<String>()
+    // A slot and an item keep their IDs across their plan's revisions, and are no other plan's.
+    val itemGroupByUuid = mutableMapOf<String, String>()
+    val scheduleTimeGroupByUuid = mutableMapOf<String, String>()
     val zoneId = ZoneId.systemDefault()
 
-    medicationGroups.forEach { group ->
-        val groupUuid = group.uuid.parseUuid("medication group UUID").toString()
-        require(seenGroupUuids.add(groupUuid)) {
-            "Duplicate medication group UUID $groupUuid in backup."
-        }
-        val colorKey = requireEnumName<MedicationGroupColorKey>(
-            group.colorKey,
-            "medication group color",
-        )
+    /** The schedule's type and weekdays, once it is one that the app can read. */
+    fun validated(
+        group: BackupMedicationGroupSnapshot,
+        schedule: BackupMedicationGroupScheduleSnapshot,
+        medications: List<BackupMedicationGroupItemSnapshot>,
+    ): Pair<MedicationGroupScheduleType, List<Int>> {
         val scheduleType = requireEnumName<MedicationGroupScheduleType>(
-            group.schedule.type,
+            schedule.type,
             "medication group schedule type",
         )
-        require(group.name.trim().isNotEmpty()) {
-            "Medication group name must not be blank."
-        }
-        require(group.medications.isNotEmpty()) {
+        require(medications.isNotEmpty()) {
             "Medication group ${group.uuid} must contain at least one medication."
         }
-        require(group.schedule.interval > 0) {
+        require(schedule.interval > 0) {
             "Medication group ${group.uuid} must have a positive schedule interval."
         }
         // The start date picker offers 1900 to 2100, and every other writer takes today (the
         // device clock) or an existing start.
-        require(group.schedule.sinceEpochDay in BackupDates.start.toEpochDay()..BackupDates.endInclusive.toEpochDay()) {
+        require(schedule.sinceEpochDay in BackupDates.start.toEpochDay()..BackupDates.endInclusive.toEpochDay()) {
             "Medication group ${group.uuid} has an impossible start date."
         }
-        require(group.schedule.times.isNotEmpty()) {
+        require(schedule.times.isNotEmpty()) {
             "Medication group ${group.uuid} must contain at least one schedule time."
         }
 
-        val weeklyDays = group.schedule.weeklyDaysOfWeek.distinct().sorted()
+        val weeklyDays = schedule.weeklyDaysOfWeek.distinct().sorted()
         when (scheduleType) {
             MedicationGroupScheduleType.DAILY -> require(weeklyDays.isEmpty()) {
                 "Daily medication groups must not include weekly days."
@@ -774,42 +775,21 @@ internal fun BackupSnapshot.toValidatedSnapshot(
         weeklyDays.forEach { dayOfWeek ->
             DayOfWeek.of(dayOfWeek)
         }
-        val archivedAtLocalIso = (
-            group.archivedAtLocalIso?.let(LocalDateTime::parse)
-                ?: group.archivedAtEpochMillis?.let { archivedAtEpochMillis ->
-                    Instant.ofEpochMilli(archivedAtEpochMillis).atZone(zoneId).toLocalDateTime()
-                }
-            )?.requireBackupDate("medication group ${group.uuid} archive time")?.toString()
-        val replacedByGroupUuid = group.replacedByGroupUuid
-            ?.parseUuid("medication group replaced-by UUID")
-            ?.toString()
-        val recreatedFromGroupUuid = group.recreatedFromGroupUuid
-            ?.parseUuid("medication group recreated-from UUID")
-            ?.toString()
+        return scheduleType to weeklyDays
+    }
 
-        groupEntities += MedicationGroupEntity(
-            uuid = groupUuid,
-            name = group.name.trim(),
-            colorKey = colorKey.name,
-            notificationsEnabled = group.notificationsEnabled,
-            scheduleType = scheduleType.name,
-            scheduleInterval = group.schedule.interval,
-            scheduleSinceEpochDay = group.schedule.sinceEpochDay,
-            createdAtEpochMillis = group.createdAtEpochMillis,
-            updatedAtEpochMillis = group.updatedAtEpochMillis,
-            archivedAtEpochMillis = group.archivedAtEpochMillis,
-            archivedAtLocalIso = archivedAtLocalIso,
-            includePastScheduledSlots = group.includePastScheduledSlots,
-            replacedByGroupUuid = replacedByGroupUuid,
-            recreatedFromGroupUuid = recreatedFromGroupUuid,
-            dayEndsAtFourAm = group.dayEndsAtFourAm,
-        )
-        groupScheduleTimeEntities += group.schedule.times.mapIndexed { index, time ->
+    fun slotsOf(
+        group: BackupMedicationGroupSnapshot,
+        groupUuid: String,
+        schedule: BackupMedicationGroupScheduleSnapshot,
+    ): List<MedicationGroupScheduleTimeEntity> {
+        val seenHere = mutableSetOf<String>()
+        return schedule.times.mapIndexed { index, time ->
             val scheduleTimeUuid = time.uuid
                 ?.parseUuid("medication group schedule time UUID")
                 ?.toString()
                 ?: UUID.randomUUID().toString()
-            require(seenScheduleTimeUuids.add(scheduleTimeUuid)) {
+            require(seenHere.add(scheduleTimeUuid) && scheduleTimeGroupByUuid.getOrPut(scheduleTimeUuid) { groupUuid } == groupUuid) {
                 "Duplicate medication group schedule time UUID $scheduleTimeUuid in backup."
             }
             // An impossible time fails every read of the plan, so Home never loads.
@@ -819,7 +799,7 @@ internal fun BackupSnapshot.toValidatedSnapshot(
             val effectiveFromLocalIso = (
                 time.effectiveFromLocalIso?.let(LocalDateTime::parse)
                     ?: if (group.includePastScheduledSlots) {
-                        LocalDate.ofEpochDay(group.schedule.sinceEpochDay).atStartOfDay()
+                        LocalDate.ofEpochDay(schedule.sinceEpochDay).atStartOfDay()
                     } else {
                         Instant.ofEpochMilli(group.createdAtEpochMillis).atZone(zoneId).toLocalDateTime()
                     }
@@ -833,18 +813,21 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 effectiveFromLocalIso = effectiveFromLocalIso,
             )
         }
-        groupWeeklyDayEntities += weeklyDays.map { dayOfWeek ->
-            MedicationGroupWeeklyDayEntity(
-                groupUuid = groupUuid,
-                dayOfWeek = DayOfWeek.of(dayOfWeek).value,
-            )
-        }
+    }
+
+    fun itemsOf(
+        group: BackupMedicationGroupSnapshot,
+        groupUuid: String,
+        medications: List<BackupMedicationGroupItemSnapshot>,
+        isLatest: Boolean,
+    ): List<MedicationGroupItemEntity> {
         // Rows of one signature (MedicationSignature) add up to one dose; past Int.MAX the sum
         // wraps, and Home throws while Plan, Batch Add and the reminder pass never return.
         val countTotalsBySignature = mutableMapOf<List<Any?>, Long>()
-        group.medications.forEachIndexed { index, medication ->
+        val seenHere = mutableSetOf<String>()
+        return medications.mapIndexed { index, medication ->
             val itemUuid = medication.uuid.parseUuid("medication group item UUID").toString()
-            require(seenGroupItemUuids.add(itemUuid)) {
+            require(seenHere.add(itemUuid) && itemGroupByUuid.getOrPut(itemUuid) { groupUuid } == groupUuid) {
                 "Duplicate medication group item UUID $itemUuid in backup."
             }
             require(medication.count > 0) {
@@ -886,7 +869,9 @@ internal fun BackupSnapshot.toValidatedSnapshot(
             // re-selected without unarchiving. Skip the check for PATCH_OFF
             // (medicineUuid == null) and for groups that are themselves
             // archived (history-only).
+            // What an active group asked for before a change is history too.
             if (
+                isLatest &&
                 group.archivedAtEpochMillis == null &&
                 validatedMedication.medicineUuid != null
             ) {
@@ -896,7 +881,7 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                             "${validatedMedication.medicineUuid}."
                 }
             }
-            groupItemEntities += MedicationGroupItemEntity(
+            MedicationGroupItemEntity(
                 uuid = itemUuid,
                 groupUuid = groupUuid,
                 sortOrder = index,
@@ -918,23 +903,89 @@ internal fun BackupSnapshot.toValidatedSnapshot(
         }
     }
 
-    val validGroupUuids = groupEntities.mapTo(mutableSetOf(), MedicationGroupEntity::uuid)
-    val scheduleTimeGroupByUuid = groupScheduleTimeEntities.associate { scheduleTime ->
-        scheduleTime.uuid to scheduleTime.groupUuid
-    }
     // Two slots at one time are one dose, as the editor has it (PlanTimeline): kept as the first,
     // from the earlier start, with the other's records. Only a hand-edited file holds them.
     val keptSlotUuids = mutableMapOf<String, String>()
-    val mergedScheduleTimes = groupScheduleTimeEntities
-        .groupBy { slot -> Triple(slot.groupUuid, slot.hourOfDay, slot.minuteOfHour) }
-        .map { (_, slots) ->
-            slots.forEach { slot -> keptSlotUuids[slot.uuid] = slots.first().uuid }
+    fun List<MedicationGroupScheduleTimeEntity>.onePerTime() =
+        groupBy { slot -> slot.hourOfDay to slot.minuteOfHour }.map { (_, slots) ->
+            slots.drop(1).forEach { slot -> keptSlotUuids[slot.uuid] = slots.first().uuid }
             slots.first().copy(
                 effectiveFromLocalIso = slots.minOf { slot -> LocalDateTime.parse(slot.effectiveFromLocalIso) }.toString(),
             )
         }
-    groupScheduleTimeEntities.clear()
-    groupScheduleTimeEntities += mergedScheduleTimes
+
+    medicationGroups.forEach { group ->
+        val groupUuid = group.uuid.parseUuid("medication group UUID").toString()
+        require(seenGroupUuids.add(groupUuid)) {
+            "Duplicate medication group UUID $groupUuid in backup."
+        }
+        val colorKey = requireEnumName<MedicationGroupColorKey>(
+            group.colorKey,
+            "medication group color",
+        )
+        require(group.name.trim().isNotEmpty()) {
+            "Medication group name must not be blank."
+        }
+        val (scheduleType, weeklyDays) = validated(group, group.schedule, group.medications)
+        val archivedAtLocalIso = (
+            group.archivedAtLocalIso?.let(LocalDateTime::parse)
+                ?: group.archivedAtEpochMillis?.let { archivedAtEpochMillis ->
+                    Instant.ofEpochMilli(archivedAtEpochMillis).atZone(zoneId).toLocalDateTime()
+                }
+            )?.requireBackupDate("medication group ${group.uuid} archive time")?.toString()
+        val replacedByGroupUuid = group.replacedByGroupUuid
+            ?.parseUuid("medication group replaced-by UUID")
+            ?.toString()
+        val recreatedFromGroupUuid = group.recreatedFromGroupUuid
+            ?.parseUuid("medication group recreated-from UUID")
+            ?.toString()
+
+        groupEntities += MedicationGroupEntity(
+            uuid = groupUuid,
+            name = group.name.trim(),
+            colorKey = colorKey.name,
+            notificationsEnabled = group.notificationsEnabled,
+            scheduleType = scheduleType.name,
+            scheduleInterval = group.schedule.interval,
+            scheduleSinceEpochDay = group.schedule.sinceEpochDay,
+            createdAtEpochMillis = group.createdAtEpochMillis,
+            updatedAtEpochMillis = group.updatedAtEpochMillis,
+            archivedAtEpochMillis = group.archivedAtEpochMillis,
+            archivedAtLocalIso = archivedAtLocalIso,
+            includePastScheduledSlots = group.includePastScheduledSlots,
+            replacedByGroupUuid = replacedByGroupUuid,
+            recreatedFromGroupUuid = recreatedFromGroupUuid,
+            dayEndsAtFourAm = group.dayEndsAtFourAm,
+        )
+        groupScheduleTimeEntities += slotsOf(group, groupUuid, group.schedule).onePerTime()
+        groupWeeklyDayEntities += weeklyDays.map { dayOfWeek ->
+            MedicationGroupWeeklyDayEntity(
+                groupUuid = groupUuid,
+                dayOfWeek = DayOfWeek.of(dayOfWeek).value,
+            )
+        }
+        groupItemEntities += itemsOf(group, groupUuid, group.medications, isLatest = true)
+        groupRevisions += group.earlierRevisions.mapIndexed { index, earlier ->
+            val (earlierType, earlierWeeklyDays) = validated(group, earlier.schedule, earlier.medications)
+            revisionEntity(
+                groupUuid = groupUuid,
+                position = index,
+                until = LocalDateTime.parse(earlier.untilLocalIso)
+                    .requireBackupDate("medication group ${group.uuid} change time"),
+                scheduleType = earlierType.name,
+                scheduleInterval = earlier.schedule.interval,
+                scheduleSinceEpochDay = earlier.schedule.sinceEpochDay,
+                weeklyDays = earlierWeeklyDays,
+                items = itemsOf(group, groupUuid, earlier.medications, isLatest = false),
+                scheduleTimes = slotsOf(group, groupUuid, earlier.schedule).onePerTime(),
+            )
+        }
+    }
+
+    val validGroupUuids = groupEntities.mapTo(mutableSetOf(), MedicationGroupEntity::uuid)
+    val changedGroupUuids = groupRevisions.mapTo(mutableSetOf()) { it.revision.groupUuid }
+    val slotUuids = (groupScheduleTimeEntities + groupRevisions.flatMap { it.scheduleTimes.map(MedicationGroupRevisionScheduleTimeEntity::scheduleTime) })
+        .mapTo(mutableSetOf(), MedicationGroupScheduleTimeEntity::uuid)
     val logEntities = mutableListOf<MedicationLogEntryEntity>()
     val seenLogUuids = mutableSetOf<String>()
     val seenLogImportKeys = mutableSetOf<Pair<String, String>>()
@@ -990,7 +1041,9 @@ internal fun BackupSnapshot.toValidatedSnapshot(
             ?.toString()
         val resolvedScheduleTimeUuid = scheduleTimeUuid ?: if (
             sourceGroupUuid != null &&
-            scheduledFor != null
+            scheduledFor != null &&
+            // Which slot had that time then, only the time says (PlanTimeline.isFor).
+            sourceGroupUuid !in changedGroupUuids
         ) {
             groupScheduleTimeEntities
                 .filter { scheduleTime ->
@@ -1030,7 +1083,9 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 "medication log ${log.uuid}",
             ),
             sourceGroupUuid = sourceGroupUuid,
-            scheduleTimeUuid = resolvedScheduleTimeUuid?.let(keptSlotUuids::getValue),
+            scheduleTimeUuid = resolvedScheduleTimeUuid?.let { uuid ->
+                if (uuid in slotUuids) uuid else keptSlotUuids.getValue(uuid)
+            },
             appliedAtEpochMillis = log.appliedAtEpochMillis,
             appliedAtTimeZoneId = log.appliedAtTimeZoneId,
             scheduledForIso = scheduledForIso,
@@ -1215,6 +1270,7 @@ internal fun BackupSnapshot.toValidatedSnapshot(
         medicationGroupItems = groupItemEntities,
         medicationGroupScheduleTimes = groupScheduleTimeEntities,
         medicationGroupWeeklyDays = groupWeeklyDayEntities,
+        medicationGroupRevisions = groupRevisions,
         medicationLogs = logEntities,
         customBloodAnalytes = customAnalyteEntities,
         bloodTestPanels = panelEntities,
@@ -2042,6 +2098,7 @@ internal data class ValidatedBackupSnapshot(
     val medicationGroupItems: List<MedicationGroupItemEntity>,
     val medicationGroupScheduleTimes: List<MedicationGroupScheduleTimeEntity>,
     val medicationGroupWeeklyDays: List<MedicationGroupWeeklyDayEntity>,
+    val medicationGroupRevisions: List<MedicationGroupRevisionWithItemsEntity>,
     val medicationLogs: List<MedicationLogEntryEntity>,
     val customBloodAnalytes: List<CustomBloodAnalyteEntity>,
     val bloodTestPanels: List<BloodTestPanelEntity>,

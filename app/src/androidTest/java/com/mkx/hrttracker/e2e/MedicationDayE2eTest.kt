@@ -47,6 +47,7 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.repository.HomeE2Estimate
 import com.mkx.hrttracker.data.repository.MedicationGroupMedicationInput
 import com.mkx.hrttracker.data.repository.MedicationGroupScheduleInput
+import com.mkx.hrttracker.data.repository.MedicationGroupScheduleTimeInput
 import com.mkx.hrttracker.model.home.HomeCardType
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -183,7 +184,6 @@ class MedicationDayE2eTest {
         val plan = io { entryPoint.medicationGroupRepository().getGroups() }.single()
         log(medicine, day.plusDays(1).atTime(1, 0), plan, day.plusDays(1).atTime(1, 0))
         openPlanEditor("Editor plan")
-        awaitText(text(R.string.group_locked_banner))
         awaitText(text(R.string.settings_medication_day_ends_at_four_am))
         // Locked: the row no longer turns it off, and its switch stays on but disabled.
         val nightOwlSwitch = isToggleable() and hasParent(hasText(text(R.string.settings_medication_day_ends_at_four_am)))
@@ -191,7 +191,62 @@ class MedicationDayE2eTest {
             compose.onAllNodes(nightOwlRow and isEnabled()).fetchSemanticsNodes().isEmpty() &&
                 compose.onAllNodes(nightOwlSwitch and isOn() and isNotEnabled()).fetchSemanticsNodes().size == 1
         }
-        assertEquals(nightOwl, io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.schedule.dayBoundary)
+
+        // Weekly from now on: the same plan, with what it asked for until now.
+        compose.onNode(hasText(text(R.string.group_schedule_weekly)) and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        await { io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.earlierRevisions.size == 1 }
+        val changed = io { entryPoint.medicationGroupRepository().getGroups() }.single()
+        assertEquals(plan.uuid, changed.uuid)
+        assertEquals(nightOwl, changed.schedule.dayBoundary)
+
+        // The record is still on the evening's date, and the plan's start as it was entered.
+        history()
+        selectHistoryDate(day)
+        awaitText("Editor dose")
+        openPlanEditor("Editor plan")
+        awaitText(text(R.string.group_schedule_start_time).uppercase())
+        compose.onNodeWithText(text(R.string.group_schedule_effective_from).uppercase()).assertDoesNotExist()
+
+        // Archived, it is the only one there.
+        io { entryPoint.medicationGroupRepository().archiveGroup(changed.uuid) }
+        openArchivedPlan("Editor plan")
+    }
+
+    @Test
+    fun aChangedPlansEarlierDoseTodayIsStillLoggedFromHome() {
+        // 06:00 now. 05:00 has passed and wasn't taken; then the plan goes to two tablets.
+        val medicine = medicine("Changed dose")
+        val plan = group(medicine, listOf(LocalTime.of(5, 0), LocalTime.of(20, 0)), name = "Changed plan")
+        log(medicine, day.atTime(5, 0), plan, day.atTime(5, 0))
+        io {
+            entryPoint.medicationGroupRepository().saveGroup(
+                uuid = plan.uuid, name = "Changed plan", colorKey = plan.colorKey,
+                schedule = MedicationGroupScheduleInput(
+                    type = plan.schedule.type, interval = 1, since = plan.schedule.since, weeklyDaysOfWeek = emptySet(),
+                    times = plan.schedule.times,
+                    timeSlots = plan.schedule.timeSlots.map { slot -> MedicationGroupScheduleTimeInput(slot.uuid, slot.time) },
+                ),
+                medications = listOf(
+                    MedicationGroupMedicationInput(
+                        uuid = plan.medications.single().uuid, medicineUuid = medicine.uuid, applicationType = plan.medications.single().applicationType,
+                        doseInstruction = plan.medications.single().doseInstruction, count = 2,
+                    ),
+                ),
+            )
+        }
+        scenario!!.close()
+        launch()
+        assertTodayCount(done = 0, total = 2)
+
+        // The 05:00 row opens the log sheet for the dose as it was, one tablet, and Save takes it.
+        val logButton = hasContentDescription(text(R.string.main_today_quick_log)) and hasAnyAncestor(hasTestTag("main_today_section"))
+        compose.onAllNodes(logButton)[0].performSemanticsAction(SemanticsActions.OnClick)
+        awaitText(text(R.string.save))
+        compose.onNode(hasText(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        assertTodayCount(done = 1, total = 2)
+        val record = io { entryPoint.medicationLogRepository().getEntries() }.first { it.scheduledFor == day.plusDays(1).atTime(5, 0) }
+        assertEquals(plan.uuid to 1, record.sourceGroupUuid to record.count)
     }
 
     @Test
@@ -993,6 +1048,16 @@ class MedicationDayE2eTest {
         awaitText(name)
         compose.onAllNodes(hasText(name) and hasClickAction())[0].performSemanticsAction(SemanticsActions.OnClick)
         awaitText(text(R.string.edit_medication_group))
+    }
+
+    private fun openArchivedPlan(name: String) {
+        tab(R.string.tab_plan)
+        compose.onNode(hasContentDescription(text(R.string.plan_more_options)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        await { compose.onAllNodes(hasText(text(R.string.plan_archived_groups)) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText(text(R.string.plan_archived_groups)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        await { compose.onAllNodes(hasText(name) and hasClickAction()).fetchSemanticsNodes().size == 1 }
+        compose.onNode(hasText(name) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        awaitText(text(R.string.archived_medication_group))
     }
 
     /** Turns the time wheels to [hour]:[minute], and in 12-hour time taps AM or PM. */

@@ -241,7 +241,9 @@ reaches) and `refreshDoseReminderNotifications`, but not by the pass
 from the Home snapshot, brings the reminders on screen in line with the
 plans, one per plan: one whose dose is gone (logged, moved by an edit,
 plan archived, deleted or muted) is cancelled, one whose medications
-changed is reposted silently in place.
+changed is reposted silently in place. Log now carries how much of each
+medication the dose asked for when posted; tapped before that repost, it
+logs nothing and leaves the reminder to it.
 With reminders off, every one goes. Turning Hide medication details on
 or off, and a change of the language the app shows (followed in
 `HrtTrackerApplication`'s `followAppLanguage`), repost every reminder on

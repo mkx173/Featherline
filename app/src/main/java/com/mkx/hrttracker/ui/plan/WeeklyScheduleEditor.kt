@@ -1,10 +1,5 @@
 package com.mkx.hrttracker.ui.plan
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,7 +56,6 @@ internal fun WeeklyScheduleEditor(
     intervalEnabled: Boolean = true,
     daySelectionEnabled: Boolean = true,
     timeEditEnabled: Boolean = true,
-    showLockedTimeNote: Boolean = false,
     shapeLocked: Boolean = false,
     /** A last row, given its segment index and the count. */
     dayEndingItem: (@Composable (index: Int, count: Int) -> Unit)? = null,
@@ -142,7 +136,6 @@ internal fun WeeklyScheduleEditor(
             onClick = { onTimeChange(time) },
             enabled = timeEditEnabled,
             isPastMidnight = boundary.isPastMidnight(time),
-            showLockedTimeNote = showLockedTimeNote,
             index = itemIndex++,
             count = totalCount
         )
@@ -164,7 +157,6 @@ private fun WeeklyTimeCard(
     onClick: () -> Unit,
     enabled: Boolean,
     isPastMidnight: Boolean,
-    showLockedTimeNote: Boolean,
     index: Int = 0,
     count: Int = 1,
 ) {
@@ -188,15 +180,6 @@ private fun WeeklyTimeCard(
                 enabled = enabled,
                 isPastMidnight = isPastMidnight,
             )
-
-            AnimatedVisibility(
-                visible = showLockedTimeNote,
-                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                label = "weekly-schedule-locked-time-note",
-            ) {
-                LockedScheduleTimeNoteRow()
-            }
         }
     }
 }

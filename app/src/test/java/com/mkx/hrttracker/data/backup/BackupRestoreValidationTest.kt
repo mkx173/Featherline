@@ -1441,6 +1441,25 @@ class BackupRestoreValidationTest {
         assertEquals(listOf(first, other, first), validated.medicationLogs.map { it.scheduleTimeUuid })
     }
 
+    /** A slot keeps its UUID across its plan's revisions, and is no other plan's. */
+    @Test
+    fun toValidatedSnapshot_takesASlotInTwoRevisions_andRefusesItInTwoPlans() {
+        val medicineUuid = UUID(1, 1)
+        val slot = BackupMedicationGroupScheduleTimeSnapshot(hourOfDay = 8, minuteOfHour = 0, uuid = UUID(2, 1).toString())
+        fun plan(id: Long) = baselineMedicationGroupSnapshot(
+            groupUuid = UUID(3, id),
+            item = capsuleWholeUnitGroupItemSnapshot(itemUuid = UUID(4, id), medicineUuid = medicineUuid, applicationType = "ORAL"),
+        ).let { plan -> plan.copy(schedule = plan.schedule.copy(times = listOf(slot))) }
+        fun validate(vararg plans: BackupMedicationGroupSnapshot) = validationSnapshot(
+            medicines = listOf(capsuleMedicineSnapshot(medicineUuid)), medicationGroups = plans.toList(),
+        ).toValidatedSnapshot("com.mkx.hrttracker")
+
+        val changed = plan(1).let { it.copy(earlierRevisions = listOf(BackupPlanRevisionSnapshot("2026-05-01T12:00", it.schedule, it.medications))) }
+        assertEquals(1, validate(changed).medicationGroupRevisions.size)
+        assertTrue(runCatching { validate(plan(1), plan(2)) }.exceptionOrNull()?.message.orEmpty().contains("Duplicate medication group schedule time"))
+        assertTrue(runCatching { validate(changed.copy(earlierRevisions = changed.earlierRevisions.map { it.copy(untilLocalIso = "+10000-01-01T00:00") })) }.isFailure)
+    }
+
     private fun patchMedicineSnapshot(uuid: UUID): BackupMedicineSnapshot {
         val preparation = MedicinePreparation.Patch(
             MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),

@@ -9,7 +9,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -20,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -275,36 +273,6 @@ internal fun ScheduleTimeRow(
         ChangedScheduleTimeText(
             value = formattedTime,
             originalValue = formattedOriginalTime,
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun LockedScheduleTimeNoteRow(
-    index: Int = 0,
-    count: Int = 1,
-) {
-    val text = stringResource(R.string.group_locked_time_note)
-    EditorSegmentedListItem(
-        index = index,
-        count = count,
-        cornerShape = MaterialTheme.shapes.medium,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        leadingContent = {
-            Icon(
-                painter = painterResource(R.drawable.ic_edit_calendar),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.size(20.dp)
-            )
-        },
-        modifier = Modifier.padding(top = dimensionResource(R.dimen.list_segment_gap)),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }

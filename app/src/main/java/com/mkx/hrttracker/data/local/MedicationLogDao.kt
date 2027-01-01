@@ -140,14 +140,6 @@ interface MedicationLogDao {
 
     @Query(
         """
-        SELECT COUNT(*) FROM medication_log_entries
-        WHERE sourceGroupUuid = :groupUuid
-        """
-    )
-    suspend fun getEntryCountForGroup(groupUuid: String): Int
-
-    @Query(
-        """
         SELECT * FROM medication_log_entries
         WHERE sourceGroupUuid = :groupUuid
         """
@@ -200,37 +192,6 @@ interface MedicationLogDao {
         """
     )
     suspend fun reclassifyEntriesForDeletedGroup(groupUuid: String)
-
-    @Query(
-        """
-        SELECT uuid, scheduledForIso FROM medication_log_entries
-        WHERE sourceGroupUuid = :groupUuid
-          AND scheduledForIso IS NOT NULL
-          AND (
-              scheduleTimeUuid = :scheduleTimeUuid
-              OR (scheduleTimeUuid IS NULL AND substr(scheduledForIso, 12) = :oldTimeIso)
-          )
-        """
-    )
-    suspend fun getPlannedEntriesForGroupSlotTime(
-        groupUuid: String,
-        scheduleTimeUuid: String,
-        oldTimeIso: String,
-    ): List<ScheduledEntryEntity>
-
-    /** Moves each record to [newTimeIso], [dayShift] days on (an SQLite modifier: "1 days", "-1 days"). */
-    @Query(
-        """
-        UPDATE medication_log_entries
-        SET scheduledForIso = date(substr(scheduledForIso, 1, 10), :dayShift) || 'T' || :newTimeIso
-        WHERE uuid IN (:entryUuids)
-        """
-    )
-    suspend fun moveScheduledForEntries(
-        entryUuids: List<String>,
-        dayShift: String,
-        newTimeIso: String,
-    )
 
     @Query(
         """

@@ -1,10 +1,10 @@
 package com.mkx.hrttracker.ui.plan
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -24,6 +24,7 @@ internal fun ScheduleStartEditor(
     sinceDate: LocalDate,
     startsNow: Boolean,
     start: LocalDateTime,
+    effectiveFrom: LocalDateTime?,
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
     onDateClick: () -> Unit,
@@ -53,26 +54,34 @@ internal fun ScheduleStartEditor(
             )
         }
         item {
-            // A picked start is a calendar date and time, so it gets no night-owl moon.
-            EditorFieldRow(
-                label = stringResource(R.string.group_schedule_start_time),
-                value = when {
-                    startsNow -> stringResource(R.string.group_schedule_start_now)
-                    // A saved start past the start date: a plan that hid its past from a later save.
-                    start.toLocalDate() != sinceDate ->
-                        stringResource(
-                            R.string.plan_group_upcoming_format,
-                            dateFormatter(start.toLocalDate()),
-                            start.format(timeFormatter),
-                        )
-
-                    else -> start.format(timeFormatter)
-                },
-                icon = painterResource(R.drawable.ic_calendar_clock),
-                onClick = onTimeClick,
-                enabled = enabled,
-                locked = shapeLocked,
-            )
+            if (effectiveFrom != null) {
+                // Not a field: from when a plan that hid its past has doses.
+                EditorFieldRow(
+                    label = stringResource(R.string.group_schedule_effective_from),
+                    value = stringResource(
+                        R.string.plan_group_upcoming_format,
+                        dateFormatter(effectiveFrom.toLocalDate()),
+                        effectiveFrom.format(timeFormatter),
+                    ),
+                    icon = painterResource(R.drawable.ic_calendar_clock),
+                    onClick = {},
+                    enabled = false,
+                )
+            } else {
+                // A picked start is a calendar date and time, so it gets no night-owl moon.
+                EditorFieldRow(
+                    label = stringResource(R.string.group_schedule_start_time),
+                    value = if (startsNow) {
+                        stringResource(R.string.group_schedule_start_now)
+                    } else {
+                        start.format(timeFormatter)
+                    },
+                    icon = painterResource(R.drawable.ic_calendar_clock),
+                    onClick = onTimeClick,
+                    enabled = enabled,
+                    locked = shapeLocked,
+                )
+            }
         }
         animatedItem(visible = pastScheduleSelectorState != null) {
             retainedPastScheduleSelectorState?.let { selectorState ->
@@ -96,6 +105,7 @@ private fun ScheduleStartEditorPreview() {
             sinceDate = LocalDate.of(2026, 4, 20),
             startsNow = false,
             start = LocalDate.of(2026, 4, 20).atStartOfDay(),
+            effectiveFrom = null,
             dateFormatter = medicationGroupScheduleDateFormatter(
                 locale = previewLocale,
                 today = LocalDate.of(2026, 4, 22),

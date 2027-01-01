@@ -4,6 +4,7 @@ import com.mkx.hrttracker.shared.IOException
 import com.mkx.hrttracker.shared.readTestFixtureText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -25,6 +26,21 @@ class SnapshotJsonFixturesTest {
     fun writesEveryByteAsBefore() {
         assertEquals(full, BackupSnapshotJsonCodec.encode(fullSnapshot()))
         assertEquals(fixture("snapshot-minimal.json"), BackupSnapshotJsonCodec.encode(minimalSnapshot()))
+    }
+
+    // New in v10, so not in the fixtures: a plan's earlier revisions, written only where there are any.
+    @Test
+    fun aChangedPlansEarlierRevisionsAreWrittenAndRead() {
+        val changed = fullSnapshot().let { snapshot ->
+            snapshot.copy(
+                medicationGroups = snapshot.medicationGroups.map { plan ->
+                    plan.copy(earlierRevisions = listOf(BackupPlanRevisionSnapshot("2026-05-01T12:00", plan.schedule, plan.medications)))
+                },
+            )
+        }
+        val json = BackupSnapshotJsonCodec.encode(changed)
+        assertTrue(""""earlierRevisions":[{"untilLocalIso":"2026-05-01T12:00","schedule":{""" in json)
+        assertEquals(changed, BackupSnapshotJsonCodec.decode(json))
     }
 
     @Test

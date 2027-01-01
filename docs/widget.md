@@ -543,13 +543,16 @@ Two render paths exist in
 
 [`QuickLogActionCallback`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/QuickLogActionCallback.kt)
 is the `ActionCallback` wired to the medium widget's action button and
-the large widget's per-row log buttons. Its parameter contract is five
+the large widget's per-row log buttons. Its parameter contract is six
 keys: `GroupUuidKey`, `ScheduleTimeUuidKey` (nullable), `ScheduledAtKey`
 (serialized `LocalDateTime`), `MedicationUuidKey` (empty/null for
 whole-group logging and set to the slot's
 `MedicationGroupMedication.uuid` for single-slot logging, not the
-catalog `Medicine.uuid`), and `ArchivedGroupRowKey` (whether the tapped
-row was rendered as an archived-group row).
+catalog `Medicine.uuid`), `AskedKey` (what the row shows the dose asks
+for, `WidgetDoseRow.asked`), and `ArchivedGroupRowKey` (whether the tapped
+row was rendered as an archived-group row). When `AskedKey` no longer
+matches the plan, which changed since the row was drawn, the callback
+refreshes the widget and logs nothing.
 
 The callback resolves the group via the
 [`WidgetEntryPoint`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/WidgetEntryPoint.kt)
@@ -596,7 +599,7 @@ the widget and bails instead of logging into the now-archived group.
 
 ### Group collapsing
 
-When several scheduled rows share the same group and scheduled time,
+When several scheduled rows share the same group, slot and scheduled time,
 the medium widget collapses them to one row and the large widget does
 the same when `hideMedicationDetails` is on. Both groupings are keyed
 on **`(groupUuid, scheduledAt)`** — `groupName` is user-visible and not

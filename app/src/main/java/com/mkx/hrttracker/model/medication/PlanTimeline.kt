@@ -251,6 +251,9 @@ class PlanTimeline internal constructor(
     internal fun revisionsFrom(at: LocalDateTime): List<Revision> =
         revisions.dropWhile { revision -> revision.until?.isAfter(at) == false }
 
+    /** Whether the dose at [at] is of the latest revision, a moved one of the day it was changed on too. */
+    internal fun isOfLatestRevision(at: LocalDateTime): Boolean = revisionOf(at) === revisions.last()
+
     /** The revision the dose at [at] is of: on the day of a change, a dose moved to before it is of the later one. */
     private fun revisionOf(at: LocalDateTime): Revision {
         val day = medicationDay(at, dayBoundary)

@@ -58,6 +58,7 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.MedicationDayTimeRange
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
+import com.mkx.hrttracker.model.medication.joinAskedTexts
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.settings.homeDisplayUnitFor
@@ -524,18 +525,20 @@ internal fun collapseToGroupRow(rows: List<WidgetDoseRow>): WidgetDoseRow {
         groupUuid = identitySource.groupUuid,
         scheduleTimeUuid = identitySource.scheduleTimeUuid,
         medicationUuid = null,
+        asked = rows.mapNotNull(WidgetDoseRow::asked).takeIf { it.size == rows.size }?.let(::joinAskedTexts),
     )
 }
 
 private sealed interface WidgetRowGroupKey {
-    data class GroupSlot(val groupUuid: String, val scheduledAt: LocalDateTime) : WidgetRowGroupKey
+    // By slot too: on the day a plan changes, two of its slots can have a dose at one time.
+    data class GroupSlot(val groupUuid: String, val scheduledAt: LocalDateTime, val scheduleTimeUuid: String?) : WidgetRowGroupKey
     data class SingleRow(val index: Int) : WidgetRowGroupKey
 }
 
 internal fun groupRowsByScheduledGroupSlot(rows: List<WidgetDoseRow>): List<List<WidgetDoseRow>> =
     rows.withIndex()
         .groupBy { (index, row) ->
-            row.groupUuid?.let { WidgetRowGroupKey.GroupSlot(it, row.scheduledAt) }
+            row.groupUuid?.let { WidgetRowGroupKey.GroupSlot(it, row.scheduledAt, row.scheduleTimeUuid) }
                 ?: WidgetRowGroupKey.SingleRow(index)
         }
         .values

@@ -12,6 +12,7 @@ import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
+import com.mkx.hrttracker.model.medication.askedCounts
 import com.mkx.hrttracker.model.medication.lowStockSeverityRank
 import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.medication.statusOf
@@ -69,6 +70,21 @@ class MedicationReminderActionHandler @Inject constructor(
         // A reminder can outlive its dose: the plan moved, dropped or deleted it since.
         val scheduledSlots = normalizedSlots.filter { slot ->
             groupsByUuid[slot.groupUuid]?.hasReminderOccurrence(slot) == true
+        }
+        // The plan was changed since the reminder was posted: log nothing that it doesn't show. It
+        // stays, and the reschedule reposts it with what the dose asks for now.
+        val isStale = scheduledSlots.any { slot ->
+            val asked = groupsByUuid.getValue(slot.groupUuid).timeline
+                .doseNamed(slot.scheduleTimeUuid, slot.scheduledAt).medications.askedCounts()
+            logTargets.orEmpty().any { target ->
+                target.slot == slot && target.askedCount != null && target.askedCount != asked[target.signature]
+            }
+        }
+        if (isStale) {
+            diagnosticsLogger.info(TAG, "reminder_action_log_now_skipped reason=dose_changed slots=${normalizedSlots.size}")
+            normalizedSlots.map(MedicationReminderSlot::groupUuid).distinct()
+                .forEach { groupUuid -> medicationReminderScheduler.rescheduleGroup(groupUuid) }
+            return
         }
         val entriesToSave = scheduledSlots.flatMap { slot ->
             val group = groupsByUuid.getValue(slot.groupUuid)

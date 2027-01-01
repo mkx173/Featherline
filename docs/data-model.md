@@ -11,9 +11,9 @@ format used for manual backups, and the plain JSON export, see
 ## Database setup
 
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
-  is the Room database at schema version 18. It declares 13 entities
+  is the Room database at schema version 19. It declares 16 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
-  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag, v17 turns names into Unicode NFC, v18 records whose end an imported patch has) is committed under `app/schemas` and
+  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag, v17 turns names into Unicode NFC, v18 records whose end an imported patch has, v19 keeps a plan's earlier revisions) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
   validation.
 - [`DatabaseHolder`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabaseHolder.kt)
@@ -228,8 +228,9 @@ Annotated `@Entity(tableName = "medication_group_schedule_times")` —
 one row per time-of-day a group's schedule fires (`hourOfDay`,
 `minuteOfHour`). FK to
 `medication_groups.uuid` with `ON DELETE CASCADE` and an index on
-`groupUuid`. `effectiveFromLocalIso` lets a schedule-time change
-apply only to future occurrences without rewriting history.
+`groupUuid`. `effectiveFromLocalIso` is the first moment the slot can
+fall on: the plan's start, or later for a plan that hid its past. A
+change to a plan with records doesn't use it: that is a revision.
 
 ### `MedicationGroupWeeklyDayEntity`
 
@@ -241,6 +242,32 @@ the schedule type is weekly. FK to `medication_groups.uuid` with
 `ON DELETE CASCADE`. Joined to `MedicationGroupScheduleTimeEntity` at
 query time via `groupUuid` to expand the weekly cross-product into
 concrete occurrences.
+
+### `MedicationGroupRevisionEntity`
+
+Defined in [`MedicationGroupEntities.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/MedicationGroupEntities.kt).
+Annotated `@Entity(tableName = "medication_group_revisions")` — what a plan
+asked for until `untilLocalIso`, when a change took over, in the order of
+`position`. The plan's own rows always hold the latest. Its items and slots
+are in `medication_group_revision_items` and
+`medication_group_revision_schedule_times`, each the plan's row as it was
+with the `revisionUuid` before it: a slot and an item keep their UUIDs
+across revisions, so those repeat here. All cascade from the group.
+
+A plan gets one when a change to its days, times or medications is saved and
+it has records or a revision already (`MedicationGroupRepository.saveGroup`).
+A name, color or reminders change makes none, and neither does a change to a
+plan with no records, which applies to all of it. A second change replaces
+the one before it on the same day, while neither has a dose between the two
+and none was logged: no dose in the past is added or taken away. Replacing
+the group's row deletes everything under it, so every save writes the
+revisions back (`upsertGroupWithItems`).
+
+What doses follow is `PlanTimeline`'s to say, on the day of a change too:
+what was due before it stays as it was, a dose still to come moves to its
+slot's new time, and is overdue if that has passed, and a slot counts once a
+day. `activeGroupReferenceCount` doesn't count revisions: a medicine only
+they ask for can be archived.
 
 ### `MedicationLogEntryEntity`
 
@@ -555,15 +582,15 @@ Eight DAO interfaces, each backing the entities in its namesake area.
 - [`UserProfileDao`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/UserProfileDao.kt)
   — singleton-row read / observe / upsert for `user_profile`.
 - [`MedicationGroupDao`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/MedicationGroupDao.kt)
-  — group plus items plus schedule times plus weekly days, observed
+  — group plus items, schedule times, weekly days and earlier
+  revisions, observed
   via Flow as the combined `MedicationGroupWithItemsEntity` projection.
   The `upsertGroupWithItems` `@Transaction` rewrites every child
-  table to match the supplied lists in one atomic step.
+  table to match the supplied lists in one atomic step, the plan's
+  earlier revisions included.
 - [`MedicationLogDao`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/MedicationLogDao.kt)
   — log inserts, batch reads by ID, the
-  `getLatestEntryByCategoryOnOrBefore` query, schedule-time moves
-  (`moveScheduledForEntries`, which sets the new time and shifts the
-  date by a day offset), the
+  `getLatestEntryByCategoryOnOrBefore` query, the
   `reclassifyEntriesForDeletedGroup` step that nulls out group
   references rather than dropping rows, and the
   `observeScheduledEntriesInWindow` / `getScheduledEntriesInWindow`
@@ -683,6 +710,8 @@ pre-refactor database does not migrate, it fails to open at startup
 data or reinstall to recover, so silent data loss is impossible. The
 reset predates the public release, so this only affects users who
 side-loaded a pre-refactor build during development.
+`MIGRATION_18_19` adds the three revision tables, empty: a change to a plan
+with records was refused before them (`Migration18To19Test`).
 
 Cross-version compatibility for exports is the responsibility of the
 [backup format](backup-format.md), not of Room migrations alone. The

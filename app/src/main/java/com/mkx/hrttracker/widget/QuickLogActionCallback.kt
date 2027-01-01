@@ -7,6 +7,7 @@ import androidx.glance.appwidget.action.ActionCallback
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.medication.askedText
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
 import com.mkx.hrttracker.reminder.captureStockStatesForLog
@@ -37,6 +38,7 @@ class QuickLogActionCallback internal constructor(
         val scheduleTimeUuidStr = parameters[ScheduleTimeUuidKey]
         val scheduledAtStr = parameters[ScheduledAtKey] ?: return
         val medicationUuidStr = parameters[MedicationUuidKey]
+        val shownAsked = parameters[AskedKey]?.takeIf { it.isNotEmpty() }
         val wasRenderedAsArchivedGroup = parameters[ArchivedGroupRowKey] ?: false
 
         val groupUuid = runCatching { UUID.fromString(groupUuidStr) }.getOrNull() ?: return
@@ -94,16 +96,24 @@ class QuickLogActionCallback internal constructor(
             // medication was removed) — refresh and bail rather than logging the
             // remaining siblings.
             // By its signature: a row stands for every item of the dose with it, and shows their sum.
-            val tappedSignature = medicationUuid?.let {
-                group.timeline.doseNamed(slot.scheduleTimeUuid, slot.scheduledAt).medications
-                    .firstOrNull { medication -> medication.uuid == medicationUuid }
-                    ?.let(MedicationSignature::fromGroupMedication)
-            }
+            val doseMedications = group.timeline.doseNamed(slot.scheduleTimeUuid, slot.scheduledAt).medications
+            val tappedSignature = doseMedications.firstOrNull { medication -> medication.uuid == medicationUuid }
+                ?.let(MedicationSignature::fromGroupMedication)
             if (medicationUuid != null && tappedSignature == null) {
                 diagnosticsLogger.warning(
                     TAG,
                     "widget_quick_log_medication_not_found uuid=$medicationUuid"
                 )
+                updateAllHrtWidgets(appContext)
+                return
+            }
+
+            // The dose was changed since the row was drawn: log nothing that it doesn't show.
+            val asked = doseMedications
+                .filter { medication -> tappedSignature == null || MedicationSignature.fromGroupMedication(medication) == tappedSignature }
+                .askedText()
+            if (shownAsked != null && shownAsked != asked) {
+                diagnosticsLogger.info(TAG, "widget_quick_log_stale_dose uuid=$groupUuid")
                 updateAllHrtWidgets(appContext)
                 return
             }
@@ -229,4 +239,6 @@ val GroupUuidKey = ActionParameters.Key<String>("widget_group_uuid")
 val ScheduleTimeUuidKey = ActionParameters.Key<String>("widget_schedule_time_uuid")
 val ScheduledAtKey = ActionParameters.Key<String>("widget_scheduled_at")
 val MedicationUuidKey = ActionParameters.Key<String>("widget_medication_uuid")
+/** What the row showed the dose asks for (WidgetDoseRow.asked); empty from a row an older version drew. */
+val AskedKey = ActionParameters.Key<String>("widget_asked")
 val ArchivedGroupRowKey = ActionParameters.Key<Boolean>("widget_archived_group_row")

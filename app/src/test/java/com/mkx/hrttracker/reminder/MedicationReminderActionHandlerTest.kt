@@ -214,6 +214,42 @@ class MedicationReminderActionHandlerTest {
         )
     }
 
+    /** The reminder still says one tablet, for a moment after the plan went to two: it logs neither, and is reposted. */
+    @Test
+    fun logNow_onADoseChangedSinceThePost_logsNothingAndKeepsTheReminder() = runTest {
+        val scheduledAt = LocalDateTime.of(2026, 4, 20, 9, 0)
+        fun plan(count: Int) = medicationGroup(
+            uuid = UUID.fromString("1927d898-8a25-4120-8d28-067b17860e58"),
+            name = "Estradiol",
+            time = LocalTime.of(9, 0),
+            medicationKey = MedicationKey.ESTRADIOL,
+            medicationCount = count,
+        )
+        val shown = plan(count = 1)
+        // As the notification carries them.
+        val targets = buildMedicationReminderBundle(scheduledAt, shown, emptyList())!!.logTargets
+            .map { target -> medicationReminderLogTargetFromStorageValue(target.toStorageValue())!! }
+        assertEquals(listOf<Int?>(1), targets.map { target -> target.askedCount })
+        coEvery { logRepository.getScheduledGroupEntriesSince(scheduledAt) } returns emptyList()
+        coEvery { logRepository.saveNewEntries(any()) } coAnswers { firstArg<Collection<MedicationLogEntryInput>>().toList() }
+        suspend fun tap() = actionHandler.logNow(
+            slots = listOf(shown.toReminderSlot(scheduledAt)),
+            logTargets = targets,
+            notificationTag = "bundle-tag",
+            now = testInstant(scheduledAt.plusMinutes(10)),
+        )
+
+        coEvery { groupRepository.getGroup(shown.uuid) } returns plan(count = 2)
+        tap()
+        coVerify(exactly = 0) { logRepository.saveNewEntries(any()) }
+        verify(exactly = 0) { notificationManager.cancelDoseReminderNotification(any()) }
+        coVerify(exactly = 1) { reminderScheduler.rescheduleGroup(shown.uuid, any()) }
+
+        coEvery { groupRepository.getGroup(shown.uuid) } returns shown
+        tap()
+        coVerify(exactly = 1) { logRepository.saveNewEntries(any()) }
+    }
+
     @Test
     fun logNow_with_logTargets_missing_slot_writes_nothing_for_that_slot() = runTest {
         // A current-format payload (non-null logTargets) that contains no

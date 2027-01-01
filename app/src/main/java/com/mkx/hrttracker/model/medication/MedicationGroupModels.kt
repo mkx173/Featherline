@@ -30,8 +30,7 @@ data class MedicationGroup(
     val recreatedFromGroupUuid: UUID? = null,
     /**
      * What the plan asked for before its changes, oldest first; [schedule] and [medications] are
-     * the latest. A slot keeps its ID across them. Only [PlanTimeline] reads it. Nothing stores or
-     * makes one yet.
+     * the latest. A slot keeps its ID across them. What doses follow from it, only [PlanTimeline] says.
      */
     val earlierRevisions: List<PlanRevision> = emptyList(),
 )
@@ -132,15 +131,6 @@ data class MedicationGroupScheduleTime(
     val time: LocalTime,
     val effectiveFrom: LocalDateTime,
 )
-
-/** The slot and time a record was logged for, for the editor's rule on what a plan with records can change. */
-internal data class MedicationGroupSlotKey(
-    val scheduleTimeUuid: UUID?,
-    val scheduledFor: LocalDateTime,
-)
-
-internal val MedicationGroupSlotKey.time: LocalTime
-    get() = scheduledFor.toLocalTime()
 
 private fun defaultScheduleTimeUuid(
     index: Int,

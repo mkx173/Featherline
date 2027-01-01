@@ -101,3 +101,17 @@ internal fun MedicationSignature.toStorageValue(): String {
         doseWeightGrams?.toString().orEmpty(),
     ).joinToString(separator = "|")
 }
+
+/** How much of each dose type a dose of these asks for. */
+internal fun List<MedicationGroupMedication>.askedCounts(): Map<MedicationSignature, Int> =
+    groupBy(MedicationSignature::fromGroupMedication).mapValues { (_, medications) -> medications.sumOf { it.count } }
+
+/** [askedCounts] as text, each dose type with its count: what a widget row shows, to tell whether it still holds. */
+internal fun List<MedicationGroupMedication>.askedText(): String =
+    askedCounts().map { (signature, count) -> "${signature.toStorageValue()}*$count" }
+        .sorted().joinToString(ASKED_SEPARATOR)
+
+/** [askedText] of a dose, from that of each of its rows. */
+internal fun joinAskedTexts(rows: List<String>): String = rows.sorted().joinToString(ASKED_SEPARATOR)
+
+private const val ASKED_SEPARATOR = ";"

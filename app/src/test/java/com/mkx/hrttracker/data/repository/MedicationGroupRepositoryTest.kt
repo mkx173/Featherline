@@ -13,7 +13,6 @@ import com.mkx.hrttracker.data.local.MedicationLogDao
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.local.MedicineDao
 import com.mkx.hrttracker.data.local.MedicineEntity
-import com.mkx.hrttracker.data.local.ScheduledEntryEntity
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.DoseInstructionKind
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -703,7 +702,7 @@ class MedicationGroupRepositoryTest {
         }.exceptionOrNull()
 
         assertTrue(
-            "Expected the save refused as GROUP_DELETED but got $thrown",
+            "Expected the save refused for a deleted plan but got $thrown",
             (thrown as? MedicationGroupSaveRefusedException)?.refusal == SaveRefusal.GROUP_DELETED,
         )
         coVerify(exactly = 0) { medicationGroupDao.upsertGroupWithItems(any(), any(), any(), any()) }
@@ -1122,70 +1121,6 @@ class MedicationGroupRepositoryTest {
         }
 
     @Test
-    fun saveGroup_forExistingFreshBackfilledGroupWithRecords_movesCurrentRowsToNewSinceStart() =
-        runTest {
-            val groupUuid = UUID.fromString("94d89db6-c7b7-41b5-95a2-8be9dc3e375d")
-            val savedGroup = slot<MedicationGroupEntity>()
-            val savedTimes = slot<List<MedicationGroupScheduleTimeEntity>>()
-            coEvery {
-                databaseHolder.withTransaction<Unit>(any())
-            } coAnswers {
-                firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
-            }
-            coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
-                groupUuid = groupUuid,
-                times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)),
-                includePastScheduledSlots = true,
-                scheduleSinceEpochDay = LocalDate.of(2026, 4, 10).toEpochDay(),
-                effectiveFromLocalIso = listOf("2026-04-10T00:00", "2026-04-10T00:00"),
-            )
-            coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 1
-
-            repository.saveGroup(
-                uuid = groupUuid,
-                name = "Group",
-                colorKey = MedicationGroupColorKey.ROSE,
-                schedule = MedicationGroupScheduleInput(
-                    type = MedicationGroupScheduleType.DAILY,
-                    interval = 1,
-                    since = LocalDate.of(2026, 4, 1),
-                    weeklyDaysOfWeek = emptySet(),
-                    times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)),
-                    timeSlots = listOf(
-                        MedicationGroupScheduleTimeInput(
-                            uuid = testScheduleTimeUuid(0),
-                            time = LocalTime.of(8, 0),
-                        ),
-                        MedicationGroupScheduleTimeInput(
-                            uuid = testScheduleTimeUuid(1),
-                            time = LocalTime.of(20, 0),
-                        ),
-                    ),
-                ),
-                medications = emptyList(),
-                includePastScheduledSlots = true,
-                now = Instant.parse("2026-04-30T08:15:00Z"),
-            )
-
-            coVerify {
-                medicationGroupDao.upsertGroupWithItems(
-                    group = capture(savedGroup),
-                    items = any(),
-                    scheduleTimes = capture(savedTimes),
-                    weeklyDays = any(),
-                )
-            }
-            assertEquals(
-                LocalDate.of(2026, 4, 1).toEpochDay(),
-                savedGroup.captured.scheduleSinceEpochDay
-            )
-            assertEquals(
-                listOf("2026-04-01T00:00", "2026-04-01T00:00"),
-                savedTimes.captured.map(MedicationGroupScheduleTimeEntity::effectiveFromLocalIso),
-            )
-        }
-
-    @Test
     fun saveGroup_forExistingFreshGroupWhenBackfillDisabled_movesCurrentRowsToSaveTime() = runTest {
         val groupUuid = UUID.fromString("d20ad4f2-e8bb-43f7-aab8-72dfb270f66a")
         val savedGroup = slot<MedicationGroupEntity>()
@@ -1247,57 +1182,6 @@ class MedicationGroupRepositoryTest {
     }
 
     @Test
-    fun saveGroup_forExistingGroupWithRecords_refusesTheBackfillToggle() = runTest {
-        val groupUuid = UUID.fromString("08fa3c50-f431-4d29-a0b5-d4dbf22e7095")
-        coEvery {
-            databaseHolder.withTransaction<Unit>(any())
-        } coAnswers {
-            firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
-        }
-        coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
-            groupUuid = groupUuid,
-            times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)),
-            includePastScheduledSlots = false,
-            effectiveFromLocalIso = listOf("2026-04-18T10:00", "2026-04-18T10:00"),
-        )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 1
-
-        val thrown = runCatching {
-            repository.saveGroup(
-                uuid = groupUuid,
-                name = "Group",
-                colorKey = MedicationGroupColorKey.ROSE,
-                schedule = MedicationGroupScheduleInput(
-                    type = MedicationGroupScheduleType.DAILY,
-                    interval = 1,
-                    since = LocalDate.of(2026, 4, 1),
-                    weeklyDaysOfWeek = emptySet(),
-                    times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)),
-                    timeSlots = listOf(
-                        MedicationGroupScheduleTimeInput(
-                            uuid = testScheduleTimeUuid(0),
-                            time = LocalTime.of(8, 0),
-                        ),
-                        MedicationGroupScheduleTimeInput(
-                            uuid = testScheduleTimeUuid(1),
-                            time = LocalTime.of(20, 0),
-                        ),
-                    ),
-                ),
-                medications = emptyList(),
-                includePastScheduledSlots = true,
-                now = Instant.parse("2026-04-30T08:15:00Z"),
-            )
-        }.exceptionOrNull()
-
-        assertTrue(
-            "Expected the save refused as LOCKED_BY_RECORDS but got $thrown",
-            (thrown as? MedicationGroupSaveRefusedException)?.refusal == SaveRefusal.LOCKED_BY_RECORDS,
-        )
-        coVerify(exactly = 0) { medicationGroupDao.upsertGroupWithItems(any(), any(), any(), any()) }
-    }
-
-    @Test
     fun saveGroup_forFreshGroup_writesItsDayEnding() = runTest {
         val saved = saveWithDayBoundary(uuid = null, dayBoundary = MedicationDayBoundary.FourAm)
 
@@ -1313,7 +1197,6 @@ class MedicationGroupRepositoryTest {
             recreatedFromGroupUuid = "1d2e3f4a-5b6c-4d7e-8f90-a1b2c3d4e5f6",
             dayEndsAtFourAm = false,
         )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 0
 
         val saved = saveWithDayBoundary(uuid = groupUuid, dayBoundary = MedicationDayBoundary.FourAm)
 
@@ -1328,34 +1211,13 @@ class MedicationGroupRepositoryTest {
             times = listOf(LocalTime.of(1, 0)),
             dayEndsAtFourAm = true,
         )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 1
+        coEvery { medicationLogDao.getEntriesForGroup(groupUuid.toString()) } returns listOf(
+            testPlannedEntryEntity(groupUuid, UUID(1, 1).toString(), testScheduleTimeUuid(0), "2026-04-29T01:00")
+        )
 
         val saved = saveWithDayBoundary(uuid = groupUuid, dayBoundary = MedicationDayBoundary.FourAm)
 
         assertEquals(true, saved.dayEndsAtFourAm)
-    }
-
-    @Test
-    fun saveGroup_forExistingGroupWithRecords_rejectsAnotherDayEnding() = runTest {
-        // A record logged while the editor had the toggle flipped: the draft's start
-        // date moved with it, so the save is refused rather than half applied.
-        val groupUuid = UUID.fromString("0c7b1e52-8d3f-4a6e-b2c9-5e4f3a2d1c0b")
-        coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
-            groupUuid = groupUuid,
-            times = listOf(LocalTime.of(1, 0)),
-            dayEndsAtFourAm = false,
-        )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 1
-
-        val thrown = runCatching {
-            saveWithDayBoundary(uuid = groupUuid, dayBoundary = MedicationDayBoundary.FourAm)
-        }.exceptionOrNull()
-
-        assertTrue(
-            "Expected the save refused as LOCKED_BY_RECORDS but got $thrown",
-            (thrown as? MedicationGroupSaveRefusedException)?.refusal == SaveRefusal.LOCKED_BY_RECORDS,
-        )
-        coVerify(exactly = 0) { medicationGroupDao.upsertGroupWithItems(any(), any(), any(), any()) }
     }
 
     @Test
@@ -1367,7 +1229,6 @@ class MedicationGroupRepositoryTest {
             archivedAtEpochMillis = Instant.parse("2026-04-20T12:00:00Z").toEpochMilli(),
             dayEndsAtFourAm = true,
         )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 0
 
         val saved = saveWithDayBoundary(uuid = groupUuid, dayBoundary = MedicationDayBoundary.Midnight)
 
@@ -1437,8 +1298,9 @@ class MedicationGroupRepositoryTest {
             recreatedFromGroupUuid = originalGroupUuid.toString(),
             effectiveFromLocalIso = listOf("2026-04-18T10:00"),
         )
-        // Records lock the choice, as they do any plan's.
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 1
+        coEvery { medicationLogDao.getEntriesForGroup(groupUuid.toString()) } returns listOf(
+            testPlannedEntryEntity(groupUuid, UUID(1, 1).toString(), testScheduleTimeUuid(0), "2026-04-29T01:00")
+        )
 
         repository.saveGroup(
             uuid = groupUuid,
@@ -1456,6 +1318,7 @@ class MedicationGroupRepositoryTest {
                         time = LocalTime.of(8, 0),
                     ),
                 ),
+                startAt = LocalDateTime.of(2026, 4, 18, 10, 0),
             ),
             medications = emptyList(),
             includePastScheduledSlots = false,
@@ -1493,7 +1356,6 @@ class MedicationGroupRepositoryTest {
             } coAnswers {
                 firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
             }
-            coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 0
             coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
                 groupUuid = groupUuid,
                 times = listOf(LocalTime.of(8, 0)),
@@ -1552,7 +1414,6 @@ class MedicationGroupRepositoryTest {
             } coAnswers {
                 firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
             }
-            coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 0
             coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
                 groupUuid = groupUuid,
                 times = listOf(LocalTime.of(8, 0)),
@@ -1774,249 +1635,6 @@ class MedicationGroupRepositoryTest {
         }
 
     @Test
-    fun saveGroup_lockedTimeChangeMovesEachRecordWithItsSlotInTheSameSave() = runTest {
-        val groupUuid = UUID.fromString("d5037093-0f98-4f24-a0d4-f4fb93a8d210")
-        val now = Instant.parse("2026-04-30T09:00:00Z")
-        val savedTimes = slot<List<MedicationGroupScheduleTimeEntity>>()
-        coEvery {
-            databaseHolder.withTransaction<Unit>(any())
-        } coAnswers {
-            firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
-        }
-        coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
-            groupUuid = groupUuid,
-            times = listOf(LocalTime.of(8, 0), LocalTime.of(9, 0)),
-            includePastScheduledSlots = false,
-        )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 2
-        coEvery { medicationLogDao.getEntriesForGroup(groupUuid.toString()) } returns listOf(
-            testPlannedEntryEntity(groupUuid, "entry-8", testScheduleTimeUuid(0), "2026-04-29T08:00"),
-            testPlannedEntryEntity(groupUuid, "entry-9", testScheduleTimeUuid(1), "2026-04-29T09:00"),
-        )
-        coEvery {
-            medicationLogDao.getPlannedEntriesForGroupSlotTime(
-                groupUuid.toString(),
-                testScheduleTimeUuid(0).toString(),
-                "08:00",
-            )
-        } returns listOf(ScheduledEntryEntity("entry-8", "2026-04-29T08:00"))
-        coEvery {
-            medicationLogDao.getPlannedEntriesForGroupSlotTime(
-                groupUuid.toString(),
-                testScheduleTimeUuid(1).toString(),
-                "09:00",
-            )
-        } returns listOf(ScheduledEntryEntity("entry-9", "2026-04-29T09:00"))
-
-        // Slot 0 moves to 09:30 and slot 1 to 08:30: paired by uuid, not by position.
-        repository.saveGroup(
-            uuid = groupUuid,
-            name = "Group",
-            colorKey = MedicationGroupColorKey.ROSE,
-            schedule = dailyScheduleInput(
-                testScheduleTimeUuid(1) to LocalTime.of(8, 30),
-                testScheduleTimeUuid(0) to LocalTime.of(9, 30),
-            ),
-            medications = emptyList(),
-            includePastScheduledSlots = false,
-            now = now,
-        )
-
-        coVerifyOrder {
-            medicationLogDao.getPlannedEntriesForGroupSlotTime(
-                groupUuid.toString(),
-                testScheduleTimeUuid(0).toString(),
-                "08:00",
-            )
-            medicationLogDao.getPlannedEntriesForGroupSlotTime(
-                groupUuid.toString(),
-                testScheduleTimeUuid(1).toString(),
-                "09:00",
-            )
-            medicationLogDao.moveScheduledForEntries(listOf("entry-8"), "0 days", "09:30")
-            medicationLogDao.moveScheduledForEntries(listOf("entry-9"), "0 days", "08:30")
-            medicationGroupDao.upsertGroupWithItems(
-                group = any(),
-                items = any(),
-                scheduleTimes = capture(savedTimes),
-                weeklyDays = any(),
-            )
-        }
-        // Each slot keeps its uuid and its start; only its time moves.
-        assertEquals(
-            listOf(
-                Triple(testScheduleTimeUuid(1).toString(), "08:30", "1970-01-01T00:00"),
-                Triple(testScheduleTimeUuid(0).toString(), "09:30", "1970-01-01T00:00"),
-            ),
-            savedTimes.captured.map { time ->
-                Triple(
-                    time.uuid,
-                    LocalTime.of(time.hourOfDay, time.minuteOfHour).toString(),
-                    time.effectiveFromLocalIso,
-                )
-            },
-        )
-    }
-
-    @Test
-    fun saveGroup_lockedTimeChangeKeepsEachRecordOnItsMedicationDayAcrossFourAm() = runTest {
-        val groupUuid = UUID.fromString("d5037093-0f98-4f24-a0d4-f4fb93a8d210")
-        coEvery {
-            databaseHolder.withTransaction<Unit>(any())
-        } coAnswers {
-            firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
-        }
-        coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
-            groupUuid = groupUuid,
-            times = listOf(LocalTime.of(1, 0), LocalTime.of(23, 0)),
-            dayEndsAtFourAm = true,
-        )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 2
-        // Both doses of medication day Oct 28: its 01:00 falls on the 29th.
-        coEvery { medicationLogDao.getEntriesForGroup(groupUuid.toString()) } returns listOf(
-            testPlannedEntryEntity(groupUuid, "night", testScheduleTimeUuid(0), "2026-10-29T01:00"),
-            testPlannedEntryEntity(groupUuid, "evening", testScheduleTimeUuid(1), "2026-10-28T23:00"),
-        )
-        coEvery {
-            medicationLogDao.getPlannedEntriesForGroupSlotTime(any(), testScheduleTimeUuid(0).toString(), any())
-        } returns listOf(ScheduledEntryEntity("night", "2026-10-29T01:00"))
-        coEvery {
-            medicationLogDao.getPlannedEntriesForGroupSlotTime(any(), testScheduleTimeUuid(1).toString(), any())
-        } returns listOf(ScheduledEntryEntity("evening", "2026-10-28T23:00"))
-
-        repository.saveGroup(
-            uuid = groupUuid,
-            name = "Group",
-            colorKey = MedicationGroupColorKey.ROSE,
-            schedule = dailyScheduleInput(
-                testScheduleTimeUuid(1) to LocalTime.of(0, 30),
-                testScheduleTimeUuid(0) to LocalTime.of(23, 30),
-                dayBoundary = MedicationDayBoundary.FourAm,
-            ),
-            medications = emptyList(),
-        )
-
-        coVerify {
-            medicationLogDao.moveScheduledForEntries(listOf("night"), "-1 days", "23:30")
-            medicationLogDao.moveScheduledForEntries(listOf("evening"), "1 days", "00:30")
-        }
-    }
-
-    @Test
-    fun saveGroup_refusesAScheduleThatTakesARecordOffItsSlot() = runTest {
-        // A record logged after the editor read the plan: the DAILY slot it is on would go.
-        val groupUuid = UUID.fromString("d5037093-0f98-4f24-a0d4-f4fb93a8d211")
-        coEvery {
-            databaseHolder.withTransaction<Unit>(any())
-        } coAnswers {
-            firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
-        }
-        coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
-            groupUuid = groupUuid,
-            times = listOf(LocalTime.of(8, 0)),
-        )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 1
-        coEvery { medicationLogDao.getEntriesForGroup(groupUuid.toString()) } returns listOf(
-            testPlannedEntryEntity(groupUuid, "record", testScheduleTimeUuid(0), "2026-04-29T08:00"),
-        )
-
-        val thrown = runCatching {
-            repository.saveGroup(
-                uuid = groupUuid,
-                name = "Group",
-                colorKey = MedicationGroupColorKey.ROSE,
-                schedule = MedicationGroupScheduleInput(
-                    type = MedicationGroupScheduleType.WEEKLY,
-                    interval = 1,
-                    since = LocalDate.of(2026, 4, 1),
-                    weeklyDaysOfWeek = setOf(java.time.DayOfWeek.WEDNESDAY),
-                    times = listOf(LocalTime.of(8, 0)),
-                ),
-                medications = emptyList(),
-            )
-        }.exceptionOrNull()
-
-        assertTrue(
-            "Expected the save refused as LOCKED_BY_RECORDS but got $thrown",
-            (thrown as? MedicationGroupSaveRefusedException)?.refusal == SaveRefusal.LOCKED_BY_RECORDS,
-        )
-        coVerify(exactly = 0) { medicationGroupDao.upsertGroupWithItems(any(), any(), any(), any()) }
-    }
-
-    @Test
-    fun saveGroup_refusesARetimeThatMovesARecordBeforeItsSlotStarted() = runTest {
-        // The 20:00 slot was added at noon on Apr 29, and that evening's dose is logged.
-        val groupUuid = UUID.fromString("d5037093-0f98-4f24-a0d4-f4fb93a8d213")
-        coEvery {
-            databaseHolder.withTransaction<Unit>(any())
-        } coAnswers {
-            firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
-        }
-        coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
-            groupUuid = groupUuid,
-            times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)),
-            includePastScheduledSlots = false,
-            effectiveFromLocalIso = listOf("2026-04-01T00:00", "2026-04-29T12:00"),
-        )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 1
-        coEvery { medicationLogDao.getEntriesForGroup(groupUuid.toString()) } returns listOf(
-            testPlannedEntryEntity(groupUuid, "evening", testScheduleTimeUuid(1), "2026-04-29T20:00"),
-        )
-
-        // At 10:00 the dose would come before the slot existed, the refusal the editor explains.
-        val thrown = runCatching {
-            repository.saveGroup(
-                uuid = groupUuid,
-                name = "Group",
-                colorKey = MedicationGroupColorKey.ROSE,
-                schedule = dailyScheduleInput(
-                    testScheduleTimeUuid(0) to LocalTime.of(8, 0),
-                    testScheduleTimeUuid(1) to LocalTime.of(10, 0),
-                ),
-                medications = emptyList(),
-                includePastScheduledSlots = false,
-                now = Instant.parse("2026-04-30T09:00:00Z"),
-            )
-        }.exceptionOrNull()
-
-        assertTrue(
-            "Expected the save refused as LOGGED_DOSE_BEFORE_START but got $thrown",
-            (thrown as? MedicationGroupSaveRefusedException)?.refusal == SaveRefusal.LOGGED_DOSE_BEFORE_START,
-        )
-        coVerify(exactly = 0) { medicationGroupDao.upsertGroupWithItems(any(), any(), any(), any()) }
-    }
-
-    @Test
-    fun saveGroup_refusesChangingTheMedicationsOfAPlanWithRecords() = runTest {
-        val groupUuid = UUID.fromString("d5037093-0f98-4f24-a0d4-f4fb93a8d214")
-        val itemUuid = UUID.fromString("d5037093-0f98-4f24-a0d4-f4fb93a8d215")
-        val medicineUuid = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000000")
-        lockedPlanWithOneItem(groupUuid, itemUuid, medicineUuid)
-        val saved = MedicationGroupMedicationInput(
-            uuid = itemUuid,
-            medicineUuid = medicineUuid,
-            applicationType = MedicationApplicationType.ORAL,
-            doseInstruction = DoseInstruction.TabletFraction(1, 1),
-            count = 1,
-        )
-        val changes = listOf(
-            "removed" to emptyList(),
-            "added" to listOf(saved, saved.copy(uuid = null)),
-            "readded" to listOf(saved.copy(uuid = null)),
-            "application type" to listOf(saved.copy(applicationType = MedicationApplicationType.SUBLINGUAL)),
-            "dose" to listOf(saved.copy(doseInstruction = DoseInstruction.TabletFraction(1, 2))),
-            "count" to listOf(saved.copy(count = 2)),
-            "medicine" to listOf(saved.copy(medicineUuid = UUID.fromString("eeeeeeee-0000-0000-0000-000000000000"))),
-        )
-
-        changes.forEach { (change, medications) ->
-            val thrown = runCatching { saveLockedPlan(groupUuid, medications) }.exceptionOrNull()
-            assertTrue("Expected the $change medication to be refused", thrown != null)
-        }
-        coVerify(exactly = 0) { medicationGroupDao.upsertGroupWithItems(any(), any(), any(), any()) }
-    }
-
-    @Test
     fun saveGroup_keepsTheItemCountsOfAPlanWithRecords() = runTest {
         // The editor shows a legacy count it can't edit as 1 (a patch removal here), and a plan
         // with records keeps its counts, so the stored count stands rather than the save failing.
@@ -2086,9 +1704,8 @@ class MedicationGroupRepositoryTest {
                 ).copy(count = count),
             ),
         )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 1
         coEvery { medicationLogDao.getEntriesForGroup(groupUuid.toString()) } returns listOf(
-            testPlannedEntryEntity(groupUuid, "record", testScheduleTimeUuid(0), "2026-04-29T08:00"),
+            testPlannedEntryEntity(groupUuid, UUID(1, 1).toString(), testScheduleTimeUuid(0), "2026-04-29T08:00"),
         )
     }
 
@@ -2104,51 +1721,6 @@ class MedicationGroupRepositoryTest {
             medications = medications,
             now = Instant.parse("2026-04-30T09:00:00Z"),
         )
-    }
-
-    @Test
-    fun saveGroup_keepsAStartEditThatKeepsEveryRecordOnItsSlot() = runTest {
-        // The start moves to 02:00 on the plan's first day; the Apr 29 record is still a dose.
-        val groupUuid = UUID.fromString("d5037093-0f98-4f24-a0d4-f4fb93a8d212")
-        val savedTimes = slot<List<MedicationGroupScheduleTimeEntity>>()
-        coEvery {
-            databaseHolder.withTransaction<Unit>(any())
-        } coAnswers {
-            firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
-        }
-        coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupEntity(
-            groupUuid = groupUuid,
-            times = listOf(LocalTime.of(1, 0)),
-            includePastScheduledSlots = false,
-            effectiveFromLocalIso = listOf("2026-04-01T00:00"),
-        )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 1
-        coEvery { medicationLogDao.getEntriesForGroup(groupUuid.toString()) } returns listOf(
-            testPlannedEntryEntity(groupUuid, "record", testScheduleTimeUuid(0), "2026-04-29T01:00"),
-        )
-
-        repository.saveGroup(
-            uuid = groupUuid,
-            name = "Group",
-            colorKey = MedicationGroupColorKey.ROSE,
-            schedule = dailyScheduleInput(
-                testScheduleTimeUuid(0) to LocalTime.of(1, 0),
-                startAt = LocalDateTime.of(2026, 4, 1, 2, 0),
-            ),
-            medications = emptyList(),
-            includePastScheduledSlots = false,
-            now = Instant.parse("2026-04-30T09:00:00Z"),
-        )
-
-        coVerify {
-            medicationGroupDao.upsertGroupWithItems(
-                group = any(),
-                items = any(),
-                scheduleTimes = capture(savedTimes),
-                weeklyDays = any(),
-            )
-        }
-        assertEquals("2026-04-01T02:00", savedTimes.captured.single().effectiveFromLocalIso)
     }
 
     private fun dailyScheduleInput(
@@ -2177,149 +1749,6 @@ class MedicationGroupRepositoryTest {
         appliedAtTimeZoneId = ZoneId.systemDefault().id,
         scheduledForIso = scheduledForIso,
     ).copy(uuid = uuid, scheduleTimeUuid = scheduleTimeUuid.toString())
-
-    @Test
-    fun validateScheduleTimeMigration_rejectsCountChange() {
-        assertThrows(ScheduleTimeCountMismatchException::class.java) {
-            validateScheduleTimeMigration(
-                oldTimes = listOf(LocalTime.of(8, 0)),
-                newTimes = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)),
-            )
-        }
-    }
-
-    @Test
-    fun validateScheduleTimeMigration_allowsReorder() {
-        validateScheduleTimeMigration(
-            oldTimes = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)),
-            newTimes = listOf(LocalTime.of(21, 0), LocalTime.of(20, 0)),
-        )
-    }
-
-    @Test
-    fun validateScheduleTimeMigration_rejectsDuplicateTimes() {
-        assertThrows(ScheduleTimeDuplicateException::class.java) {
-            validateScheduleTimeMigration(
-                oldTimes = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)),
-                newTimes = listOf(LocalTime.of(8, 0), LocalTime.of(8, 0)),
-            )
-        }
-    }
-
-    @Test
-    fun saveGroup_rejectsMedicineUuidChangeWhenGroupHasLogs() = runTest {
-        val groupUuid = UUID.fromString("cccccccc-0000-0000-0000-000000000000")
-        val itemUuid = UUID.fromString("dddddddd-0000-0000-0000-000000000000")
-        val originalMedicineUuid = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000000")
-        val replacementMedicineUuid = UUID.fromString("eeeeeeee-0000-0000-0000-000000000000")
-        coEvery {
-            databaseHolder.withTransaction<Unit>(any())
-        } coAnswers {
-            firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database)
-        }
-        coEvery { medicationGroupDao.getGroup(groupUuid.toString()) } returns testGroupWithItem(
-            groupUuid = groupUuid,
-            itemUuid = itemUuid,
-            medicineUuid = originalMedicineUuid,
-        )
-        coEvery { medicationLogDao.getEntryCountForGroup(groupUuid.toString()) } returns 1
-
-        // The outer `runTest` already drives this coroutine; using
-        // `assertThrows { runTest { ... } }` here would start a *nested*
-        // TestScope and immediately fail with the "Only a single call to
-        // runTest" guard before the repository code can throw its
-        // a refusal as locked by records.
-        val thrown = runCatching {
-            repository.saveGroup(
-                uuid = groupUuid,
-                name = "Locked group",
-                colorKey = MedicationGroupColorKey.ROSE,
-                schedule = MedicationGroupScheduleInput(
-                    type = MedicationGroupScheduleType.WEEKLY,
-                    interval = 1,
-                    since = LocalDate.of(2026, 5, 22),
-                    weeklyDaysOfWeek = setOf(java.time.DayOfWeek.FRIDAY),
-                    times = listOf(LocalTime.of(8, 0)),
-                ),
-                medications = listOf(
-                    MedicationGroupMedicationInput(
-                        uuid = itemUuid,
-                        medicineUuid = replacementMedicineUuid,
-                        applicationType = MedicationApplicationType.ORAL,
-                        doseInstruction = DoseInstruction.TabletFraction(1, 1),
-                        count = 1,
-                    )
-                ),
-            )
-        }.exceptionOrNull()
-        assertTrue(
-            "Expected the save refused as LOCKED_BY_RECORDS but got $thrown",
-            (thrown as? MedicationGroupSaveRefusedException)?.refusal == SaveRefusal.LOCKED_BY_RECORDS,
-        )
-    }
-
-    @Test
-    fun saveRefusal_keepsARecordedPlansWearTime() {
-        val patch = com.mkx.hrttracker.model.medication.testMedicine(
-            key = MedicationKey.ESTRADIOL_PATCH,
-            preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.TotalMg(valueMg = 4.0)),
-        )
-        val schedule = com.mkx.hrttracker.model.medication.MedicationGroupSchedule(
-            type = MedicationGroupScheduleType.DAILY,
-            interval = 1,
-            since = LocalDate.of(2026, 4, 1),
-            weeklyDaysOfWeek = emptySet(),
-            times = listOf(LocalTime.of(8, 0)),
-        )
-        val item = com.mkx.hrttracker.model.medication.MedicationGroupMedication(
-            uuid = UUID.fromString("dddddddd-0000-0000-0000-000000000000"),
-            medicine = patch,
-            applicationType = MedicationApplicationType.PATCH_ON,
-            doseInstruction = DoseInstruction.WholeUnit,
-            patchWearHours = 84.0,
-        )
-        val saved = MedicationGroup(
-            uuid = UUID.fromString("cccccccc-0000-0000-0000-000000000000"),
-            name = "Group",
-            schedule = schedule,
-            medications = listOf(item),
-            createdAt = Instant.EPOCH,
-            updatedAt = Instant.EPOCH,
-        )
-        fun refusal(wearHours: Double?) = saveRefusal(
-            isEditing = true,
-            saved = saved,
-            schedule = MedicationGroupScheduleInput(
-                type = schedule.type,
-                interval = schedule.interval,
-                since = schedule.since,
-                weeklyDaysOfWeek = emptySet(),
-                times = schedule.times,
-                timeSlots = schedule.timeSlots.map { slot -> MedicationGroupScheduleTimeInput(slot.uuid, slot.time) },
-            ),
-            medications = listOf(
-                MedicationGroupMedicationInput(
-                    uuid = item.uuid,
-                    medicineUuid = patch.uuid,
-                    applicationType = item.applicationType,
-                    doseInstruction = item.doseInstruction,
-                    patchWearHours = wearHours,
-                ),
-            ),
-            includePastScheduledSlots = saved.includePastScheduledSlots,
-            hasRecords = true,
-            records = listOf(
-                com.mkx.hrttracker.model.medication.MedicationGroupSlotKey(
-                    scheduleTimeUuid = schedule.timeSlots.first().uuid,
-                    scheduledFor = LocalDateTime.of(2026, 4, 2, 8, 0),
-                ),
-            ),
-        )
-
-        assertNull(refusal(84.0))
-        assertEquals(SaveRefusal.LOCKED_BY_RECORDS, refusal(168.0))
-        assertEquals(SaveRefusal.LOCKED_BY_RECORDS, refusal(null))
-    }
 
     private fun testGroupEntity(
         groupUuid: UUID,

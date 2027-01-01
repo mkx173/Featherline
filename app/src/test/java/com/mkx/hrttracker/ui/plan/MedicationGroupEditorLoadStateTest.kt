@@ -138,7 +138,7 @@ class MedicationGroupEditorLoadStateTest {
                 now = any(),
             )
         } returns savedGroupUuid
-        coEvery { medicationReminderScheduler.rescheduleGroup(savedGroupUuid, any()) } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
 
         val firstOpen = newViewModel()
         advanceUntilIdle()
@@ -175,7 +175,7 @@ class MedicationGroupEditorLoadStateTest {
                 now = any(),
             )
         } returns savedGroupUuid
-        coEvery { medicationReminderScheduler.rescheduleGroup(savedGroupUuid, any()) } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
 
         val firstOpen = newViewModel()
         advanceUntilIdle()
@@ -211,7 +211,7 @@ class MedicationGroupEditorLoadStateTest {
                 now = any(),
             )
         } returns groupUuid
-        coEvery { medicationReminderScheduler.rescheduleGroup(groupUuid, any()) } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
 
         val viewModel = MedicationGroupEditorViewModel(
             medicationGroupRepository = medicationGroupRepository,
@@ -532,8 +532,7 @@ class MedicationGroupEditorLoadStateTest {
         )
         advanceUntilIdle()
 
-        assertFalse(viewModel.uiState.value.areScheduleShapeFieldsLocked)
-        assertTrue(viewModel.uiState.value.canEditScheduleStart)
+        assertFalse(viewModel.uiState.value.isArchived)
         assertTrue(viewModel.uiState.value.canEditBackfillOption)
 
         viewModel.updateIncludePastScheduledSlots(true)
@@ -746,7 +745,6 @@ class MedicationGroupEditorLoadStateTest {
 
         assertNull(viewModel.uiState.value.editingGroupId)
         assertFalse(viewModel.uiState.value.isArchived)
-        assertTrue(viewModel.uiState.value.canEditScheduleStart)
         assertEquals(true, viewModel.uiState.value.includePastScheduledSlots)
         assertEquals("Group", viewModel.uiState.value.groupName)
         assertEquals(MedicationGroupColorKey.TEAL, viewModel.uiState.value.groupColorKey)
@@ -1029,7 +1027,6 @@ class MedicationGroupEditorLoadStateTest {
             relatedEntryCount = 4,
             plannedEntryCount = 2,
             isArchived = false,
-            scheduleTimeOrderError = true,
             medicationDayBoundary = MedicationDayBoundary.Midnight,
         )
         val nextState = previousState.copy(
@@ -1039,7 +1036,6 @@ class MedicationGroupEditorLoadStateTest {
             relatedEntryCount = 0,
             plannedEntryCount = 0,
             isArchived = true,
-            scheduleTimeOrderError = false,
         )
 
         val resolvedState = resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
@@ -1050,7 +1046,6 @@ class MedicationGroupEditorLoadStateTest {
         assertEquals(4, resolvedState.relatedEntryCount)
         assertEquals(2, resolvedState.plannedEntryCount)
         assertFalse(resolvedState.isArchived)
-        assertTrue(resolvedState.scheduleTimeOrderError)
         assertTrue(resolvedState.isDeleted)
         assertTrue(resolvedState.isFinishingAfterDeleteOrArchive)
     }
@@ -1062,14 +1057,12 @@ class MedicationGroupEditorLoadStateTest {
             relatedEntryCount = 4,
             plannedEntryCount = 2,
             isArchived = false,
-            scheduleTimeOrderError = true,
             medicationDayBoundary = MedicationDayBoundary.Midnight,
         )
         val nextState = previousState.copy(
             relatedEntryCount = 0,
             plannedEntryCount = 0,
             isArchived = true,
-            scheduleTimeOrderError = false,
         )
 
         val resolvedState = resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
@@ -1080,7 +1073,6 @@ class MedicationGroupEditorLoadStateTest {
         assertEquals(0, resolvedState.relatedEntryCount)
         assertEquals(0, resolvedState.plannedEntryCount)
         assertTrue(resolvedState.isArchived)
-        assertFalse(resolvedState.scheduleTimeOrderError)
     }
 
     @Test
@@ -1090,7 +1082,6 @@ class MedicationGroupEditorLoadStateTest {
             isArchived = false,
             relatedEntryCount = 4,
             plannedEntryCount = 2,
-            scheduleTimeOrderError = true,
             medicationDayBoundary = MedicationDayBoundary.Midnight,
         )
         val nextState = previousState.copy(
@@ -1099,7 +1090,6 @@ class MedicationGroupEditorLoadStateTest {
             isArchived = true,
             relatedEntryCount = 0,
             plannedEntryCount = 0,
-            scheduleTimeOrderError = false,
         )
 
         val resolvedState = resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
@@ -1110,7 +1100,6 @@ class MedicationGroupEditorLoadStateTest {
         assertEquals(4, resolvedState.relatedEntryCount)
         assertEquals(2, resolvedState.plannedEntryCount)
         assertFalse(resolvedState.isArchived)
-        assertTrue(resolvedState.scheduleTimeOrderError)
         assertTrue(resolvedState.isDeleting)
     }
 
@@ -1121,7 +1110,6 @@ class MedicationGroupEditorLoadStateTest {
             isArchived = false,
             relatedEntryCount = 3,
             plannedEntryCount = 1,
-            scheduleTimeOrderError = true,
             medicationDayBoundary = MedicationDayBoundary.Midnight,
         )
         val consumedDeletedGroupState = previousState.copy(
@@ -1131,7 +1119,6 @@ class MedicationGroupEditorLoadStateTest {
             isArchived = true,
             relatedEntryCount = 0,
             plannedEntryCount = 0,
-            scheduleTimeOrderError = false,
         )
 
         val resolvedState = resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
@@ -1142,7 +1129,6 @@ class MedicationGroupEditorLoadStateTest {
         assertEquals(3, resolvedState.relatedEntryCount)
         assertEquals(1, resolvedState.plannedEntryCount)
         assertFalse(resolvedState.isArchived)
-        assertTrue(resolvedState.scheduleTimeOrderError)
         assertTrue(resolvedState.isFinishingAfterDeleteOrArchive)
     }
 
@@ -1152,7 +1138,6 @@ class MedicationGroupEditorLoadStateTest {
             relatedEntryCount = 3,
             plannedEntryCount = 1,
             isArchived = false,
-            scheduleTimeOrderError = true,
             medicationDayBoundary = MedicationDayBoundary.Midnight,
         )
         val liveEditingState = previousState.copy(
@@ -1160,7 +1145,6 @@ class MedicationGroupEditorLoadStateTest {
             isArchived = true,
             relatedEntryCount = 0,
             plannedEntryCount = 0,
-            scheduleTimeOrderError = false,
         )
 
         val resolvedState = resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
@@ -1171,7 +1155,6 @@ class MedicationGroupEditorLoadStateTest {
         assertEquals(0, resolvedState.relatedEntryCount)
         assertEquals(0, resolvedState.plannedEntryCount)
         assertTrue(resolvedState.isArchived)
-        assertFalse(resolvedState.scheduleTimeOrderError)
     }
 
     @Test
@@ -1181,7 +1164,6 @@ class MedicationGroupEditorLoadStateTest {
             relatedEntryCount = 2,
             plannedEntryCount = 1,
             isArchived = false,
-            scheduleTimeOrderError = true,
             medicationDayBoundary = MedicationDayBoundary.Midnight,
         )
         val savedGroupState = previousState.copy(
@@ -1189,7 +1171,6 @@ class MedicationGroupEditorLoadStateTest {
             isSaved = true,
             relatedEntryCount = 0,
             plannedEntryCount = 0,
-            scheduleTimeOrderError = false,
         )
 
         val resolvedState = resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
@@ -1200,7 +1181,6 @@ class MedicationGroupEditorLoadStateTest {
         assertEquals(2, resolvedState.relatedEntryCount)
         assertEquals(1, resolvedState.plannedEntryCount)
         assertFalse(resolvedState.isArchived)
-        assertTrue(resolvedState.scheduleTimeOrderError)
         assertTrue(resolvedState.isSaved)
     }
 
@@ -1212,7 +1192,6 @@ class MedicationGroupEditorLoadStateTest {
             relatedEntryCount = 4,
             plannedEntryCount = 2,
             isArchived = false,
-            scheduleTimeOrderError = true,
             medicationDayBoundary = MedicationDayBoundary.Midnight,
         )
         val liveActionState = previousState.copy(
@@ -1222,7 +1201,6 @@ class MedicationGroupEditorLoadStateTest {
             isArchived = true,
             relatedEntryCount = 0,
             plannedEntryCount = 0,
-            scheduleTimeOrderError = false,
         )
 
         val presentedState = resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
@@ -1233,8 +1211,7 @@ class MedicationGroupEditorLoadStateTest {
         assertEquals(4, presentedState.relatedEntryCount)
         assertEquals(2, presentedState.plannedEntryCount)
         assertFalse(presentedState.isArchived)
-        assertTrue(presentedState.scheduleTimeOrderError)
-        assertTrue(presentedState.isLocked)
+        assertTrue(presentedState.hasPast)
         assertFalse(presentedState.canEditBackfillOption)
     }
 
@@ -1653,7 +1630,7 @@ class MedicationGroupEditorLoadStateTest {
                 now = any(),
             )
         } returns groupUuid
-        coEvery { medicationReminderScheduler.rescheduleGroup(groupUuid, any()) } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
         fun openEditor() = MedicationGroupEditorViewModel(
             medicationGroupRepository = medicationGroupRepository,
             medicationLogRepository = medicationLogRepository,

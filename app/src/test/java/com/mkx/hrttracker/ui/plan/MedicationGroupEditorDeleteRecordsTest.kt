@@ -227,7 +227,7 @@ class MedicationGroupEditorDeleteRecordsTest {
         assertEquals(false, viewModel.uiState.value.isDeleteRelatedEntriesConfirmationVisible)
         assertEquals(0, viewModel.uiState.value.relatedEntryCount)
         assertEquals(0, viewModel.uiState.value.plannedEntryCount)
-        assertFalse(viewModel.uiState.value.isLocked)
+        assertFalse(viewModel.uiState.value.hasPast)
 
         viewModel.consumeDeleteRelatedEntriesResult()
         assertNull(viewModel.uiState.value.deleteRelatedEntriesResult)

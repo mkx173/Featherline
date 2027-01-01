@@ -39,12 +39,11 @@ internal object WidgetSnapshotCodec {
     fun decode(bytes: ByteArray): WidgetSnapshotRecord {
         return DataInputStream(ByteArrayInputStream(bytes)).use { stream ->
             val version = stream.readInt()
-            // v19 is v20 without the source stamp; v20 is v21 without hormone.
+            // v19 is v20 without the source stamp; v20 is v21 without hormone; v21 is v22 without
+            // what each row's dose asks for.
             // Keep reading older versions so an updated app continues drawing its widget until rewritten.
             require(
-                version == WIDGET_SNAPSHOT_CODEC_VERSION ||
-                    version == WIDGET_SNAPSHOT_CODEC_VERSION_NO_HORMONE ||
-                    version == WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE,
+                version in WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE..WIDGET_SNAPSHOT_CODEC_VERSION,
             ) {
                 "Unsupported widget snapshot codec version: $version."
             }
@@ -62,16 +61,16 @@ internal object WidgetSnapshotCodec {
                 adaptiveColorEnabled = stream.readBoolean(),
                 e2DisplayUnit = stream.readString(),
                 appLanguageTag = stream.readString(),
-                doseRows = stream.readList { readDoseRow() },
+                doseRows = stream.readList { readDoseRow(includeAsked = version > WIDGET_SNAPSHOT_CODEC_VERSION_NO_ASKED) },
                 pkProjection = stream.readPkProjection(
-                    includeHormone = version >= WIDGET_SNAPSHOT_CODEC_VERSION,
+                    includeHormone = version > WIDGET_SNAPSHOT_CODEC_VERSION_NO_HORMONE,
                 ),
                 sourceGeneratedAtEpochMillis = if (version != WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE && stream.readBoolean()) {
                     stream.readLong()
                 } else {
                     null
                 },
-                hormone = if (version >= WIDGET_SNAPSHOT_CODEC_VERSION) {
+                hormone = if (version > WIDGET_SNAPSHOT_CODEC_VERSION_NO_HORMONE) {
                     stream.readString()
                 } else {
                     PkHormone.ESTRADIOL.name
@@ -99,9 +98,10 @@ internal object WidgetSnapshotCodec {
         writeNullableString(row.scheduleTimeUuid)
         writeNullableString(row.medicationUuid)
         writeNullableString(row.entryUuid)
+        writeNullableString(row.asked)
     }
 
-    private fun DataInputStream.readDoseRow(): WidgetDoseRow = WidgetDoseRow(
+    private fun DataInputStream.readDoseRow(includeAsked: Boolean): WidgetDoseRow = WidgetDoseRow(
         medicationName = readString(),
         groupName = readString(),
         colorKey = if (readBoolean()) MedicationGroupColorKey.fromStorageValue(readString()) else null,
@@ -118,6 +118,7 @@ internal object WidgetSnapshotCodec {
         scheduleTimeUuid = readNullableString(),
         medicationUuid = readNullableString(),
         entryUuid = readNullableString(),
+        asked = if (includeAsked) readNullableString() else null,
     )
 
     private fun DataOutputStream.writePkProjection(record: WidgetPkProjectionRecord?) {
@@ -214,7 +215,8 @@ internal object WidgetSnapshotCodec {
 }
 
 // v21 appends hormone identity on the snapshot and PK projection.
-private const val WIDGET_SNAPSHOT_CODEC_VERSION = 21
+private const val WIDGET_SNAPSHOT_CODEC_VERSION = 22
+private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_ASKED = 21
 private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_HORMONE = 20
 private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE = 19
 private const val BYTE_MASK = 0xff

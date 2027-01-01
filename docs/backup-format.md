@@ -1013,7 +1013,11 @@ medicine can be (finasteride, dutasteride, raloxifene, a GnRH agonist,
 or a custom medication) and added the import source `kira`. An older
 app refuses a whole backup that holds one; the bump makes it say the
 backup is from a newer version instead. v10 also carries the nullable
-`patchEndImported` on records. The validator gates
+`patchEndImported` on records, and `earlierRevisions` on a plan: what it
+asked for before each change, oldest first, with the local moment the change
+took over (`untilLocalIso`). A slot and an item keep their UUIDs across a
+plan's revisions, and one in two plans is refused. A record may name a slot
+that only an earlier revision has. The validator gates
 on `snapshotVersion in MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION..CURRENT_BACKUP_SNAPSHOT_VERSION`,
 so bumping `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION` is how we drop
 support for a version when carrying its reader logic is no longer

@@ -1,6 +1,11 @@
 package com.mkx.hrttracker.model.medication
 
+import com.mkx.hrttracker.data.repository.MedicationGroupMedicationInput
+import com.mkx.hrttracker.data.repository.MedicationGroupScheduleInput
+import com.mkx.hrttracker.data.repository.MedicationGroupScheduleTimeInput
 import com.mkx.hrttracker.data.repository.MedicationLogEntryInput
+import com.mkx.hrttracker.data.repository.changedBy
+import com.mkx.hrttracker.data.repository.saveRefusal
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
@@ -8,6 +13,7 @@ import com.mkx.hrttracker.reminder.nextReminderAlert
 import com.mkx.hrttracker.ui.main.buildMainAntiandrogenCards
 import com.mkx.hrttracker.ui.plan.buildPlanCalendarDayUiState
 import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.medicationDay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,7 +40,7 @@ class PlanEditsAndRecordsTest {
     private val cyproterone = testMedicine(key = MedicationKey.CYPROTERONE_ACETATE, preparation = MedicinePreparation.Pill(strengthMgPerTablet = 50.0))
     private val slotIds = List(4) { index -> UUID(1, index.toLong()) }
 
-    /** As saving is to allow: no edit while a dose not due yet is logged. */
+    /** As saving allows. */
     @Test
     fun everyEditTheRuleAllows() = run(seed = 1, refusesWhileLoggedAhead = true)
 
@@ -52,12 +58,17 @@ class PlanEditsAndRecordsTest {
             val history = mutableListOf("case $case: ${plan.schedule.dayBoundary} ${describe(plan)}")
             var now = start.atTime(random.nextInt(24), 0)
             repeat(10) {
-                now = now.plusMinutes(if (random.nextInt(4) == 0) 4_500 else random.nextLong(10, 600))
+                now = now.plusMinutes(when (random.nextInt(8)) { 0, 1 -> 4_500; 2, 3 -> random.nextLong(1, 60); else -> random.nextLong(10, 600) })
                 val doses = plan.timeline.dosesBetween(now.minusHours(20), now.plusHours(14)).toList()
                 if (random.nextInt(5) < 2) {
-                    val loggedAhead = records.any { record -> !record.scheduledFor!!.isBefore(now) }
-                    if (!loggedAhead || !refusesWhileLoggedAhead) {
-                        plan = edited(plan, now, random)
+                    val (schedule, medications) = draft(plan, random)
+                    val doseTimes = records.map { it.scheduledFor!! }
+                    val refusal = saveRefusal(true, plan, schedule, medications.map(::input), hasRecords = true, doseTimes, now)
+                    if (refusal == null || !refusesWhileLoggedAhead) {
+                        val before = plan
+                        plan = plan.changedBy(schedule, medications.map(::input), doseTimes, now)
+                            .let { changed -> if (changed === plan) plan else changed.copy(medications = medications) }
+                        checkThePastIsKept(before, plan, doseTimes, now, "${history.joinToString("\n")}\n$now edit ${describe(plan)}", ::saw)
                         history += "$now edit ${describe(plan)}"
                         saw("edits", true)
                         saw("edits twice in a day", plan.earlierRevisions.map { it.until.toLocalDate() }.let { it.size > it.distinct().size })
@@ -77,6 +88,39 @@ class PlanEditsAndRecordsTest {
             }
         }
         seen.forEach { (what, times) -> assertTrue("$what: $times", times > 100) }
+    }
+
+    /**
+     * An edit at [now] leaves every dose until then as it was. Only today's can differ: one still to
+     * come moved to before now, and, of an edit that replaces the one before it, that one's moved ones.
+     */
+    private fun checkThePastIsKept(
+        before: MedicationGroup,
+        after: MedicationGroup,
+        logged: List<LocalDateTime>,
+        now: LocalDateTime,
+        history: String,
+        saw: (String, Boolean) -> Unit,
+    ) {
+        fun past(plan: MedicationGroup) = plan.timeline.dosesBetween(start.minusDays(4).atStartOfDay(), now).toSet()
+        val today = medicationDay(now, after.schedule.dayBoundary)
+        val replaces = after !== before && after.earlierRevisions.size == before.earlierRevisions.size
+        // The plan this is a change of, and when it was made.
+        val (changed, changedAt) = if (replaces) {
+            val last = before.earlierRevisions.last()
+            before.copy(schedule = last.schedule, medications = last.medications, earlierRevisions = before.earlierRevisions.dropLast(1)) to last.until
+        } else {
+            before to now
+        }
+        val toCome = changed.timeline.dosesOn(today).filter { it.scheduledFor >= changedAt }.map { it.scheduleTimeUuid }
+        (past(after) - past(before)).forEach { dose ->
+            assertTrue("$dose is new in the past\n$history", dose.medicationDay == today && dose.scheduleTimeUuid in toCome)
+            saw("doses moved to before now", true)
+        }
+        (past(before) - past(after)).forEach { dose ->
+            assertTrue("$dose is gone from the past\n$history", replaces && dose.medicationDay == today && dose.scheduledFor < changedAt && dose.scheduledFor !in logged)
+        }
+        saw("edits that replace the one before", replaces)
     }
 
     private fun check(
@@ -190,10 +234,23 @@ class PlanEditsAndRecordsTest {
         updatedAt = Instant.EPOCH,
     )
 
-    private fun edited(plan: MedicationGroup, now: LocalDateTime, random: Random) = plan.copy(
-        schedule = if (random.nextInt(3) > 0) schedule(random, plan.schedule.dayBoundary) else plan.schedule,
-        medications = if (random.nextInt(3) > 0) medications(random) else plan.medications,
-        earlierRevisions = plan.earlierRevisions + PlanRevision(plan.schedule, plan.medications, now),
+    /** What the editor is saved with: other days or times, other medications, or both, or neither. */
+    private fun draft(plan: MedicationGroup, random: Random): Pair<MedicationGroupScheduleInput, List<MedicationGroupMedication>> {
+        val schedule = if (random.nextInt(3) > 0) schedule(random, plan.schedule.dayBoundary) else plan.schedule
+        return MedicationGroupScheduleInput(
+            type = schedule.type,
+            interval = schedule.interval,
+            since = schedule.since,
+            weeklyDaysOfWeek = schedule.weeklyDaysOfWeek,
+            times = schedule.times,
+            timeSlots = schedule.timeSlots.map { slot -> MedicationGroupScheduleTimeInput(slot.uuid, slot.time) },
+            dayBoundary = schedule.dayBoundary,
+        ) to if (random.nextInt(3) > 0) medications(random) else plan.medications
+    }
+
+    private fun input(medication: MedicationGroupMedication) = MedicationGroupMedicationInput(
+        uuid = medication.uuid, medicineUuid = medication.medicineUuid, applicationType = medication.applicationType,
+        doseInstruction = medication.doseInstruction, count = medication.count,
     )
 
     private fun schedule(random: Random, boundary: MedicationDayBoundary): MedicationGroupSchedule {
