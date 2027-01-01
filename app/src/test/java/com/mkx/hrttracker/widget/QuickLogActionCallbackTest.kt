@@ -529,6 +529,40 @@ class QuickLogActionCallbackTest {
         coVerify { logRepository.saveNewEntries(match { entries -> entries.map { it.count } == listOf(2) }) }
     }
 
+    /** A missed dose from before a change is logged as it was, though the plan no longer has its item. */
+    @Test
+    fun onAction_onADoseFromBeforeAChange_logsWhatItAskedFor() = runTest {
+        val scheduledAt = LocalDateTime.of(2026, 4, 20, 9, 0)
+        val before = medicationGroup(
+            uuid = UUID.fromString("e7a3c5b1-4d82-4f60-9b17-6c0d2f8e5a94"),
+            scheduledTime = scheduledAt.toLocalTime(),
+            medicationKey = MedicationKey.ESTRADIOL,
+        )
+        val group = before.copy(
+            medications = listOf(before.medications.single().copy(uuid = UUID.randomUUID(), count = 3)),
+            earlierRevisions = listOf(
+                com.mkx.hrttracker.model.medication.PlanRevision(before.schedule, before.medications, scheduledAt.plusHours(3)),
+            ),
+        )
+        val logRepository: MedicationLogRepository = mockk()
+        val context = givenQuickLogEntryPoint(group, logRepository)
+        coEvery { logRepository.getScheduledGroupEntriesSince(scheduledAt) } returns emptyList()
+        coEvery { logRepository.saveNewEntries(any()) } coAnswers { firstArg<Collection<MedicationLogEntryInput>>().toList() }
+
+        QuickLogActionCallback().onAction(
+            context,
+            mockk(),
+            actionParametersOf(
+                GroupUuidKey to group.uuid.toString(),
+                ScheduleTimeUuidKey to group.schedule.timeSlots.single().uuid.toString(),
+                ScheduledAtKey to scheduledAt.toString(),
+                MedicationUuidKey to before.medications.single().uuid.toString(),
+            ),
+        )
+
+        coVerify { logRepository.saveNewEntries(match { entries -> entries.map { it.count } == listOf(1) }) }
+    }
+
     /** Wires the callback's entry point for [group], the reminder schedulers included. */
     private fun givenQuickLogEntryPoint(
         group: MedicationGroup,

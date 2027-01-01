@@ -82,7 +82,7 @@ internal fun MedicationGroup.dosesForPlanDay(
     val loggedDoses = entries.mapNotNull { entry ->
         timeline.doseOf(entry)?.takeIf { dose ->
             dose.medicationDay == date && dose.asksFor(entry) &&
-                    (entry.scheduleTimeUuid == null || visibleDoses.none { visible -> visible.isNamedBy(entry) })
+                    (entry.scheduleTimeUuid == null || visibleDoses.none { visible -> timeline.isFor(entry, visible) })
         }
     }
 

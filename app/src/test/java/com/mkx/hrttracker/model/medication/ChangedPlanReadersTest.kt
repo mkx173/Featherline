@@ -18,7 +18,9 @@ import com.mkx.hrttracker.ui.plan.buildPlanCalendarDayUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -33,6 +35,10 @@ import java.util.UUID
  * goes by the dose's own, so no test on one can tell them apart.
  */
 class ChangedPlanReadersTest {
+    /** A search for a dose that never comes fails here instead of hanging. */
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(20)
+
     private val zone = ZoneId.systemDefault()
     private val changeDay = LocalDate.of(2026, 11, 10)
     private val dayBefore = changeDay.minusDays(1)

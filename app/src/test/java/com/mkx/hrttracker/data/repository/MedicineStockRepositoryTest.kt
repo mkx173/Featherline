@@ -120,6 +120,28 @@ class MedicineStockRepositoryTest {
         assertEquals(RunwayProjection.NoSchedule, projection.runway)
     }
 
+    /** A change ahead drops the medicine: until then its rate and its doses' spacing are the plan's. */
+    @Test
+    fun aMedicineAChangeAheadDrops_keepsItsRateAndInterval() {
+        val medicine = pill(MedicineStock(trackingEnabled = true, unitsRemaining = 30.0))
+        val other = pill(MedicineStock()).copy(uuid = java.util.UUID.randomUUID())
+        val daily = dailyGroup(medicine)
+        val now = clock.instant()
+        val plan = daily.copy(
+            medications = daily.medications.map { it.copy(medicine = other) },
+            earlierRevisions = listOf(
+                com.mkx.hrttracker.model.medication.PlanRevision(
+                    daily.schedule, daily.medications, now.atZone(ZoneId.systemDefault()).toLocalDateTime().plusDays(5),
+                ),
+            ),
+        )
+
+        fun projection(of: Medicine) = repository.projectAll(listOf(of), listOf(plan), now = now).single()
+        assertEquals(repository.projectAll(listOf(medicine), listOf(daily), now = now).single().dosesPerDayMagnitude, projection(medicine).dosesPerDayMagnitude, 0.0)
+        assertEquals(1, projection(medicine).intervalDays)
+        assertEquals("not asked for yet", 0.0, projection(other).dosesPerDayMagnitude, 0.0)
+    }
+
     @Test
     fun trackedNoGroups_returnsNoRunway() {
         val medicine = pill(

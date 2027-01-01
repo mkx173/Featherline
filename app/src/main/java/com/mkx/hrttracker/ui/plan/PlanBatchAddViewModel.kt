@@ -25,6 +25,7 @@ import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.isActive
+import com.mkx.hrttracker.model.medication.DoseRecordIndex
 import com.mkx.hrttracker.model.medication.PlannedDose
 import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.settings.SettingsState
@@ -610,11 +611,7 @@ internal fun buildPlanBatchAddEntryPlan(
     // Doses before the plan's start are saved as manual rows, which aren't matched: a rerun over a
     // range before the plan's start adds them again (F9).
 
-    // A slot's records share its calendar date (PlannedDose.isNamedBy), so each dose reads
-    // only its own date's, not every record.
-    val planRecordsByDate = existingEntries
-        .filter { entry -> entry.sourceGroupUuid == group.uuid }
-        .groupBy { entry -> entry.scheduledFor?.toLocalDate() }
+    val recordIndex = DoseRecordIndex(existingEntries)
 
     val nowInstant = now.instantAsOf(clockNow, zoneId)
     val entries = mutableListOf<MedicationLogEntryInput>()
@@ -651,7 +648,7 @@ internal fun buildPlanBatchAddEntryPlan(
         val missing = buildMissingScheduledLogEntries(
             group = group,
             slot = MedicationReminderSlot(dose.planUuid, dose.scheduledFor, dose.scheduleTimeUuid),
-            entries = planRecordsByDate[dose.scheduledFor.toLocalDate()].orEmpty(),
+            entries = recordIndex.near(dose),
             appliedAt = dose.scheduledFor.atZone(zoneId).toInstant(),
             zoneId = zoneId,
         )

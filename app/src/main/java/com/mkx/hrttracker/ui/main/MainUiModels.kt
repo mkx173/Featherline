@@ -645,8 +645,8 @@ internal fun buildMainAntiandrogenCards(
                 fun isOfTheName(medication: MedicationGroupMedication) =
                     medication.category == category && medication.medicine?.medicationNameKey().orEmpty() == nameKey
 
-                val medicationsForName = revisions.map { revision -> revision.medications.filter(::isOfTheName) }.first { it.isNotEmpty() }
-                val isAskedForFromNowOn = fromNowOn.any { revision -> revision.medications.any(::isOfTheName) }
+                val medicationsByRevision = revisions.map { revision -> revision.medications.filter(::isOfTheName) }
+                val medicationsForName = medicationsByRevision.first { it.isNotEmpty() }
                 val latestManual = antiandrogenEntriesAtOrBeforeNow
                     .asSequence()
                     .filter { entry -> entry.matchesManualAntiandrogenName(nameKey) }
@@ -655,39 +655,47 @@ internal fun buildMainAntiandrogenCards(
                     .asSequence()
                     .filter { entry -> entry.matchesGroupLinkedAntiandrogenName(group, nameKey) }
                     .maxByOrNull { entry -> entry.appliedAt }
-                val rowsForName = medicationsForName.groupBy(MedicationSignature::fromGroupMedication)
-                // What a dose, maybe from before a change, had for the row of [signature]: that, or,
-                // when the plan had and has one dose of the medication, the one it had.
-                fun PlannedDose.signatureFor(signature: MedicationSignature): MedicationSignature? {
-                    val asked = medications.filter(::isOfTheName)
-                        .mapTo(mutableSetOf(), MedicationSignature::fromGroupMedication)
-                    return signature.takeIf { it in asked } ?: asked.singleOrNull()?.takeIf { rowsForName.size == 1 }
+                val onlySignature = medicationsForName.map(MedicationSignature::fromGroupMedication).distinct().singleOrNull()
+                // What a dose with [medications], maybe from before a change, has for the row of
+                // [signature]: that, or, when the plan had and has one dose type of this name, the
+                // one it had. Null for nothing.
+                fun signatureFor(signature: MedicationSignature, medications: List<MedicationGroupMedication>): MedicationSignature? {
+                    val asked = medications.filter(::isOfTheName).mapTo(mutableSetOf(), MedicationSignature::fromGroupMedication)
+                    return signature.takeIf { it in asked } ?: asked.singleOrNull()?.takeIf { signature == onlySignature }
                 }
-                val planRows = rowsForName
-                    .mapNotNull { (signature, medicationsForSignature) ->
+                // A row for each dose type any of them has, but one that the only row stands for.
+                val rowSignatures = medicationsByRevision.flatMap { medications ->
+                    medications.map(MedicationSignature::fromGroupMedication)
+                        .filter { signature -> onlySignature?.let { signatureFor(it, medications) } != signature || signature == onlySignature }
+                }.distinct()
+                val planRows = rowSignatures
+                    .mapNotNull { signature ->
                         val nextDose = timeline.nextMainAntiandrogenDueSlot(
                             from = dueFrom,
-                            isOfTheRow = ::isOfTheName,
-                            signatureOf = { dose -> dose.signatureFor(signature) },
+                            signatureOf = { medications -> signatureFor(signature, medications) },
                             entries = entries,
                             now = now,
                             nowInstant = nowInstant,
                             zoneId = zoneId,
                         )
-                        if (nextDose == null && !isAskedForFromNowOn) return@mapNotNull null
-                        // The due dose's own amount, which can be from before or after a change.
-                        val medication = nextDose?.dose?.let { dose ->
-                            dose.medications.filter { MedicationSignature.fromGroupMedication(it) == dose.signatureFor(signature) }
-                        }.orEmpty().ifEmpty { medicationsForSignature }.let { equal ->
-                            equal.first().copy(count = equal.sumOf { it.count })
+                        if (nextDose == null && fromNowOn.none { revision -> signatureFor(signature, revision.medications) != null }) {
+                            return@mapNotNull null
                         }
+                        // The due dose's own amount, which can be from before or after a change.
+                        val medication = (listOfNotNull(nextDose?.dose?.medications) + medicationsByRevision)
+                            .firstNotNullOf { medications ->
+                                signatureFor(signature, medications)?.let { asked ->
+                                    medications.filter { MedicationSignature.fromGroupMedication(it) == asked }
+                                }
+                            }
+                            .let { equal -> equal.first().copy(count = equal.sumOf { it.count }) }
                         val lastMatchingEntry = antiandrogenEntriesAtOrBeforeNow
                             .asSequence()
                             .filter { entry ->
                                 // One of the plan's with no dose time is for what it asked for when taken.
                                 val at = entry.scheduledFor ?: entry.appliedAt.atZone(zoneId).toLocalDateTime()
                                 entry.sourceGroupUuid == group.uuid &&
-                                        timeline.doseNamed(entry.scheduleTimeUuid, at).signatureFor(signature) ==
+                                        signatureFor(signature, timeline.doseNamed(entry.scheduleTimeUuid, at).medications) ==
                                         MedicationSignature.fromLogEntry(entry)
                             }
                             .maxByOrNull { entry -> entry.appliedAt }
@@ -1371,22 +1379,21 @@ private data class MainAntiandrogenDueSlot(
 
 private fun PlanTimeline.nextMainAntiandrogenDueSlot(
     from: LocalDateTime,
-    isOfTheRow: (MedicationGroupMedication) -> Boolean,
-    /** What a dose asks for that is the row's; null when it asks for nothing of it. */
-    signatureOf: (PlannedDose) -> MedicationSignature?,
+    /** What a dose with these medications has for the row; null for nothing. */
+    signatureOf: (List<MedicationGroupMedication>) -> MedicationSignature?,
     entries: List<MedicationLogEntry>,
     now: LocalDateTime,
     nowInstant: Instant,
     zoneId: ZoneId,
 ): MainAntiandrogenDueSlot? {
-    // No horizon, as reminders. Only the doses that ask for the medication, so the first one past
+    // No horizon, as reminders. Only the doses with something for the row, so the first one past
     // the last record ends the scan, or the change that dropped it does.
-    return dosesAskingForAny(from, isOfTheRow)
+    return dosesAskingFor(from) { medications -> signatureOf(medications) != null }
         .firstNotNullOfOrNull { dose ->
             val scheduledAt = dose.scheduledFor
             // A dose taken early or late, outside its window, is taken: Home doesn't
             // ask for it again, as reminders don't.
-            val isTaken = signatureOf(dose) !in statusOf(dose, entries, zoneId).missing
+            val isTaken = signatureOf(dose.medications) !in statusOf(dose, entries, zoneId).missing
             if (isTaken) {
                 return@firstNotNullOfOrNull null
             }

@@ -680,23 +680,13 @@ class HomeSnapshotRepository @Inject constructor(
             option = option,
             weightKg = inputs.profile.weightKg,
             estradiolEntries = inputs.pkEntries,
-            plannedSources = inputs.activeGroups.filter { group ->
-                group.timeline.asksForAny { medication ->
-                    medication.category == MedicationCategory.ESTRADIOL ||
-                        medication.applicationType == MedicationApplicationType.PATCH_OFF
-                }
-            },
+            plannedSources = inputs.activeGroups.plannedSourcesOf(MedicationCategory.ESTRADIOL),
             labs = inputs.calibrationLabs,
             labMetadata = inputs.calibrationMetadata,
             fit = fit,
             hormone = hrtMode.primaryHormone,
             testosteroneEntries = inputs.testosteronePkEntries,
-            testosteronePlannedSources = inputs.activeGroups.filter { group ->
-                group.timeline.asksForAny { medication ->
-                    medication.category == MedicationCategory.TESTOSTERONE ||
-                        medication.applicationType == MedicationApplicationType.PATCH_OFF
-                }
-            },
+            testosteronePlannedSources = inputs.activeGroups.plannedSourcesOf(MedicationCategory.TESTOSTERONE),
         )
 
         // The check and the publish share the gate's lock, so no mutation can
@@ -900,6 +890,13 @@ private fun E2InputsRecord.diagnosticSummary(): String {
 // run re-solves. A bump here, like a Home data codec bump, drops Home data only: the run
 // reuses the fit published in the still-valid E2 inputs part.
 // Bumped to 10 with MIGRATION_16_17, which can rename a medication.
+/** The plans whose doses can be on [category]'s curve, before a change too. */
+internal fun List<MedicationGroup>.plannedSourcesOf(category: MedicationCategory): List<MedicationGroup> = filter { group ->
+    group.timeline.asksForAny { medication ->
+        medication.category == category || medication.applicationType == MedicationApplicationType.PATCH_OFF
+    }
+}
+
 internal const val HOME_SNAPSHOT_SCHEMA_VERSION = 10
 
 private const val TAG = "HomeSnapshotRepository"

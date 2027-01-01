@@ -30,7 +30,8 @@ data class MedicationGroup(
     val recreatedFromGroupUuid: UUID? = null,
     /**
      * What the plan asked for before its changes, oldest first; [schedule] and [medications] are
-     * the latest. Only [PlanTimeline] reads it. Nothing stores or makes one yet.
+     * the latest. A slot keeps its ID across them. Only [PlanTimeline] reads it. Nothing stores or
+     * makes one yet.
      */
     val earlierRevisions: List<PlanRevision> = emptyList(),
 )

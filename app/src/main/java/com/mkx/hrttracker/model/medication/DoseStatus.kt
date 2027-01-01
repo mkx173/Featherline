@@ -59,7 +59,7 @@ internal fun PlanTimeline.statusOf(
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): DoseStatus = DoseStatus(
     dose = dose,
-    records = entries.filter(dose::isNamedBy),
+    records = entries.filter { entry -> isFor(entry, dose) },
     isOnTime = { entry -> isOnTime(entry, zoneId) },
 )
 
@@ -83,23 +83,6 @@ internal fun PlanTimeline.isOnTime(
     )
 }
 
-/**
- * Whether [entry] was logged for this dose: for its slot on its date, or, when either doesn't say
- * which slot, at exactly its time.
- */
-internal fun PlannedDose.isNamedBy(entry: MedicationLogEntry): Boolean {
-    val entryScheduledFor = entry.scheduledFor ?: return false
-    if (entry.sourceGroupUuid != planUuid) {
-        return false
-    }
-    return if (scheduleTimeUuid != null && entry.scheduleTimeUuid != null) {
-        entry.scheduleTimeUuid == scheduleTimeUuid &&
-                entryScheduledFor.toLocalDate() == scheduledFor.toLocalDate()
-    } else {
-        entryScheduledFor == scheduledFor
-    }
-}
-
 /** Whether [entry] is of a medication and amount this dose asks for. */
 internal fun PlannedDose.asksFor(entry: MedicationLogEntry): Boolean {
     val signature = MedicationSignature.fromLogEntry(entry)
@@ -107,8 +90,8 @@ internal fun PlannedDose.asksFor(entry: MedicationLogEntry): Boolean {
 }
 
 /**
- * Records by plan and date, for a reader that goes over many doses: [near] is every record that
- * [isNamedBy] can match, which are all on the dose's date.
+ * Records by plan and date, for a reader that goes over many doses: [near] holds every record that
+ * can be for the dose ([PlanTimeline.isFor]). A medication day can reach into the next date.
  */
 internal class DoseRecordIndex(entries: Iterable<MedicationLogEntry>) {
     private val byPlanAndDate: Map<Pair<UUID, LocalDate>, List<MedicationLogEntry>> = entries
@@ -116,7 +99,8 @@ internal class DoseRecordIndex(entries: Iterable<MedicationLogEntry>) {
         .groupBy { entry -> entry.sourceGroupUuid!! to entry.scheduledFor!!.toLocalDate() }
 
     fun near(dose: PlannedDose): List<MedicationLogEntry> =
-        byPlanAndDate[dose.planUuid to dose.scheduledFor.toLocalDate()].orEmpty()
+        byPlanAndDate[dose.planUuid to dose.medicationDay].orEmpty() +
+                byPlanAndDate[dose.planUuid to dose.medicationDay.plusDays(1)].orEmpty()
 }
 
 /**
