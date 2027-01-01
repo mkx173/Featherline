@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -230,7 +231,8 @@ class MedicineStockRepository @Inject constructor(
         zoneId: ZoneId,
     ): MedicineStockProjection {
         val total = computeTotalStock(medicine)
-        val rate = computeDosesPerDayMagnitude(medicine, activeGroups)
+        val nowLocal = now.atZone(zoneId).toLocalDateTime()
+        val rate = computeDosesPerDayMagnitude(medicine, activeGroups, nowLocal)
         val runway = ScheduledRunwayCalculator.computeScheduledRunway(
             medicine = medicine,
             activeGroups = activeGroups,
@@ -242,6 +244,7 @@ class MedicineStockRepository @Inject constructor(
         val maxPerAdministration = ScheduledRunwayCalculator.maxPerAdministration(
             medicine = medicine,
             activeGroups = activeGroups,
+            nowLocal = nowLocal,
         )
         val imminentDoseCount = simulateNDoses(
             state = initialSimulatedStock(medicine),
@@ -292,18 +295,20 @@ class MedicineStockRepository @Inject constructor(
     private fun computeDosesPerDayMagnitude(
         medicine: Medicine,
         activeGroups: List<MedicationGroup>,
+        nowLocal: LocalDateTime,
     ): Double {
         var sum = 0.0
         for (group in activeGroups) {
+            val inForce = group.timeline.revisionAt(nowLocal)
             val occurrencesPerDay = MedicineStockRateCalculator.occurrencesPerDay(
-                scheduleType = group.schedule.type,
-                interval = group.schedule.interval,
-                weeklyDaysOfWeek = group.schedule.weeklyDaysOfWeek,
-                scheduleTimesCount = group.schedule.times.size,
+                scheduleType = inForce.schedule.type,
+                interval = inForce.schedule.interval,
+                weeklyDaysOfWeek = inForce.schedule.weeklyDaysOfWeek,
+                scheduleTimesCount = inForce.schedule.times.size,
             )
             if (occurrencesPerDay == 0.0) continue
 
-            for (slot in group.medications) {
+            for (slot in inForce.medications) {
                 if (slot.medicine?.uuid != medicine.uuid) continue
                 val perAdministration = resolvePerAdministrationMagnitude(
                     medicine.preparation,

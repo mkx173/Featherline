@@ -126,14 +126,17 @@ object ScheduledRunwayCalculator {
         )
     }
 
+    /** The largest dose the plans ask for from the start of [nowLocal]'s day on, pending changes' too. */
     internal fun maxPerAdministration(
         medicine: Medicine,
         activeGroups: List<MedicationGroup>,
+        nowLocal: LocalDateTime,
     ): Double {
         return activeGroups
             .asSequence()
-            .flatMap { group ->
-                requiredDosesBySignature(medicine = medicine, medications = group.medications)
+            .flatMap { group -> group.timeline.revisionsFrom(nowLocal.toLocalDate().atStartOfDay()) }
+            .flatMap { revision ->
+                requiredDosesBySignature(medicine = medicine, medications = revision.medications)
                     .asSequence()
                     .map { (_, requirement) ->
                         requirement.perAdministration * requirement.requiredCount.toDouble()

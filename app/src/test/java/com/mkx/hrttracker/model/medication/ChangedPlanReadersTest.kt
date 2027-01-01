@@ -6,6 +6,7 @@ import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMedicationReminderBundle
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
+import com.mkx.hrttracker.reminder.doseLifetimeEnded
 import com.mkx.hrttracker.reminder.nextReminderAlert
 import com.mkx.hrttracker.reminder.reminderAlerts
 import com.mkx.hrttracker.ui.main.buildMainAntiandrogenCards
@@ -214,6 +215,87 @@ class ChangedPlanReadersTest {
         assertEquals(6, rings(before))
         assertEquals("22:00, 23:00 and 00:00", 3, rings(moved))
     }
+
+    /** Archived before a pending change, or back to before it: nothing is due from the cutoff on. */
+    @Test
+    fun archivingEndsEveryRevision() {
+        fun dosesFromTheDayBefore(cutoff: LocalDateTime) = plan.copy(archivedAt = testInstant(cutoff), archivedAtLocal = cutoff)
+            .timeline.dosesFrom(dayBefore.atStartOfDay()).map { it.scheduledFor }.toList()
+
+        assertEquals(listOf(dayBefore.atTime(8, 0)), dosesFromTheDayBefore(dayBefore.atTime(12, 0)))
+        assertEquals(emptyList<LocalDateTime>(), dosesFromTheDayBefore(dayBefore.atStartOfDay()))
+        assertEquals(
+            "after the change",
+            listOf(dayBefore.atTime(8, 0), dayBefore.atTime(20, 0), changeDay.atTime(22, 0)),
+            dosesFromTheDayBefore(changeDay.plusDays(1).atStartOfDay()),
+        )
+    }
+
+    /** The 20:00 slot is gone after the change. Its missed dose's reminder goes when 20:00 would have come again. */
+    @Test
+    fun aRetiredSlotsReminderGoesWithItsDay() {
+        val evening = dayBefore.atTime(20, 0)
+        val slot = checkNotNull(buildMedicationReminderBundle(evening, plan, emptyList())).slots.single()
+        val missedIt = listOf(changeDay.atTime(19, 59), changeDay.atTime(20, 0), changeDay.plusDays(7).atTime(12, 0))
+            .map { now -> plan.doseLifetimeEnded(slot, now) }
+        assertEquals(listOf(false, true, true), missedIt)
+    }
+
+    /** Three tablets tonight, one from tomorrow: until tonight's is taken, Home and stock are about three. */
+    @Test
+    fun aPendingChangeIsntWhatTonightsDoseAsksFor() {
+        val now = dayBefore.atTime(12, 0)
+        val tonight = pending(tonight = listOf(tablets(3)), tomorrow = listOf(tablets(1)))
+        fun card(entries: List<MedicationLogEntry>) = buildMainAntiandrogenCards(listOf(tonight), entries, now, zone).single()
+
+        card(emptyList()).let { card -> assertEquals(dayBefore.atTime(20, 0) to 3, card.nextDoseAt to card.medication.count) }
+        val taken = testMedicationLogEntry(
+            medicine = spiro, doseInstruction = whole, sourceGroupUuid = plan.uuid, scheduledFor = dayBefore.atTime(20, 0),
+            appliedAt = testInstant(now), count = 3,
+        )
+        card(listOf(taken)).let { card -> assertEquals(changeDay.atTime(20, 0) to 1, card.nextDoseAt to card.medication.count) }
+
+        fun largest(at: LocalDateTime) = ScheduledRunwayCalculator.maxPerAdministration(spiro, listOf(tonight), at)
+        assertEquals(listOf(3.0, 1.0), listOf(largest(now), largest(changeDay.atTime(12, 0))))
+    }
+
+    /** Dropped from tomorrow: its row stays for tonight's dose, and while that is overdue, then goes. */
+    @Test
+    fun homesCardOfADroppedMedicationGoesWithItsLastDose() {
+        val dropped = pending(tonight = listOf(tablets(1)), tomorrow = listOf(plan.medications.last()))
+        fun dueAt(now: LocalDateTime) = buildMainAntiandrogenCards(listOf(dropped), emptyList(), now, zone).map { it.nextDoseAt }
+
+        assertEquals(listOf(dayBefore.atTime(20, 0)), dueAt(dayBefore.atTime(12, 0)))
+        assertEquals("overdue", listOf(dayBefore.atTime(20, 0)), dueAt(changeDay.atTime(1, 0)))
+        assertEquals("missed", emptyList<LocalDateTime>(), dueAt(changeDay.atTime(12, 0)))
+
+        // Taken already, its row still shows that, until the change.
+        val taken = testMedicationLogEntry(
+            medicine = spiro, doseInstruction = whole, sourceGroupUuid = plan.uuid, scheduledFor = dayBefore.atTime(20, 0),
+            appliedAt = testInstant(dayBefore.atTime(20, 0)),
+        )
+        fun rowsAt(now: LocalDateTime) =
+            buildMainAntiandrogenCards(listOf(dropped), listOf(taken), now, zone).map { it.lastDoseAt to it.nextDoseAt }
+        assertEquals(listOf(taken.appliedAt to null), rowsAt(dayBefore.atTime(21, 0)))
+        assertEquals(emptyList<Any>(), rowsAt(changeDay.atTime(1, 0)))
+    }
+
+    /** Added from tomorrow: its row is there with the dose it starts with. */
+    @Test
+    fun homesCardShowsAMedicationAPendingChangeAdds() {
+        val added = pending(tonight = listOf(plan.medications.last()), tomorrow = listOf(tablets(1)))
+        val card = buildMainAntiandrogenCards(listOf(added), emptyList(), dayBefore.atTime(12, 0), zone).single()
+        assertEquals(changeDay.atTime(20, 0) to null, card.nextDoseAt to card.lastDoseAt)
+    }
+
+    private fun tablets(count: Int) = testMedicationGroupMedication(medicine = spiro, doseInstruction = whole, count = count)
+
+    /** At 20:00, [tonight] the day before the change and [tomorrow] from then on. */
+    private fun pending(tonight: List<MedicationGroupMedication>, tomorrow: List<MedicationGroupMedication>) = plan.copy(
+        schedule = daily(LocalTime.of(20, 0)),
+        medications = tomorrow,
+        earlierRevisions = listOf(PlanRevision(daily(LocalTime.of(20, 0)), tonight, changeDay.atStartOfDay())),
+    )
 
     private fun daily(vararg times: LocalTime) = MedicationGroupSchedule(
         type = MedicationGroupScheduleType.DAILY,

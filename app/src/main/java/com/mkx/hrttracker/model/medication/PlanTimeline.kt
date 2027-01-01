@@ -23,17 +23,19 @@ data class PlannedDose(
 
 /**
  * The doses a plan asks for: each of its [revisions]' until the next one takes over, each slot's
- * from its own [MedicationGroupScheduleTime.effectiveFrom], and all of them before the archive
- * cutoff. One dose per time, whatever the slots. Everything that needs to know when a plan has a
+ * from its own [MedicationGroupScheduleTime.effectiveFrom], and all of them before [endsAt], the
+ * archive cutoff. One dose per time, whatever the slots. Everything that needs to know when a plan has a
  * dose asks here: nothing else steps through a schedule, and what a dose asks for is its own
  * [PlannedDose.medications], never the plan's.
  */
 class PlanTimeline internal constructor(
     internal val planUuid: UUID,
-    /** Oldest first, never empty. The last one's end is the archive cutoff, or null. */
+    /** Oldest first, never empty. */
     private val revisions: List<Revision>,
+    /** Whichever revision it falls in, or before a pending one. */
+    private val endsAt: LocalDateTime?,
 ) {
-    /** A schedule and what its doses ask for, in force until [until]. */
+    /** A schedule and what its doses ask for, in force until [until]; the last one's is null. */
     internal class Revision(
         val schedule: MedicationGroupSchedule,
         val medications: List<MedicationGroupMedication>,
@@ -46,14 +48,23 @@ class PlanTimeline internal constructor(
      * year. An active plan's never ends, so take what you need. The doses either side of one here
      * are its neighbors in time, across a change too: what reminders go by.
      */
-    fun dosesFrom(from: LocalDateTime): Sequence<PlannedDose> =
-        revisions.asSequence().withIndex().flatMap { (index, revision) ->
+    fun dosesFrom(from: LocalDateTime): Sequence<PlannedDose> = dosesFrom(from) { true }
+
+    /**
+     * [dosesFrom] of only those revisions that ask for a medication that [matches]. Looking for one
+     * that a change dropped, it ends there, where [dosesFrom] would go on without it forever.
+     */
+    fun dosesAskingForAny(from: LocalDateTime, matches: (MedicationGroupMedication) -> Boolean): Sequence<PlannedDose> =
+        dosesFrom(from) { revision -> revision.medications.any(matches) }
+
+    private fun dosesFrom(from: LocalDateTime, of: (Revision) -> Boolean): Sequence<PlannedDose> =
+        revisions.asSequence().withIndex().filter { (_, revision) -> of(revision) }.flatMap { (index, revision) ->
             val start = revisions.getOrNull(index - 1)?.until?.let { tookOverAt -> maxOf(from, tookOverAt) } ?: from
-            if (revision.until?.isAfter(start) == false) {
+            val end = listOfNotNull(revision.until, endsAt).minOrNull()
+            if (end?.isAfter(start) == false) {
                 emptySequence()
             } else {
-                revision.dosesFrom(start)
-                    .takeWhile { dose -> revision.until == null || dose.scheduledFor.isBefore(revision.until) }
+                revision.dosesFrom(start).takeWhile { dose -> end == null || dose.scheduledFor.isBefore(end) }
             }
         }
 
@@ -125,7 +136,7 @@ class PlanTimeline internal constructor(
         val ownMoment = at.atZone(zoneId).toInstant()
         val revision = revisionAt(at)
         // Past the archive cutoff, the last dose is before that.
-        val before = if (revision === revisions.last()) minOf(at, revision.until ?: at) else at
+        val before = minOf(at, endsAt ?: at)
         // The last two days first: a daily plan's is there, and it is asked for every record shown.
         // Then two rounds of the rhythm, as the silenced dose can be all of the last one.
         return sequenceOf(2L, 2 * revision.schedule.daysInARound() + 2).firstNotNullOfOrNull { days ->
@@ -140,15 +151,32 @@ class PlanTimeline internal constructor(
     }
 
     /** The dose time after [at], on the wall clock, as the schedule in force at [at] had it: see [previousDoseAt]. */
-    fun nextDoseAt(at: LocalDateTime): LocalDateTime? {
+    fun nextDoseAt(at: LocalDateTime): LocalDateTime? =
+        revisionAt(at).dosesFrom(at.plusNanos(1)).firstOrNull()?.scheduledFor?.takeIf(::isBeforeTheEnd)
+
+    /**
+     * When slot [scheduleTimeUuid] has its dose again after the one at [at], as the schedule in
+     * force at [at] had it, also when a change took the slot away since: a missed dose's reminder
+     * stays until then. Null for a slot that schedule doesn't have; the next dose for none.
+     */
+    fun slotAgainAt(scheduleTimeUuid: UUID?, at: LocalDateTime): LocalDateTime? {
+        if (scheduleTimeUuid == null) return nextDoseAt(at)
         val revision = revisionAt(at)
-        return revision.dosesFrom(at.plusNanos(1)).firstOrNull()?.scheduledFor
-            // A change doesn't take it away; archiving does.
-            ?.takeIf { doseAt -> revision !== revisions.last() || revision.until == null || doseAt.isBefore(revision.until) }
+        val time = revision.schedule.timeSlots.firstOrNull { slot -> slot.uuid == scheduleTimeUuid }?.time ?: return null
+        return revision.dosesFrom(at.plusNanos(1))
+            .firstOrNull { dose -> dose.scheduledFor.toLocalTime() == time }
+            ?.scheduledFor?.takeIf(::isBeforeTheEnd)
     }
 
-    private fun revisionAt(at: LocalDateTime): Revision =
-        revisions.firstOrNull { revision -> revision.until == null || at.isBefore(revision.until) } ?: revisions.last()
+    /** What the plan asks for at [at]. */
+    internal fun revisionAt(at: LocalDateTime): Revision = revisionsFrom(at).first()
+
+    /** What it asks for at [at], then what each pending change makes of it. */
+    internal fun revisionsFrom(at: LocalDateTime): List<Revision> =
+        revisions.dropWhile { revision -> revision.until?.isAfter(at) == false }
+
+    // A change doesn't take a dose's neighbor away; archiving does.
+    private fun isBeforeTheEnd(at: LocalDateTime): Boolean = endsAt == null || at.isBefore(endsAt)
 
     /** This revision's doses from [from] on, as if it were always in force. */
     private fun Revision.dosesFrom(from: LocalDateTime): Sequence<PlannedDose> {
@@ -180,12 +208,17 @@ val MedicationGroup.timeline: PlanTimeline
     get() = PlanTimeline(
         planUuid = uuid,
         revisions = earlierRevisions.map { earlier -> PlanTimeline.Revision(earlier.schedule, earlier.medications, earlier.until) } +
-            PlanTimeline.Revision(schedule, medications, until = archivedAtLocal),
+            PlanTimeline.Revision(schedule, medications, until = null),
+        endsAt = archivedAtLocal,
     )
 
 /** The doses of a schedule being edited, which has no plan yet: only their times mean anything. */
 internal fun MedicationGroupSchedule.draftTimeline(): PlanTimeline =
-    PlanTimeline(planUuid = UUID(0, 0), revisions = listOf(PlanTimeline.Revision(this, medications = emptyList(), until = null)))
+    PlanTimeline(
+        planUuid = UUID(0, 0),
+        revisions = listOf(PlanTimeline.Revision(this, medications = emptyList(), until = null)),
+        endsAt = null,
+    )
 
 /**
  * Whether medication day [day] is one of this schedule's, on or after its start. Its doses, one

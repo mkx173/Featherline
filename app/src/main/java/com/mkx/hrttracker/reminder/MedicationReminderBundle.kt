@@ -166,18 +166,12 @@ internal fun remainingMedicationReminderBundle(
 
 /**
  * Whether the dose at [slot] has had its day at [now]: the plan's next dose at the same schedule
- * time has come (tomorrow's, for a daily plan). Its reminder on screen goes then, so missed
- * ones don't pile up. v1.4.2's snooze lifetime, the same bound.
+ * time has come (tomorrow's, for a daily plan), or would have if a change hadn't taken that time
+ * away. Its reminder on screen goes then, so missed ones don't pile up. v1.4.2's snooze lifetime,
+ * the same bound.
  */
 internal fun MedicationGroup.doseLifetimeEnded(slot: MedicationReminderSlot, now: LocalDateTime): Boolean =
-    // Up to now only: the doses never end for an active plan, and a slot whose schedule
-    // time an edit removed never comes again.
-    timeline.dosesFrom(slot.scheduledAt)
-        .takeWhile { dose -> !dose.scheduledFor.isAfter(now) }
-        .any { dose ->
-            dose.scheduledFor.isAfter(slot.scheduledAt) &&
-                    (slot.scheduleTimeUuid == null || dose.scheduleTimeUuid == slot.scheduleTimeUuid)
-        }
+    timeline.slotAgainAt(slot.scheduleTimeUuid, slot.scheduledAt)?.isAfter(now) == false
 
 internal fun medicationReminderNotificationTag(slots: List<MedicationReminderSlot>): String {
     val sortedSlotValues = slots.map(MedicationReminderSlot::toStorageValue).sorted()

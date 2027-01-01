@@ -229,7 +229,8 @@ class PlanTimelineTest {
         var longLookbacks = 0
         repeat(3_000) {
             val plan = generatedPlan(random, base)
-            val revisions = plan.earlierRevisions + PlanRevision(plan.schedule, plan.medications, plan.archivedAtLocal ?: LocalDateTime.MAX)
+            val revisions = plan.earlierRevisions + PlanRevision(plan.schedule, plan.medications, LocalDateTime.MAX)
+            val end = plan.archivedAtLocal ?: LocalDateTime.MAX
 
             /** What [revision] has on the dates [from] through [through], in force or not. */
             fun count(revision: PlanRevision, from: LocalDate, through: LocalDate, beforeStart: Boolean = false): List<PlannedDose> {
@@ -253,7 +254,7 @@ class PlanTimelineTest {
             }
             fun planned(from: LocalDate, through: LocalDate) = revisions.flatMapIndexed { index, revision ->
                 count(revision, from, through).filter { dose ->
-                    dose.scheduledFor < revision.until && (index == 0 || dose.scheduledFor >= revisions[index - 1].until)
+                    dose.scheduledFor < minOf(revision.until, end) && (index == 0 || dose.scheduledFor >= revisions[index - 1].until)
                 }
             }
 
@@ -270,10 +271,10 @@ class PlanTimelineTest {
                 assertEquals(dose, timeline.doseNamed(dose.scheduleTimeUuid, dose.scheduledFor))
                 // The neighbors of a moment that needn't be a dose's, as its own schedule has them.
                 val at = dose.scheduledFor.plusMinutes(random.nextLong(-90, 90))
-                val inForce = revisions.firstOrNull { revision -> at < revision.until } ?: revisions.last()
+                val inForce = revisions.first { revision -> at < revision.until }
                 val around = count(inForce, maxOf(at.toLocalDate().minusDays(1_500), inForce.schedule.since), at.toLocalDate().plusDays(800))
                     .map(PlannedDose::scheduledFor)
-                    .filter { doseAt -> inForce !== revisions.last() || doseAt < inForce.until }
+                    .filter { doseAt -> doseAt < end }
                 val previous = around.lastOrNull { doseAt -> doseAt < at }
                 if (previous != null && previous < at.minusDays(90)) longLookbacks++
                 assertEquals("$plan $at", previous, timeline.previousDoseAt(at, ZoneOffset.UTC))
@@ -345,8 +346,8 @@ class PlanTimelineTest {
                 earlierRevisions = changes.mapIndexed { index, until ->
                     PlanRevision(schedule(), plan.medications.map { it.copy(count = index + 2) }, until)
                 },
-                archivedAtLocal = base.plusDays(random.nextLong(61, 90)).atTime(random.nextInt(24), 0).takeIf { random.nextInt(4) == 0 }
-                    ?: base.plusDays(random.nextLong(-30, 40)).atTime(random.nextInt(24), 0).takeIf { changes.isEmpty() && random.nextInt(4) == 0 },
+                // Before, between or after the changes.
+                archivedAtLocal = base.plusDays(random.nextLong(-30, 90)).atTime(random.nextInt(24), 0).takeIf { random.nextInt(3) == 0 },
             )
         }
     }

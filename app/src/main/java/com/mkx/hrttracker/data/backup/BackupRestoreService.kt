@@ -922,6 +922,19 @@ internal fun BackupSnapshot.toValidatedSnapshot(
     val scheduleTimeGroupByUuid = groupScheduleTimeEntities.associate { scheduleTime ->
         scheduleTime.uuid to scheduleTime.groupUuid
     }
+    // Two slots at one time are one dose, as the editor has it (PlanTimeline): kept as the first,
+    // from the earlier start, with the other's records. Only a hand-edited file holds them.
+    val keptSlotUuids = mutableMapOf<String, String>()
+    val mergedScheduleTimes = groupScheduleTimeEntities
+        .groupBy { slot -> Triple(slot.groupUuid, slot.hourOfDay, slot.minuteOfHour) }
+        .map { (_, slots) ->
+            slots.forEach { slot -> keptSlotUuids[slot.uuid] = slots.first().uuid }
+            slots.first().copy(
+                effectiveFromLocalIso = slots.minOf { slot -> LocalDateTime.parse(slot.effectiveFromLocalIso) }.toString(),
+            )
+        }
+    groupScheduleTimeEntities.clear()
+    groupScheduleTimeEntities += mergedScheduleTimes
     val logEntities = mutableListOf<MedicationLogEntryEntity>()
     val seenLogUuids = mutableSetOf<String>()
     val seenLogImportKeys = mutableSetOf<Pair<String, String>>()
@@ -1017,7 +1030,7 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 "medication log ${log.uuid}",
             ),
             sourceGroupUuid = sourceGroupUuid,
-            scheduleTimeUuid = resolvedScheduleTimeUuid,
+            scheduleTimeUuid = resolvedScheduleTimeUuid?.let(keptSlotUuids::getValue),
             appliedAtEpochMillis = log.appliedAtEpochMillis,
             appliedAtTimeZoneId = log.appliedAtTimeZoneId,
             scheduledForIso = scheduledForIso,
