@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Importing a file again after the phone’s time zone changed no longer counts every record as updated.
 - A medication or custom analyte whose name looks the same as an existing one is recognized as the same, also when its accents, kana marks, or Hangul are encoded differently, as in some pasted text. If you already have two such entries, one of them gets “(1)” after its name.
 - Adding an archived custom analyte again with its unit in another case, such as ng/dl for ng/dL, no longer makes later backups impossible to restore. Backups that already have this problem can now be restored.
+- Opening a record to edit it no longer shows Delete growing in next to Save as the sheet slides up, such as after logging a dose. The buttons of a removed patch no longer move as its sheet opens either.
 
 ## [1.5.1] - 2026-12-29
 

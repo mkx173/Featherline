@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,6 +42,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipDefaults
@@ -222,6 +224,7 @@ internal fun PatchSheet(
         isSaving = isSaving,
         bottomRow = { locked ->
             PatchSheetButtons(
+                isSheetOpen = sheetState.currentValue == SheetValue.Expanded,
                 status = savedStatus,
                 draft = status,
                 started = started,
@@ -615,6 +618,7 @@ private fun PatchRing(progress: Float, checked: Boolean) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PatchSheetButtons(
+    isSheetOpen: Boolean,
     status: PatchStatus,
     draft: PatchStatus,
     started: Boolean,
@@ -624,7 +628,8 @@ private fun PatchSheetButtons(
     onDelete: () -> Unit,
     onSave: () -> Unit,
 ) {
-    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    // The record lands as the sheet slides up: its buttons are just there, as HrtSheetButtons'.
+    val spec = if (isSheetOpen) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap()
     val restRow = patchSheetRow(status, unsaved = false, started = started)
     // Save, once it stands at the row's end, stays there when the draft turns another kind: only
     // the action leaves, and Delete takes its room.
