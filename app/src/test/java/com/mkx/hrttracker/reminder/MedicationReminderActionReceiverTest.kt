@@ -179,22 +179,36 @@ class MedicationReminderActionReceiverTest {
     }
 
     @Test
-    fun workThatIsNotStored_orNotInTime_saysSo() = runTest {
+    fun workThatCannotBeStored_saysSo() = runTest {
         awaitDatabase = { awaitCancellation() }
         logLater = { throw IOException("disk full") }
+
         logNow()
         advanceTimeBy(8_100L)
         runCurrent()
+
         coVerify(exactly = 1) { actionHandler.showSaveFailed() }
         verify(exactly = 1) { pendingResult.finish() }
+    }
 
-        logLater = { awaitCancellation() }
-        logNow()
-        // Before Android's 10 s are over.
-        advanceTimeBy(9_600L)
-        runCurrent()
-        coVerify(exactly = 2) { actionHandler.showSaveFailed() }
-        verify(exactly = 2) { pendingResult.finish() }
+    @Test
+    fun workNotKnownToBeStoredInTime_endsTheBroadcast_andSaysOnlyWhatItLearns() = runTest {
+        // WorkManager can have it by then: the failure toast came up, and the dose was logged.
+        awaitDatabase = { awaitCancellation() }
+        for (fails in listOf(false, true)) {
+            val stored = CompletableDeferred<Unit>()
+            logLater = { stored.await() }
+            logNow()
+            // Before Android's 10 s are over.
+            advanceTimeBy(9_600L)
+            runCurrent()
+            verify(exactly = if (fails) 2 else 1) { pendingResult.finish() }
+            coVerify(exactly = 0) { actionHandler.showSaveFailed() }
+
+            if (fails) stored.completeExceptionally(IOException("disk full")) else stored.complete(Unit)
+            runCurrent()
+            coVerify(exactly = if (fails) 1 else 0) { actionHandler.showSaveFailed() }
+        }
     }
 
     private val crypto = object : AnchorSnapshotCrypto {

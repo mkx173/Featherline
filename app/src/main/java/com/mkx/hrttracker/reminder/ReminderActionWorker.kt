@@ -21,8 +21,6 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.util.UUID
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 /**
  * A reminder's Log now or Confirm whose database didn't open within its broadcast
@@ -73,8 +71,6 @@ class ReminderActionWorker(
 
         private suspend fun enqueue(context: Context, key: String, input: Data) {
             val sealed = input.sealed(AndroidAnchorSnapshotCrypto())
-            // The caller may have given up while the key was read.
-            currentCoroutineContext().ensureActive()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 // Hashed: a tag names the dose's time.
                 "reminder-action:${UUID.nameUUIDFromBytes(key.toByteArray())}",

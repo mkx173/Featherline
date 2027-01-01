@@ -8,7 +8,6 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import dagger.hilt.android.AndroidEntryPoint
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -54,7 +53,7 @@ class MedicationReminderActionReceiver : BroadcastReceiver() {
                 runCatching {
                     // As Log now: the database may take longer to open than the broadcast lasts.
                     if (withTimeoutOrNull(-deadline.elapsedNow()) { databaseHolder.get() } == null) {
-                        queueWithinBroadcast(appScope) {
+                        queueWithinBroadcast(appScope, actionHandler, diagnosticsLogger) {
                             ReminderActionWorker.confirmPatchRemoval(context, recordUuid, removedAt)
                         }
                         return@runCatching
@@ -158,7 +157,7 @@ internal fun handleReminderAction(
                     // then goes on as background work.
                     if (withTimeoutOrNull(-deadline.elapsedNow()) { awaitDatabase() } == null) {
                         diagnosticsLogger.warning(TAG, "reminder_action_receiver_log_later slots=${slots.size}")
-                        queueWithinBroadcast(appScope, logLater)
+                        queueWithinBroadcast(appScope, actionHandler, diagnosticsLogger, logLater)
                         return@runCatching
                     }
                     actionHandler.logNow(
@@ -210,18 +209,24 @@ internal fun handleReminderAction(
 }
 
 /**
- * [queue] in what is left of the broadcast past [HANDLE_BUDGET_MS], and only then may it end: the
- * app can go as soon as it has, with work not stored yet. Throws when it isn't stored in time. In
- * [appScope], as the wait for a key that is slow to read can't be cut short.
+ * Hands the action to background work with [queue], and holds the broadcast until that is stored,
+ * for at most [QUEUE_BUDGET_MS] past [HANDLE_BUDGET_MS]: the app can go as soon as it ends. Past
+ * that the work may be stored already, so the wait goes on in [appScope] without the broadcast, and
+ * only a failure it then learns of is shown. Until the action is done, its reminder stays.
  */
-private suspend fun queueWithinBroadcast(appScope: CoroutineScope, queue: suspend () -> Unit) {
-    val queued = appScope.async { runCatching { queue() } }
-    val result = withTimeoutOrNull(QUEUE_BUDGET_MS) { queued.await() }
-    if (result == null) {
-        queued.cancel()
-        throw IOException("reminder action not queued in time")
+private suspend fun queueWithinBroadcast(
+    appScope: CoroutineScope,
+    actionHandler: MedicationReminderActionHandler,
+    diagnosticsLogger: AppDiagnosticsLogger,
+    queue: suspend () -> Unit,
+) {
+    val queued = appScope.launch {
+        runCatching { queue() }.onFailure { throwable ->
+            diagnosticsLogger.warning(TAG, "reminder_action_queue_failed", throwable)
+            actionHandler.showSaveFailed()
+        }
     }
-    result.getOrThrow()
+    withTimeoutOrNull(QUEUE_BUDGET_MS) { queued.join() }
 }
 
 private const val TAG = "MedicationReminderActionReceiver"
