@@ -562,4 +562,41 @@ class WeightSheetTest {
         composeRule.waitForIdle()
         assertEquals(1, dismissals)
     }
+
+    // A first weight turns Cancel into Clear and adds its date: not in a sheet about to close.
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test
+    fun theSavedWeightArrivingDuringTheSave_changesNothingInTheSheet_untilTheSaveFails() {
+        val write = CompletableDeferred<Boolean>()
+        var profile by mutableStateOf(weight(null))
+        composeRule.setContent {
+            WeightSheet(
+                profile = profile,
+                syncEnabled = false,
+                healthConnect = access,
+                isSyncing = false,
+                readingProblem = null,
+                isInProgress = false,
+                onSave = { _, _ -> write.await() },
+                onClear = { true },
+                onSyncEnable = {},
+                onSyncDisable = {},
+                onSyncNow = {},
+                onDismissRequest = {},
+                healthConnectDenial = remember { AccessDenial() },
+            )
+        }
+        composeRule.onNode(hasSetTextAction()).performTextInput("70")
+        composeRule.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        profile = weight(70.0, Instant.parse("2026-10-14T07:12:00Z"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Cancel").assertExists()
+        composeRule.onNodeWithText("Clear").assertDoesNotExist()
+        composeRule.onNodeWithText("recorded", substring = true).assertDoesNotExist()
+
+        write.complete(false)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Clear").assertExists()
+    }
 }

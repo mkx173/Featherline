@@ -207,6 +207,9 @@ internal fun WeightSheet(
     val close = { hideBottomSheet(scope, sheetState, onDismissRequest) }
     val save = rememberSheetSave(close)
     val isSaving = isInProgress || save.isSaving
+    // As it was when the save began: the saved weight would change the sheet as it closes.
+    var shownProfile by remember { mutableStateOf(profile) }
+    if (!save.isSaving) shownProfile = profile
     HrtSheetScaffold(
         // The content draws its own title and buttons.
         title = null,
@@ -218,7 +221,7 @@ internal fun WeightSheet(
         isSaving = isSaving,
     ) {
         WeightSheetContent(
-            profile = profile,
+            profile = shownProfile,
             syncEnabled = syncEnabled,
             healthConnect = healthConnect,
             isSyncing = isSyncing,
