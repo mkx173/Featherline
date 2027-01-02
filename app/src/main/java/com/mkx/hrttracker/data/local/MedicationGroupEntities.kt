@@ -133,6 +133,9 @@ data class MedicationGroupRevisionEntity(
     val scheduleSinceEpochDay: Long,
     /** As "1,4", Monday to Sunday 1 to 7; empty for a daily schedule. */
     val weeklyDays: String,
+    /** Added in v20 (MIGRATION_19_20): until then a plan with a revision couldn't change it. */
+    @ColumnInfo(defaultValue = "0")
+    val dayEndsAtFourAm: Boolean = false,
 )
 
 /** One of a revision's items, as [MedicationGroupItemEntity] had it: an item keeps its ID across revisions. */

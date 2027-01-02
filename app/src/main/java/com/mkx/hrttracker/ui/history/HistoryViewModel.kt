@@ -353,7 +353,7 @@ private fun buildHistoryUiState(
     }
     val earliestEntryMonth = entryMonths.minOrNull()
     // `since` is already a medication day in the plan's own ending.
-    val earliestGroupMonth = calendarGroups.minOfOrNull { group -> YearMonth.from(group.schedule.since) }
+    val earliestGroupMonth = calendarGroups.minOfOrNull { group -> YearMonth.from(group.firstSchedule.since) }
     val selectedMonth = selectedDay?.let(YearMonth::from)
     val navigationStartMonth = listOfNotNull(earliestEntryMonth, earliestGroupMonth)
         .minOrNull()

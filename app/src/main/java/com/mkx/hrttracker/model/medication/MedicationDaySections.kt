@@ -111,9 +111,10 @@ private fun buildSingleEndingDaySections(
     clockNow: Instant,
 ): MedicationDaySections {
     val today = medicationDay(now, boundary)
-    val todaySchedule = source.scheduleFor(date = today, now = now, zoneId = zoneId, groupsByUuid = groupsByUuid, clockNow = clockNow)
+    val todaySchedule = source.scheduleFor(boundary = boundary, date = today, now = now, zoneId = zoneId, groupsByUuid = groupsByUuid, clockNow = clockNow)
     val lastNight = if (boundary.isLastNightVisible(now)) {
         source.scheduleFor(
+            boundary = boundary,
             date = boundary.lastNightMedicationDay(now),
             now = now,
             zoneId = zoneId,
@@ -125,6 +126,7 @@ private fun buildSingleEndingDaySections(
     }
     val comingUp = if (boundary.isComingUpVisible(now)) {
         comingUpSource.scheduleFor(
+            boundary = boundary,
             date = boundary.comingUpMedicationDay(now),
             now = now,
             zoneId = zoneId,
@@ -144,13 +146,19 @@ private fun buildSingleEndingDaySections(
     )
 }
 
-/** The plans ending at [boundary], with their records; records not from a plan go with midnight. */
+/**
+ * The plans with days ending at [boundary], also before a change, with the records of those days;
+ * records not from a plan go with midnight. Such a plan is in both: [scheduleFor] takes its doses of
+ * the other ending out.
+ */
 private fun MedicationDaySectionSource.partitionedTo(
     boundary: MedicationDayBoundary,
     groupsByUuid: Map<UUID, MedicationGroup>,
 ): MedicationDaySectionSource {
     return copy(
-        groups = groups.filter { group -> group.schedule.dayBoundary == boundary },
+        groups = groups.filter { group ->
+            group.schedule.dayBoundary == boundary || group.earlierRevisions.any { earlier -> earlier.schedule.dayBoundary == boundary }
+        },
         entries = entries.filter { entry -> entry.dayBoundary(groupsByUuid) == boundary },
     )
 }
@@ -178,6 +186,7 @@ private fun merged(date: LocalDate, schedules: List<PlanDaySchedule>): PlanDaySc
 )
 
 private fun MedicationDaySectionSource.scheduleFor(
+    boundary: MedicationDayBoundary,
     date: LocalDate,
     now: LocalDateTime,
     zoneId: ZoneId,
@@ -193,7 +202,9 @@ private fun MedicationDaySectionSource.scheduleFor(
     unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
     groupsByUuid = groupsByUuid,
     clockNow = clockNow,
-)
+).let { schedule ->
+    schedule.copy(scheduledEntries = schedule.scheduledEntries.filter { entry -> entry.dayBoundary == boundary })
+}
 
 private fun PlanDaySchedule.filteredToLastNight(
     boundary: MedicationDayBoundary,

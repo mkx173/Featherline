@@ -23,7 +23,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
@@ -164,7 +163,7 @@ class MedicationDayE2eTest {
     }
 
     @Test
-    fun planEditorTurnsNightOwlOnSurvivesRelaunchAndLocksOnceThePlanHasRecords() {
+    fun planEditorTurnsNightOwlOnSurvivesRelaunchAndOffFromNowOnOnceThePlanHasRecords() {
         val medicine = medicine("Editor dose")
         group(medicine, listOf(LocalTime.of(1, 0)), name = "Editor plan")
         openPlanEditor("Editor plan")
@@ -185,20 +184,24 @@ class MedicationDayE2eTest {
         log(medicine, day.plusDays(1).atTime(1, 0), plan, day.plusDays(1).atTime(1, 0))
         openPlanEditor("Editor plan")
         awaitText(text(R.string.settings_medication_day_ends_at_four_am))
-        // Locked: the row no longer turns it off, and its switch stays on but disabled.
+        // With a record its start is locked, and night owl isn't.
         val nightOwlSwitch = isToggleable() and hasParent(hasText(text(R.string.settings_medication_day_ends_at_four_am)))
         await {
-            compose.onAllNodes(nightOwlRow and isEnabled()).fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodes(nightOwlSwitch and isOn() and isNotEnabled()).fetchSemanticsNodes().size == 1
+            compose.onAllNodes(hasContentDescription(text(R.string.group_locked_banner))).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodes(nightOwlSwitch and isOn() and isEnabled()).fetchSemanticsNodes().size == 1
         }
+        compose.onNode(nightOwlRow).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
 
-        // Weekly from now on: the same plan, with what it asked for until now.
+        // Weekly, and with days that end at midnight, from now on: the same plan, with what it asked for until now.
         compose.onNode(hasText(text(R.string.group_schedule_weekly)) and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         await { io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.earlierRevisions.size == 1 }
         val changed = io { entryPoint.medicationGroupRepository().getGroups() }.single()
         assertEquals(plan.uuid, changed.uuid)
-        assertEquals(nightOwl, changed.schedule.dayBoundary)
+        assertEquals(
+            listOf(nightOwl, MedicationDayBoundary.Midnight),
+            listOf(changed.earlierRevisions.single().schedule, changed.schedule).map { schedule -> schedule.dayBoundary },
+        )
 
         // The record is still on the evening's date, and the plan's start as it was entered.
         history()

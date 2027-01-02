@@ -27,7 +27,7 @@ import com.mkx.hrttracker.shared.toNfc
         TrackedDateEntity::class,
         NoteEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = true,
 )
 abstract class HrtTrackerDatabase : RoomDatabase() {
@@ -460,6 +460,19 @@ internal val MIGRATION_18_19: Migration = object : Migration(18, 19) {
                 PRIMARY KEY(`revisionUuid`, `uuid`),
                 FOREIGN KEY(`revisionUuid`) REFERENCES `medication_group_revisions`(`uuid`) ON UPDATE NO ACTION ON DELETE CASCADE
             )
+            """.trimIndent()
+        )
+    }
+}
+
+/** Each revision's own day ending. Until now every one had its plan's: a plan with records couldn't change it. */
+internal val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE medication_group_revisions ADD COLUMN dayEndsAtFourAm INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            """
+            UPDATE medication_group_revisions SET dayEndsAtFourAm =
+                (SELECT dayEndsAtFourAm FROM medication_groups WHERE uuid = medication_group_revisions.groupUuid)
             """.trimIndent()
         )
     }

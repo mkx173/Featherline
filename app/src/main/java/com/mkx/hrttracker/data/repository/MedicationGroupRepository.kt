@@ -18,7 +18,6 @@ import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
-import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.model.medication.cutoffAt
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
@@ -26,6 +25,8 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.PlanRevision
 import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.atStoredZone
+import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.medicationDayStart
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
@@ -201,13 +202,11 @@ class MedicationGroupRepository @Inject constructor(
         // On a repeated hour's second pass, that hour's end: the doses of its first pass are
         // behind the cutoff, so a logged one doesn't block the archive and a missed one stays.
         // After a skipped hour, its first dose still to come, which goes with the plan.
-        val cutoffNow = groupRow.toMedicationGroupModel(database.resolveMedicinesForGroups(listOf(groupRow)))
-            .timeline.cutoffAt(nowLocal, now, systemZone)
-        // The cutoff, the latest date and the record floor follow the plan's own day ending.
-        val boundary = MedicationDayBoundary.fromSwitch(groupRow.group.dayEndsAtFourAm)
-        val archiveCutoffLocal = archivedThroughDate
-            ?.let { date -> medicationDayStart(date.plusDays(1), boundary) }
-            ?: cutoffNow
+        val plan = groupRow.toMedicationGroupModel(database.resolveMedicinesForGroups(listOf(groupRow)))
+        val cutoffNow = plan.timeline.cutoffAt(nowLocal, now, systemZone)
+        // The cutoff, the latest date and the record floor follow the plan's own day ending, each
+        // the one in force then.
+        val archiveCutoffLocal = archivedThroughDate?.let(plan.timeline::endOf) ?: cutoffNow
         val archiveCutoffEpochMillis = if (archivedThroughDate != null) {
             archiveCutoffLocal.atZone(systemZone).toInstant().toEpochMilli()
         } else {
@@ -236,7 +235,7 @@ class MedicationGroupRepository @Inject constructor(
             // at most the start of today's medication day; "Now" covers today.
             // The UI clamps to yesterday, but the repository is the
             // authoritative invariant enforcer for non-UI callers.
-            val maxArchiveDate = medicationDay(nowLocal, boundary).minusDays(1)
+            val maxArchiveDate = medicationDay(nowLocal, plan.schedule.dayBoundary).minusDays(1)
             if (archivedThroughDate.isAfter(maxArchiveDate)) {
                 throw ArchiveDateAfterTodayException(
                     uuid = uuid,
@@ -248,18 +247,13 @@ class MedicationGroupRepository @Inject constructor(
             // wall-clock creation time: a backdated/backfilled plan can start
             // before the group row was created, and archiving through any day
             // from the start onward yields a valid (non-empty) plan window.
-            val scheduleSinceDate =
-                LocalDate.ofEpochDay(groupRow.group.scheduleSinceEpochDay)
+            val scheduleSinceDate = plan.firstSchedule.since
             val latestRecordedDoseDate = database.medicationLogDao()
                 .getEntriesForGroup(uuid.toString())
                 .maxOfOrNull { entry ->
-                    planCalendarDate(
-                        scheduledForIso = entry.scheduledForIso,
-                        appliedAtEpochMillis = entry.appliedAtEpochMillis,
-                        appliedAtTimeZoneId = entry.appliedAtTimeZoneId,
-                        boundary = boundary,
-                        zoneId = systemZone,
-                    )
+                    val at = entry.scheduledForIso?.let(LocalDateTime::parse)
+                        ?: atStoredZone(Instant.ofEpochMilli(entry.appliedAtEpochMillis), entry.appliedAtTimeZoneId, systemZone)
+                    medicationDay(at, plan.dayBoundaryAt(at))
                 }
             val minArchiveDate =
                 maxOf(scheduleSinceDate, latestRecordedDoseDate ?: scheduleSinceDate)
@@ -364,7 +358,7 @@ class MedicationGroupRepository @Inject constructor(
                         notificationsEnabled = notificationsEnabled,
                         scheduleType = schedule.type.name,
                         scheduleInterval = schedule.interval,
-                        scheduleSinceEpochDay = schedule.since.toEpochDay(),
+                        scheduleSinceEpochDay = ((changedPlan ?: planWithPast)?.schedule?.since ?: schedule.since).toEpochDay(),
                         createdAtEpochMillis = createdAtEpochMillis,
                         updatedAtEpochMillis = nowEpochMillis,
                         archivedAtEpochMillis = existingGroupRow?.archivedAtEpochMillis,
@@ -536,7 +530,7 @@ enum class SaveRefusal {
     /** The plan was deleted while it was being edited. */
     GROUP_DELETED,
 
-    /** The change is to what a plan with records keeps, its start or day ending, or the plan is archived. */
+    /** The change is to what a plan with records keeps, its start, or the plan is archived. */
     LOCKED,
 
     /** The plan's doses can't change while one not due yet is logged. */
@@ -577,14 +571,13 @@ data class MedicationGroupScheduleInput(
     },
     /** The first moment a slot can fall on; null starts with the whole of [since]. */
     val startAt: LocalDateTime? = null,
-    /** It can't change once the plan has records ([saveRefusal]). */
     val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
 )
 
 /**
  * Why saving [schedule] and [medications] over the plan [saved] is refused, or null when it may be.
  * An archived one doesn't change at all.
- * A plan with a past ([keepsPast]) keeps its start and its day ending, and its doses can't change
+ * A plan with a past ([keepsPast]) keeps its start, and its doses can't change
  * while one not due yet is logged ([loggedDoseTimes]): it would be a record of a dose that the plan
  * no longer asks for as it did. Editing ([isEditing]) a plan with no [saved]
  * is editing one deleted since.
@@ -604,7 +597,7 @@ internal fun saveRefusal(
     saved.archivedAt != null -> SaveRefusal.LOCKED
     !saved.keepsPast(hasRecords) -> null
     // The editor locks these, so only a record that came as it saved gets here.
-    !saved.schedule.areDaysKeptBy(schedule) -> SaveRefusal.LOCKED
+    !saved.keepsStart(schedule) -> SaveRefusal.LOCKED
     !saved.isChangedBy(schedule, medications) -> null
     loggedDoseTimes.any { doseAt -> !doseAt.isBefore(now) } -> SaveRefusal.DOSE_LOGGED_AHEAD
     else -> null
@@ -658,9 +651,9 @@ private fun MedicationGroup.replacesTheLastChangeOf(
     now: LocalDateTime,
 ): Boolean {
     val changedAt = plan.earlierRevisions.lastOrNull()?.until ?: return false
-    val boundary = schedule.dayBoundary
     val before = plan.timeline
-    return medicationDay(changedAt, boundary) == medicationDay(now, boundary) &&
+    // By the day ending before this change too: at 00:30 a day that ended at midnight is over.
+    return listOf(plan.schedule.dayBoundary, schedule.dayBoundary).all { medicationDay(changedAt, it) == medicationDay(now, it) } &&
             before.dosesBetween(changedAt, now).none() &&
             timeline.dosesBetween(changedAt, now).none() &&
             loggedDoseTimes.none(before::isOfLatestRevision)
@@ -686,10 +679,29 @@ private fun MedicationGroupSchedule.changedBy(input: MedicationGroupScheduleInpu
     return copy(
         type = input.type,
         interval = input.interval,
+        since = since.plusDays(daysCountedOnBy(input)),
         weeklyDaysOfWeek = input.weeklyDaysOfWeek,
         times = slots.map(MedicationGroupScheduleTime::time),
+        dayBoundary = input.dayBoundary,
         timeSlots = slots,
     )
+}
+
+/**
+ * How many days later [input]'s rhythm counts from, when it changes the day ending and that alone
+ * would put every dose on another day. 00:30 of Dec 3 is the night of Dec 2 to a night owl: every
+ * 2 days from Dec 1 it would come next on Dec 4, a day after the last, and nobody can move a locked
+ * start to set that right. Only when the days ending at midnight have no dose but in the small
+ * hours: with one in the evening too, its days stay. A weekly plan's weekdays are the user's own, so
+ * its weeks move only along with them.
+ */
+private fun MedicationGroupSchedule.daysCountedOnBy(input: MedicationGroupScheduleInput): Long {
+    if (input.dayBoundary == dayBoundary || input.type != type) return 0
+    val endsAtMidnight = if (dayBoundary.endsAtFourAm) input.timeSlots.map { it.time } else timeSlots.map { it.time }
+    if (!endsAtMidnight.all(MedicationDayBoundary.FourAm::isPastMidnight)) return 0
+    val days = if (input.dayBoundary.endsAtFourAm) -1L else 1L
+    val movesWeekdays = input.weeklyDaysOfWeek == weeklyDaysOfWeek.mapTo(mutableSetOf()) { day -> day.plus(days) }
+    return if (type == MedicationGroupScheduleType.DAILY || movesWeekdays) days else 0
 }
 
 /** Whether a save of [medications] leaves the plan's own as they are. */
@@ -712,9 +724,10 @@ private fun MedicationGroup.keepsItem(medication: MedicationGroupMedicationInput
             )
 }
 
-/** Whether a save of [input] leaves the plan's doses where they are; its start and day ending can't change. */
+/** Whether a save of [input] leaves the plan's doses where they are; its start can't change. */
 internal fun MedicationGroupSchedule.isKeptBy(input: MedicationGroupScheduleInput): Boolean =
     input.type == type &&
+            input.dayBoundary == dayBoundary &&
             input.interval.coerceAtLeast(1) == interval.coerceAtLeast(1) &&
             input.timeSlots.map { slot -> slot.time.withSecond(0).withNano(0) }.sorted() ==
             timeSlots.map(MedicationGroupScheduleTime::time).sorted() &&
@@ -723,11 +736,12 @@ internal fun MedicationGroupSchedule.isKeptBy(input: MedicationGroupScheduleInpu
                     weeklyDaysOfWeek.isEmpty() ||
                     input.weeklyDaysOfWeek == weeklyDaysOfWeek)
 
-/** Whether [input] starts when the plan does, with days that end as its do. */
-private fun MedicationGroupSchedule.areDaysKeptBy(input: MedicationGroupScheduleInput): Boolean {
-    val firstDayStart = medicationDayStart(since, dayBoundary)
+/** Whether [input] starts when the plan does, whichever day ending either has: a whole first day is one under both. */
+private fun MedicationGroup.keepsStart(input: MedicationGroupScheduleInput): Boolean {
+    val start = firstSchedule
+    val firstDayStart = medicationDayStart(start.since, maxOf(start.dayBoundary, input.dayBoundary))
     fun startOf(startAt: LocalDateTime?) = maxOf(startAt ?: firstDayStart, firstDayStart)
-    return input.dayBoundary == dayBoundary && input.since == since && startOf(input.startAt) == startOf(pickedStartAt)
+    return input.since == start.since && startOf(input.startAt) == startOf(start.pickedStartAt)
 }
 
 /**

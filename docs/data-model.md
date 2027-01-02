@@ -13,7 +13,7 @@ format used for manual backups, and the plain JSON export, see
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
   is the Room database at schema version 19. It declares 16 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
-  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag, v17 turns names into Unicode NFC, v18 records whose end an imported patch has, v19 keeps a plan's earlier revisions) is committed under `app/schemas` and
+  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag, v17 turns names into Unicode NFC, v18 records whose end an imported patch has, v19 keeps a plan's earlier revisions, v20 gives each its own day ending) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
   validation.
 - [`DatabaseHolder`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabaseHolder.kt)
@@ -184,7 +184,8 @@ a reminder schedule. Stores `name`,
 `colorKey`, `notificationsEnabled`, schedule type / interval / weekly
 anchor, `includePastScheduledSlots`, and `dayEndsAtFourAm` (the plan's
 own day ending: false ends its day at midnight, true at 04:00 for night
-owl; it can't change once the plan has records or is archived). Soft-deleted via
+owl; on a plan with records a change of it applies from then on, as any other
+change does). Soft-deleted via
 `archivedAtEpochMillis` and `archivedAtLocalIso` (both null while
 active); the archived-at timestamp also acts as the plan's
 slot-generation end cutoff, and is user-selectable — it may be
@@ -248,13 +249,13 @@ concrete occurrences.
 Defined in [`MedicationGroupEntities.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/MedicationGroupEntities.kt).
 Annotated `@Entity(tableName = "medication_group_revisions")` — what a plan
 asked for until `untilLocalIso`, when a change took over, in the order of
-`position`. The plan's own rows always hold the latest. Its items and slots
+`position`, with the day ending it had (`dayEndsAtFourAm`, v20). The plan's own rows always hold the latest. Its items and slots
 are in `medication_group_revision_items` and
 `medication_group_revision_schedule_times`, each the plan's row as it was
 with the `revisionUuid` before it: a slot and an item keep their UUIDs
 across revisions, so those repeat here. All cascade from the group.
 
-A plan gets one when a change to its days, times or medications is saved and
+A plan gets one when a change to its days, times, day ending or medications is saved and
 it has records or a revision already (`MedicationGroupRepository.saveGroup`).
 A name, color or reminders change makes none, and neither does a change to a
 plan with no records, which applies to all of it. A second change replaces
@@ -266,7 +267,14 @@ revisions back (`upsertGroupWithItems`).
 What doses follow is `PlanTimeline`'s to say, on the day of a change too:
 what was due before it stays as it was, a dose still to come moves to its
 slot's new time, and is overdue if that has passed, and a slot counts once a
-day. `activeGroupReferenceCount` doesn't count revisions: a medicine only
+day. A change of the day ending is a clean cut instead, as archiving the plan
+and making a copy would be: the doses before it stay on their days under the
+old ending, those from it on are the new one's, and a slot's on one side say
+nothing of its on the other. A record is of the day its dose had then
+(`MedicationGroup.dayBoundaryAt`). If every dose of the days ending at midnight is
+before 04:00, `scheduleSinceEpochDay` moves a day along with the ending, so an
+every-N-days plan's doses keep their times; the plan's start is read from its
+first revision (`firstSchedule`). `activeGroupReferenceCount` doesn't count revisions: a medicine only
 they ask for can be archived.
 
 ### `MedicationLogEntryEntity`
@@ -712,6 +720,8 @@ reset predates the public release, so this only affects users who
 side-loaded a pre-refactor build during development.
 `MIGRATION_18_19` adds the three revision tables, empty: a change to a plan
 with records was refused before them (`Migration18To19Test`).
+`MIGRATION_19_20` gives each revision its own `dayEndsAtFourAm`, its plan's for
+those already there (`Migration19To20Test`).
 
 Cross-version compatibility for exports is the responsibility of the
 [backup format](backup-format.md), not of Room migrations alone. The

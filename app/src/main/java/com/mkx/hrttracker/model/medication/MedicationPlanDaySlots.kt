@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.model.medication
 
 import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.appliedAtAsLocalDateTime
 import com.mkx.hrttracker.util.atStoredZone
 import com.mkx.hrttracker.util.medicationDay
 import java.time.Instant
@@ -9,9 +10,15 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
 
-/** The day ending a record follows: its plan's, or midnight for a record not from a plan. */
+/** The day ending a record follows: its plan's at its dose, or midnight for a record not from a plan. */
 internal fun MedicationLogEntry.dayBoundary(groupsByUuid: Map<UUID, MedicationGroup>): MedicationDayBoundary =
-    sourceGroupUuid?.let(groupsByUuid::get)?.schedule?.dayBoundary ?: MedicationDayBoundary.Midnight
+    sourceGroupUuid?.let(groupsByUuid::get)?.let(::dayBoundaryIn) ?: MedicationDayBoundary.Midnight
+
+/** The day ending this record of [plan] follows. */
+internal fun MedicationLogEntry.dayBoundaryIn(plan: MedicationGroup): MedicationDayBoundary =
+    if (plan.earlierRevisions.isEmpty()) plan.schedule.dayBoundary else {
+        plan.dayBoundaryAt(scheduledFor ?: appliedAtAsLocalDateTime(this))
+    }
 
 internal fun planCalendarDate(
     scheduledForIso: String?,

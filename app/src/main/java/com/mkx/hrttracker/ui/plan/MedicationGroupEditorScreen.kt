@@ -1563,8 +1563,8 @@ private fun MedicationGroupEditorScreenContent(
                             },
                             pastScheduleSelectorState = pastScheduleSelectorState,
                             onPastScheduleOptionSelected = onPastScheduleOptionSelected,
-                            enabled = !areFieldsRenderedLocked && !uiState.areDaysLocked,
-                            shapeLocked = areFieldsRenderedLocked || uiState.areDaysLocked,
+                            enabled = !areFieldsRenderedLocked && !uiState.isStartLocked,
+                            shapeLocked = areFieldsRenderedLocked || uiState.isStartLocked,
                             mergeLockedStart = uiState.isArchived || uiState.hasPast,
                             startLockReason = startLockReason,
                             onStartLockClick = { startLockReason?.let(onInfoMessage) },
@@ -1597,9 +1597,9 @@ private fun MedicationGroupEditorScreenContent(
                                 expandOptions = true,
                             )
                         }
-                        // Disabled, not hidden, once the plan has any record or is archived.
+                        // Disabled, not hidden, once the plan is archived.
                         val dayEndsAtFourAm = uiState.medicationDayBoundary.endsAtFourAm
-                        val dayBoundaryEnabled = !uiState.areDaysLocked
+                        val dayBoundaryEnabled = !areFieldsRenderedLocked
                         val dayEndingItem: @Composable (Int, Int) -> Unit = { index, count ->
                             PreferenceSegmentedListItem(
                                 title = stringResource(R.string.settings_medication_day_ends_at_four_am),

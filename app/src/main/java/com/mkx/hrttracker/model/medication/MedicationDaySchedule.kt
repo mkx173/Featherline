@@ -43,7 +43,7 @@ data class PlanDayScheduleEntry(
     val isMissing: Boolean = !isFulfilled,
     val isDueSoon: Boolean,
     val isPastDue: Boolean,
-    /** The row's own plan's day ending: its moon and day label follow it. */
+    /** The row's own plan's day ending at this dose: its moon and day label follow it. */
     val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
 ) {
     val hasOutsideScheduleWindowEntry: Boolean
@@ -156,7 +156,7 @@ fun buildPlanDaySchedule(
                     isMissing = signature in status.missing,
                     isDueSoon = !isFulfilled && isDueSoonSlot,
                     isPastDue = !isFulfilled && isPastDue(slotDateTime, now, zoneId, clockNow),
-                    dayBoundary = group.schedule.dayBoundary,
+                    dayBoundary = group.dayBoundaryAt(slotDateTime),
                 )
             }
         }

@@ -34,13 +34,17 @@ class SnapshotJsonFixturesTest {
         val changed = fullSnapshot().let { snapshot ->
             snapshot.copy(
                 medicationGroups = snapshot.medicationGroups.map { plan ->
-                    plan.copy(earlierRevisions = listOf(BackupPlanRevisionSnapshot("2026-05-01T12:00", plan.schedule, plan.medications)))
+                    plan.copy(earlierRevisions = listOf(BackupPlanRevisionSnapshot("2026-05-01T12:00", plan.schedule, plan.medications, dayEndsAtFourAm = true)))
                 },
             )
         }
         val json = BackupSnapshotJsonCodec.encode(changed)
         assertTrue(""""earlierRevisions":[{"untilLocalIso":"2026-05-01T12:00","schedule":{""" in json)
+        assertTrue(""","dayEndsAtFourAm":true}]""" in json)
         assertEquals(changed, BackupSnapshotJsonCodec.decode(json))
+        // A revision from before it had its own says nothing of it.
+        val older = BackupSnapshotJsonCodec.decode(json.replace(""","dayEndsAtFourAm":true}]""", "}]"))
+        assertTrue(older!!.medicationGroups.all { plan -> plan.earlierRevisions.single().dayEndsAtFourAm == null })
     }
 
     @Test

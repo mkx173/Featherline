@@ -741,7 +741,7 @@ internal fun buildMainAntiandrogenCards(
                             isManualRow = false,
                             nextDoseAt = nextDose?.dose?.scheduledFor,
                             isNextDosePastDue = nextDose?.isPastDue == true,
-                            dayBoundary = group.schedule.dayBoundary,
+                            dayBoundary = nextDose?.let { due -> group.dayBoundaryAt(due.dose.scheduledFor) } ?: group.schedule.dayBoundary,
                         )
                     }
                 if (
@@ -1267,7 +1267,8 @@ internal fun buildMainUpcomingSection(
                     entries = entries,
                     zoneId = zoneId,
                 ).filterNot { entry ->
-                    shouldExcludeComingUpRows &&
+                    // A dose from before the plan's day ending changed is over, whatever its day's number.
+                    entry.dayBoundary != boundary || shouldExcludeComingUpRows &&
                         entry.scheduledFor.toLocalDate() == date &&
                         MedicationDayTimeRange.of(entry.scheduledFor.toLocalTime()) == boundary.comingUpTimeRange
                 }

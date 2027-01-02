@@ -209,23 +209,28 @@ class MedicationGroupEditorMedicationDayTest {
     }
 
     @Test
-    fun nightOwlIsLockedBeforeRecordsLoadAndWithAnyRecord() = runTest {
+    fun nightOwlChangesBeforeRecordsLoadAndWithAnyRecord_theStartDoesNot() = runTest {
         every { medicationGroupRepository.getCachedGroup(groupUuid) } returns nightOwlGroup()
         every { medicationLogRepository.observeEntries() } returns flowOf(null)
         val loading = editingViewModel(now = LocalDateTime.of(2026, 10, 29, 12, 0))
         advanceUntilIdle()
-        assertTrue(loading.uiState.value.areDaysLocked)
+        assertTrue(loading.uiState.value.isStartLocked)
         loading.updateDayEndsAtFourAm(false)
-        assertEquals(MedicationDayBoundary.FourAm, loading.uiState.value.medicationDayBoundary)
+        assertEquals(MedicationDayBoundary.Midnight, loading.uiState.value.medicationDayBoundary)
 
         every { medicationLogRepository.observeEntries() } returns
                 flowOf(listOf(planRecord(LocalDateTime.of(2026, 10, 28, 22, 0))))
         val viewModel = editingViewModel(now = LocalDateTime.of(2026, 10, 29, 12, 0))
         advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.areDaysLocked)
+        assertTrue(viewModel.uiState.value.isStartLocked)
+        val start = viewModel.uiState.value.let { state -> state.sinceDate to state.scheduleStartAt(LocalDateTime.MIN) }
 
         viewModel.updateDayEndsAtFourAm(false)
-        assertEquals(MedicationDayBoundary.FourAm, viewModel.uiState.value.medicationDayBoundary)
+        assertEquals(MedicationDayBoundary.Midnight, viewModel.uiState.value.medicationDayBoundary)
+        advanceUntilIdle()
+        assertTrue(viewModel.hasUnsavedChanges.value)
+        // The locked start reads as before, by the ending it began with.
+        assertEquals(start, viewModel.uiState.value.let { state -> state.sinceDate to state.scheduleStartAt(LocalDateTime.MIN) })
     }
 
     @Test
@@ -397,7 +402,7 @@ class MedicationGroupEditorMedicationDayTest {
     }
 
     @Test
-    fun aRecordArrivingAfterTheTogglePutsItAndTheStartBack() = runTest {
+    fun aRecordArrivingAfterTheTogglePutsTheStartBack_andNightOwlAppliesFromNowOn() = runTest {
         val group = nightOwlGroup(dayBoundary = MedicationDayBoundary.Midnight)
         val entries = MutableStateFlow<List<MedicationLogEntry>?>(emptyList())
         every { medicationGroupRepository.getCachedGroup(groupUuid) } returns group
@@ -415,15 +420,16 @@ class MedicationGroupEditorMedicationDayTest {
         entries.value = listOf(planRecord(LocalDateTime.of(2026, 10, 19, 1, 0)))
         advanceUntilIdle()
 
-        // Both go back, and the save goes through: the record keeps its day.
+        // The start goes back, and the save goes through.
         val state = viewModel.uiState.value
-        assertEquals(MedicationDayBoundary.Midnight, state.medicationDayBoundary)
+        assertEquals(MedicationDayBoundary.FourAm, state.medicationDayBoundary)
         assertEquals(opened.sinceDate, state.sinceDate)
         assertEquals(ScheduleStart.WholeDay, state.scheduleStart)
         viewModel.saveGroup()
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isSaved)
-        assertEquals(MedicationDayBoundary.Midnight, savedSchedule.captured.dayBoundary)
+        assertEquals(MedicationDayBoundary.FourAm, savedSchedule.captured.dayBoundary)
+        assertEquals(group.schedule.since to group.schedule.since.atStartOfDay(), savedSchedule.captured.let { it.since to it.startAt })
     }
 
     @Test

@@ -98,6 +98,7 @@ private fun MedicationGroupRevisionWithItemsEntity.scheduleOf(group: MedicationG
             scheduleType = revision.scheduleType,
             scheduleInterval = revision.scheduleInterval,
             scheduleSinceEpochDay = revision.scheduleSinceEpochDay,
+            dayEndsAtFourAm = revision.dayEndsAtFourAm,
         ),
         items = emptyList(),
         scheduleTimes = scheduleTimes.map(MedicationGroupRevisionScheduleTimeEntity::scheduleTime),
@@ -119,6 +120,7 @@ internal fun MedicationGroupWithItemsEntity.asRevision(until: LocalDateTime): Me
         scheduleInterval = group.scheduleInterval,
         scheduleSinceEpochDay = group.scheduleSinceEpochDay,
         weeklyDays = weeklyDays.map(MedicationGroupWeeklyDayEntity::dayOfWeek),
+        dayEndsAtFourAm = group.dayEndsAtFourAm,
         items = items,
         scheduleTimes = scheduleTimes,
     )
@@ -131,6 +133,7 @@ internal fun revisionEntity(
     scheduleInterval: Int,
     scheduleSinceEpochDay: Long,
     weeklyDays: List<Int>,
+    dayEndsAtFourAm: Boolean,
     items: List<MedicationGroupItemEntity>,
     scheduleTimes: List<MedicationGroupScheduleTimeEntity>,
 ): MedicationGroupRevisionWithItemsEntity {
@@ -145,6 +148,7 @@ internal fun revisionEntity(
             scheduleInterval = scheduleInterval,
             scheduleSinceEpochDay = scheduleSinceEpochDay,
             weeklyDays = weeklyDays.sorted().joinToString(","),
+            dayEndsAtFourAm = dayEndsAtFourAm,
         ),
         items = items.map { item -> MedicationGroupRevisionItemEntity(revisionUuid, item) },
         scheduleTimes = scheduleTimes.map { time -> MedicationGroupRevisionScheduleTimeEntity(revisionUuid, time) },

@@ -416,7 +416,7 @@ class MedicationGroupEditorRecordLockTest {
         val again = editor(groupUuid)
         assertEquals(since, again.uiState.value.sinceDate)
         assertEquals(ScheduleStart.WholeDay, again.uiState.value.scheduleStart)
-        assertTrue(again.uiState.value.areDaysLocked)
+        assertTrue(again.uiState.value.isStartLocked)
         assertFalse(again.hasUnsavedChanges.value)
         again.updateGroupName("Evenings")
         again.saveGroup()
@@ -816,7 +816,8 @@ class MedicationGroupEditorRecordLockTest {
             assertEquals(2, revisions(groupUuid))
             assertEquals(since, plan.schedule.since)
             assertEquals(since.atTime(9, 30), plan.schedule.pickedStartAt)
-            assertEquals(MedicationDayBoundary.Midnight, plan.schedule.dayBoundary)
+            // Night owl is no part of the start: turned on, it is on from now.
+            assertEquals(MedicationDayBoundary.Midnight to MedicationDayBoundary.FourAm, plan.earlierRevisions.single().schedule.dayBoundary to plan.schedule.dayBoundary)
             // Every 2 days from Nov 1: today, Nov 8, isn't one; the added 21:00 comes with tomorrow's.
             assertEquals(
                 listOf(1, 3, 5, 7).map { LocalDate.of(2026, 11, it).atTime(20, 0) } +
@@ -826,7 +827,87 @@ class MedicationGroupEditorRecordLockTest {
             // The records gone, the plan still has its earlier part, so its start stays.
             room.medicationLogDao().deleteAllEntries()
             observeRecords()
-            assertTrue(editor(groupUuid).uiState.value.areDaysLocked)
+            assertTrue(editor(groupUuid).uiState.value.isStartLocked)
+        }
+    }
+
+    /** Every 2 days at 00:30: on or off from now, in the same plan, with its past, its start and its dose times as they were. */
+    @Test
+    fun nightOwlTurnedOnOrOffOnAPlanWithRecordsAppliesFromNowOn() = runTest(dispatcher) {
+        for (saved in MedicationDayBoundary.entries) for (startAt in listOf(medicationDayStart(since, saved), since.atTime(9, 30), since.atTime(2, 0))) {
+            // A picked start in a night owl's small hours is of the day before.
+            val isNightBefore = saved.endsAtFourAm && startAt.hour == 2
+            val groupUuid = createDailyPlan(
+                LocalTime.of(0, 30), interval = 2, startAt = startAt, dayBoundary = saved,
+                firstDay = if (isNightBefore) since.minusDays(1) else since,
+            )
+            val case = "$saved from $startAt"
+            val doses = doses(groupUuid, since, since.plusDays(30))
+            val record = logRecord(groupUuid, doses.first())
+            val past = pastDays(groupUuid)
+            val viewModel = editor(groupUuid)
+            val start = viewModel.uiState.value.let { listOf(it.sinceDate, it.scheduleStart, it.scheduleStartAt(now), it.effectiveFrom) }
+            viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
+            advanceUntilIdle()
+            assertTrue(case, viewModel.hasUnsavedChanges.value)
+            val shown = buildMedicationGroupEditorUpcomingOccurrences(viewModel.uiState.value, now)
+            viewModel.saveGroup()
+            advanceUntilIdle()
+
+            assertTrue(case, viewModel.uiState.value.isSaved)
+            val plan = latest(groupUuid)
+            assertEquals(case, listOf(saved, MedicationDayBoundary.fromSwitch(!saved.endsAtFourAm)), (plan.earlierRevisions.map { it.schedule } + plan.schedule).map { it.dayBoundary })
+            assertEquals(case, past, pastDays(groupUuid))
+            assertRecordOnItsDose(groupUuid, record)
+            assertEquals(case, doses, doses(groupUuid, since, since.plusDays(30)))
+            assertEquals(case, doses.filter { it > now }.take(shown.size), shown)
+            assertTrue(case, shown.isNotEmpty())
+
+            // Reopened it shows the start it had and nothing to save, and a new name moves no dose.
+            val again = editor(groupUuid)
+            assertEquals(case, start, again.uiState.value.let { listOf(it.sinceDate, it.scheduleStart, it.scheduleStartAt(now), it.effectiveFrom) })
+            assertFalse(case, again.hasUnsavedChanges.value)
+            again.updateGroupName("Nights")
+            again.saveGroup()
+            advanceUntilIdle()
+            assertTrue(case, again.uiState.value.isSaved)
+            assertEquals(case, plan.schedule to plan.earlierRevisions, latest(groupUuid).let { it.schedule to it.earlierRevisions })
+            assertEquals(case, doses, doses(groupUuid, since, since.plusDays(30)))
+        }
+    }
+
+    @Test
+    fun nightOwlWaitsForADoseLoggedAhead() = runTest(dispatcher) {
+        val groupUuid = createDailyPlan(LocalTime.of(20, 0))
+        logRecord(groupUuid, now.toLocalDate().atTime(20, 0))
+        val viewModel = editor(groupUuid)
+        viewModel.updateDayEndsAtFourAm(true)
+        viewModel.saveGroup()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isSaved)
+        assertEquals(1, revisions(groupUuid))
+    }
+
+    /** The dates the editor offers to archive through are the ones the repository takes, before the switch too. */
+    @Test
+    fun aSwitchedPlanArchivesThroughADayAsItEndedThen() = runTest(dispatcher) {
+        for (saved in MedicationDayBoundary.entries) {
+            val groupUuid = createDailyPlan(LocalTime.of(0, 30), LocalTime.of(22, 0), dayBoundary = saved)
+            // Nov 3's to a day ending at midnight, Nov 2's to a night owl.
+            logRecord(groupUuid, since.plusDays(2).atTime(0, 30))
+            editor(groupUuid).let { viewModel ->
+                viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
+                viewModel.saveGroup()
+                advanceUntilIdle()
+                assertTrue("$saved", viewModel.uiState.value.isSaved)
+            }
+            val later = now.plusDays(3)
+            val window = editor(groupUuid, FakeAppTimeSource(later)).uiState.value.archiveDateWindow
+            assertEquals("$saved", if (saved.endsAtFourAm) since.plusDays(1) else since.plusDays(2), window.minDate)
+            suspend fun archive(through: LocalDate) = repository.archiveGroup(groupUuid, archivedThroughDate = through, now = later.atZone(ZoneId.systemDefault()).toInstant())
+            assertTrue("$saved", runCatching { archive(window.minDate!!.minusDays(1)) }.exceptionOrNull() is ArchiveDateBeforeRecordedDoseException)
+            assertEquals("$saved", medicationDayStart(window.minDate!!.plusDays(1), saved), archive(window.minDate!!))
+            assertEquals("$saved", window.minDate, latest(groupUuid).timeline.dosesFrom(since.atStartOfDay()).last().medicationDay)
         }
     }
 
@@ -944,6 +1025,7 @@ class MedicationGroupEditorRecordLockTest {
         interval: Int = 1,
         startAt: LocalDateTime? = null,
         dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
+        firstDay: LocalDate = since,
         // A weekly plan on those days instead.
         weeklyOn: Set<DayOfWeek> = emptySet(),
         notificationsEnabled: Boolean = false,
@@ -961,7 +1043,7 @@ class MedicationGroupEditorRecordLockTest {
             schedule = MedicationGroupScheduleInput(
                 type = if (weeklyOn.isNotEmpty()) MedicationGroupScheduleType.WEEKLY else MedicationGroupScheduleType.DAILY,
                 interval = interval,
-                since = since,
+                since = firstDay,
                 weeklyDaysOfWeek = weeklyOn,
                 times = times.toList(),
                 startAt = startAt,

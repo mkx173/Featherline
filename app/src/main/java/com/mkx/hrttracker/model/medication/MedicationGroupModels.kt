@@ -33,7 +33,14 @@ data class MedicationGroup(
      * the latest. A slot keeps its ID across them. What doses follow from it, only [PlanTimeline] says.
      */
     val earlierRevisions: List<PlanRevision> = emptyList(),
-)
+) {
+    /** What it asked for first. The plan's start is read from here: a change leaves it, and can end its days at another time. */
+    val firstSchedule: MedicationGroupSchedule get() = earlierRevisions.firstOrNull()?.schedule ?: schedule
+
+    /** When the plan's days ended for what was due or taken at [at]: a change can end them at another time from then on. */
+    fun dayBoundaryAt(at: LocalDateTime): MedicationDayBoundary =
+        (earlierRevisions.firstOrNull { earlier -> at.isBefore(earlier.until) }?.schedule ?: schedule).dayBoundary
+}
 
 /** A plan's [schedule] and [medications] as they were until a change took over at [until]. */
 data class PlanRevision(
