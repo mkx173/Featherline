@@ -499,6 +499,7 @@ class BackupExportService @Inject constructor(
                     untilLocalIso = earlier.until.toString(),
                     schedule = earlier.schedule.toBackupSnapshot(),
                     medications = earlier.medications.map { medication -> medication.toBackupSnapshot() },
+                    dayEndsAtFourAm = earlier.schedule.dayBoundary.endsAtFourAm,
                 )
             },
         )

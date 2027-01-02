@@ -99,7 +99,7 @@ Coverage includes:
 
 | Area | Scenarios |
 | --- | --- |
-| Plan editor | Turning Night owl on for a plan, the saved ending surviving recreation and relaunch, and the toggle locking once the plan has a record, while a change to its dose is saved and leaves that record's evening as it was |
+| Plan editor | Turning Night owl on for a plan, the saved ending surviving recreation and relaunch, and turning it off again once the plan has a record, along with a change to its days: both apply from then on, and leave that record's evening as it was |
 | Boundaries | Default midnight; a night-owl plan's 00:00–03:59 doses on the evening and its 04:00 dose on the new day, next to a midnight plan; manual records on their calendar day at 03:59:59 and 04:00; fulfillment-window neighbours, stock runway and planned PK doses for a night-owl plan every 2 days |
 | Home and plans | Each plan's own ordering (a midnight plan's 01:00 first, a night-owl plan's last), the moon without a day offset, no duplicated context rows, quick-log confirmation, completion counts, weekly Monday 01:00 recurrence; at 00:30 the Tomorrow header without a date until 04:00, the antiandrogen due label and the Coming up title each following its own plan, and the Plan tab's evening showing the 02:00 dose as Planned and the untaken 22:00 as Missed |
 | History and Plan | A night-owl 01:00 record on the evening's date with the moon and no "(+1)" in History and in the Plan tab's selected day, manual versus linked records, records never rewritten, edit/delete, archive visibility, month/year transitions and stored entry timezone |

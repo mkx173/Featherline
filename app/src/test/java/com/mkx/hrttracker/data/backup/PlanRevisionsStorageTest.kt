@@ -348,15 +348,48 @@ class PlanRevisionsStorageTest {
         assertTrue(records.any { record -> before.single().schedule.timeSlots.none { it.uuid == record.scheduleTimeUuid } })
     }
 
+    /** Each revision keeps its own day ending; one in a file from before it had any has its plan's. */
+    @Test
+    fun eachRevisionsDayEndingIsRestored() = runBlocking {
+        for (first in MedicationDayBoundary.entries) {
+            val plan = create(first)
+            log(plan.uuid, since.atTime(8, 0), plan.slot(8))
+            val other = MedicationDayBoundary.fromSwitch(!first.endsAtFourAm)
+            save(plan.uuid, plan.slots(), count = 1, boundary = other)
+            save(plan.uuid, plan.slots(), count = 2, at = now.plusDays(1), boundary = other)
+            save(plan.uuid, plan.slots(), count = 2, at = now.plusDays(2), boundary = first)
+            val before = plans.getGroup(plan.uuid)!!
+            fun MedicationGroup.endings() = earlierRevisions.map { it.schedule.dayBoundary } + schedule.dayBoundary
+            assertEquals(listOf(first, other, other, first), before.endings())
+            assertEquals(listOf(before), cached(before))
+
+            val json = exportServiceFor(
+                listOf(medicine, this@PlanRevisionsStorageTest.other), records().filter { it.sourceGroupUuid == plan.uuid }, groups = listOf(before),
+            ).buildBackupSnapshotJson(instant(now))
+            suspend fun restored(json: String): MedicationGroup {
+                restoreService().restoreBackupBytes(crypto.encryptSnapshotJson(json, "password".toCharArray()), "password")
+                return plans.getGroup(plan.uuid)!!
+            }
+            assertEquals(before, restored(json))
+            // Only a revision writes it last in its object.
+            val older = json.replace(Regex(""","dayEndsAtFourAm":(true|false)\}"""), "}")
+            assertEquals(List(4) { first }, restored(older).endings())
+        }
+    }
+
     @Test
     fun homesCacheKeepsTheRevisions() = runBlocking {
         val plan = changedTwice()
+        assertEquals(listOf(plan), cached(plan))
+    }
+
+    private fun cached(plan: MedicationGroup): List<MedicationGroup> {
         val record = HomeSnapshotRecord(
             schemaVersion = 1, generation = 1L, generatedAtEpochMillis = 0L, anchorDateEpochDay = 0L, zoneId = "UTC",
             activeGroups = listOf(plan), scheduleEntries = emptyList(), antiandrogenHistoryEntries = emptyList(),
             userProfile = com.mkx.hrttracker.model.personalization.UserProfile(),
         )
-        assertEquals(listOf(plan), HomeSnapshotCodec.decode(HomeSnapshotCodec.encode(record)).activeGroups)
+        return HomeSnapshotCodec.decode(HomeSnapshotCodec.encode(record)).activeGroups
     }
 
     /** Saved over and over, the plan in the database is what the rules the editor previews with say. */
@@ -432,7 +465,8 @@ class PlanRevisionsStorageTest {
         assertEquals(0 to 1, room.medicineDao().activeGroupReferenceCount(other.uuid.toString()) to room.medicineDao().activeGroupReferenceCount(medicine.uuid.toString()))
     }
 
-    private suspend fun create(): MedicationGroup = plans.getGroup(save(null, mapOf(null to at(8), UUID.randomUUID() to at(20)), count = 1, at = since.atStartOfDay()))!!
+    private suspend fun create(boundary: MedicationDayBoundary = MedicationDayBoundary.Midnight): MedicationGroup =
+        plans.getGroup(save(null, mapOf(null to at(8), UUID.randomUUID() to at(20)), count = 1, at = since.atStartOfDay(), boundary = boundary))!!
 
     /**
      * The other medicine at 08:00 and 20:00; from [now] two of this one at 08:00 alone; from two
@@ -472,6 +506,7 @@ class PlanRevisionsStorageTest {
         at: LocalDateTime = now,
         name: String = "Plan",
         of: Medicine = medicine,
+        boundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
     ): UUID {
         for (each in listOf(medicine, other)) {
             if (room.medicineDao().getByUuid(each.uuid.toString()) == null) room.medicineDao().insert(each.toEntity())
@@ -480,7 +515,7 @@ class PlanRevisionsStorageTest {
             uuid = uuid,
             name = name,
             colorKey = MedicationGroupColorKey.ROSE,
-            schedule = schedule(slots),
+            schedule = schedule(slots).copy(dayBoundary = boundary),
             medications = listOf(
                 MedicationGroupMedicationInput(
                     uuid = uuid?.let { plans.getGroup(it)!!.medications.single().uuid },

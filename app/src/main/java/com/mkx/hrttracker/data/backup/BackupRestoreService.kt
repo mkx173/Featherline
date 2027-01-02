@@ -976,6 +976,7 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 scheduleInterval = earlier.schedule.interval,
                 scheduleSinceEpochDay = earlier.schedule.sinceEpochDay,
                 weeklyDays = earlierWeeklyDays,
+                dayEndsAtFourAm = earlier.dayEndsAtFourAm ?: group.dayEndsAtFourAm,
                 items = itemsOf(group, groupUuid, earlier.medications, isLatest = false),
                 scheduleTimes = slotsOf(group, groupUuid, earlier.schedule).onePerTime(),
             )

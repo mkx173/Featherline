@@ -23,7 +23,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
@@ -163,8 +162,37 @@ class MedicationDayE2eTest {
         }
     }
 
+    /** Every 2 days at 00:30 and 22:00: not both can keep their time, so it asks. The answer is what Preview lists and the plan keeps. */
     @Test
-    fun planEditorTurnsNightOwlOnSurvivesRelaunchAndLocksOnceThePlanHasRecords() {
+    fun theNextDoseAnsweredIsTheOneThePreviewShowsAndTheSaveKeeps() {
+        val medicine = medicine("Editor dose")
+        val night = LocalTime.of(0, 30)
+        val plan = group(medicine, listOf(night, LocalTime.of(22, 0)), interval = 2, name = "Every other day", since = day)
+        log(medicine, day.atTime(night), plan, day.atTime(night))
+        openPlanEditor("Every other day")
+        awaitText(text(R.string.settings_medication_day_ends_at_four_am))
+        await { compose.onAllNodes(hasContentDescription(text(R.string.group_locked_banner))).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText(text(R.string.settings_medication_day_ends_at_four_am)) and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        awaitText(text(R.string.group_night_owl_next_dose_title))
+        // It is the next morning, at 06:00. Tomorrow at 22:00 is planned and selected; today's is the other answer.
+        compose.onNode(hasText(text(R.string.plan_group_upcoming_today)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasText(text(R.string.group_night_owl_turn_on)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        await { compose.onAllNodes(hasText(text(R.string.group_night_owl_next_dose_title))).fetchSemanticsNodes().isEmpty() }
+        await { compose.onAllNodes(hasText(text(R.string.plan_group_upcoming_tonight))).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, compose.onAllNodes(hasText(text(R.string.plan_group_upcoming_tomorrow))).fetchSemanticsNodes().size)
+
+        compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        await { io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.earlierRevisions.size == 1 }
+        val saved = io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }
+        val today = day.plusDays(1)
+        assertEquals(
+            listOf(today.atTime(22, 0), today.plusDays(1).atTime(night), today.plusDays(2).atTime(22, 0)),
+            saved.timeline.dosesFrom(today.atTime(6, 0)).take(3).map { it.scheduledFor }.toList(),
+        )
+    }
+
+    @Test
+    fun planEditorTurnsNightOwlOnSurvivesRelaunchAndOffFromNowOnOnceThePlanHasRecords() {
         val medicine = medicine("Editor dose")
         group(medicine, listOf(LocalTime.of(1, 0)), name = "Editor plan")
         openPlanEditor("Editor plan")
@@ -185,20 +213,24 @@ class MedicationDayE2eTest {
         log(medicine, day.plusDays(1).atTime(1, 0), plan, day.plusDays(1).atTime(1, 0))
         openPlanEditor("Editor plan")
         awaitText(text(R.string.settings_medication_day_ends_at_four_am))
-        // Locked: the row no longer turns it off, and its switch stays on but disabled.
+        // With a record its start is locked, and night owl isn't.
         val nightOwlSwitch = isToggleable() and hasParent(hasText(text(R.string.settings_medication_day_ends_at_four_am)))
         await {
-            compose.onAllNodes(nightOwlRow and isEnabled()).fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodes(nightOwlSwitch and isOn() and isNotEnabled()).fetchSemanticsNodes().size == 1
+            compose.onAllNodes(hasContentDescription(text(R.string.group_locked_banner))).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodes(nightOwlSwitch and isOn() and isEnabled()).fetchSemanticsNodes().size == 1
         }
+        compose.onNode(nightOwlRow).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
 
-        // Weekly from now on: the same plan, with what it asked for until now.
+        // Weekly, and with days that end at midnight, from now on: the same plan, with what it asked for until now.
         compose.onNode(hasText(text(R.string.group_schedule_weekly)) and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         await { io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.earlierRevisions.size == 1 }
         val changed = io { entryPoint.medicationGroupRepository().getGroups() }.single()
         assertEquals(plan.uuid, changed.uuid)
-        assertEquals(nightOwl, changed.schedule.dayBoundary)
+        assertEquals(
+            listOf(nightOwl, MedicationDayBoundary.Midnight),
+            listOf(changed.earlierRevisions.single().schedule, changed.schedule).map { schedule -> schedule.dayBoundary },
+        )
 
         // The record is still on the evening's date, and the plan's start as it was entered.
         history()

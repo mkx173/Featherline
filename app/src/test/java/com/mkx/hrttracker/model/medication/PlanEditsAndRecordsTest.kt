@@ -11,12 +11,15 @@ import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
 import com.mkx.hrttracker.reminder.nextReminderAlert
 import com.mkx.hrttracker.ui.main.buildMainAntiandrogenCards
+import com.mkx.hrttracker.ui.main.buildMainUpcomingSection
 import com.mkx.hrttracker.ui.plan.buildPlanCalendarDayUiState
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.medicationDay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -31,6 +34,10 @@ import kotlin.random.Random
  * The examples in the tests beside this one are ones somebody thought of.
  */
 class PlanEditsAndRecordsTest {
+    /** A search for a dose that never comes fails here instead of hanging. */
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(120)
+
     private val zone = ZoneId.systemDefault()
 
     // No clock change near it.
@@ -71,6 +78,7 @@ class PlanEditsAndRecordsTest {
                         checkThePastIsKept(before, plan, doseTimes, now, "${history.joinToString("\n")}\n$now edit ${describe(plan)}", ::saw)
                         history += "$now edit ${describe(plan)}"
                         saw("edits", true)
+                        saw("night owl turned on or off", before.schedule.dayBoundary != plan.schedule.dayBoundary)
                         saw("edits twice in a day", plan.earlierRevisions.map { it.until.toLocalDate() }.let { it.size > it.distinct().size })
                     }
                 } else {
@@ -91,8 +99,9 @@ class PlanEditsAndRecordsTest {
     }
 
     /**
-     * An edit at [now] leaves every dose until then as it was. Only today's can differ: one still to
-     * come moved to before now, and, of an edit that replaces the one before it, that one's moved ones.
+     * An edit at [now] leaves every dose until then as it was, on its day. Only today's can differ: one
+     * still to come moved to before now, which turning night owl on or off never does, and, of an edit
+     * that replaces the one before it, that one's moved ones.
      */
     private fun checkThePastIsKept(
         before: MedicationGroup,
@@ -103,7 +112,6 @@ class PlanEditsAndRecordsTest {
         saw: (String, Boolean) -> Unit,
     ) {
         fun past(plan: MedicationGroup) = plan.timeline.dosesBetween(start.minusDays(4).atStartOfDay(), now).toSet()
-        val today = medicationDay(now, after.schedule.dayBoundary)
         val replaces = after !== before && after.earlierRevisions.size == before.earlierRevisions.size
         // The plan this is a change of, and when it was made.
         val (changed, changedAt) = if (replaces) {
@@ -112,13 +120,15 @@ class PlanEditsAndRecordsTest {
         } else {
             before to now
         }
-        val toCome = changed.timeline.dosesOn(today).filter { it.scheduledFor >= changedAt }.map { it.scheduleTimeUuid }
+        val toCome = if (changed.schedule.dayBoundary != after.schedule.dayBoundary) emptyList() else {
+            changed.timeline.dosesOn(medicationDay(now, after.schedule.dayBoundary)).filter { it.scheduledFor >= changedAt }.map { it.scheduleTimeUuid }
+        }
         (past(after) - past(before)).forEach { dose ->
-            assertTrue("$dose is new in the past\n$history", dose.medicationDay == today && dose.scheduleTimeUuid in toCome)
+            assertTrue("$dose is new in the past\n$history", dose.medicationDay == medicationDay(now, after.schedule.dayBoundary) && dose.scheduleTimeUuid in toCome)
             saw("doses moved to before now", true)
         }
         (past(before) - past(after)).forEach { dose ->
-            assertTrue("$dose is gone from the past\n$history", replaces && dose.medicationDay == today && dose.scheduledFor < changedAt && dose.scheduledFor !in logged)
+            assertTrue("$dose is gone from the past\n$history", replaces && dose.medicationDay == medicationDay(now, before.schedule.dayBoundary) && dose.scheduledFor < changedAt && dose.scheduledFor !in logged)
         }
         saw("edits that replace the one before", replaces)
     }
@@ -157,10 +167,13 @@ class PlanEditsAndRecordsTest {
             assertEquals("$day\n$history", doses.size, calendar.getValue(day).expectedOccurrenceCount)
             assertEquals("$day\n$history", doses.values.count { rowsOfDose -> rowsOfDose.all { it.isFulfilled } }, calendar.getValue(day).matchedOccurrenceCount)
             assertEquals("$day\n$history", list.unplannedEntries.isNotEmpty(), calendar.getValue(day).hasOffPlanRecord)
-            // The plan's own doses are all there. Each slot counts once a day, and each time once.
+            // The plan's own doses are all there. Each slot counts once a day, before and after night
+            // owl was turned on or off on it each, and each time once.
             val planned = plan.timeline.dosesOn(day).map { it.scheduleTimeUuid to it.scheduledFor }
             assertTrue("$day\n$history", doses.keys.containsAll(planned))
-            assertEquals("$day\n$history", planned.map { it.first }.distinct(), planned.map { it.first })
+            val perEnding = planned.map { (slot, at) -> slot to plan.switchesBefore(at) }
+            assertEquals("$day\n$history", perEnding.distinct(), perEnding)
+            saw("a slot twice on the day of a switch", planned.map { it.first }.let { it.size > it.distinct().size })
             assertEquals("$day\n$history", planned.map { it.second }.distinct(), planned.map { it.second })
             if (refusesWhileLoggedAhead) assertEquals("$day\n$history", planned.toSet(), doses.keys)
             saw("lists with a dose the plan no longer has", doses.size > planned.size || refusesWhileLoggedAhead)
@@ -183,6 +196,17 @@ class PlanEditsAndRecordsTest {
             planned.firstOrNull { it.scheduledFor.isAfter(now) && plan.timeline.statusOf(it, records, zone).missing.isNotEmpty() }?.scheduledFor,
             plan.nextReminderAlert(testInstant(now), records, ReminderRepeats(count = 0), null, zone)?.doseAt?.takeIf { it < days.last().atStartOfDay() },
         )
+
+        // Home's next list, also with the clock set back to before a change, has doses ahead that miss something.
+        for (at in listOf(now, now.minusDays(1), now.minusDays(2), now.minusDays(3))) {
+            val next = buildMainUpcomingSection(listOf(plan), records, at, zone).rows
+            assertTrue("$at\n$history", next.isNotEmpty() && next.all { it.scheduledAt.isAfter(at) })
+            next.forEach { row ->
+                // By name: one logged ahead in part is listed though an edit took it away.
+                val missing = plan.timeline.statusOf(plan.timeline.doseNamed(row.scheduleTimeUuid, row.scheduledAt), records, zone).missing
+                assertTrue("$at $row\n$history", MedicationSignature.fromGroupMedication(row.medication) in missing)
+            }
+        }
 
         // Each of Home's cards is for a dose type its dose asks for and misses, and no two for the same.
         val cards = buildMainAntiandrogenCards(listOf(plan), records, now, zone)
@@ -215,6 +239,11 @@ class PlanEditsAndRecordsTest {
         }
     }
 
+    /** How often night owl had been turned on or off by [at]. */
+    private fun MedicationGroup.switchesBefore(at: LocalDateTime): Int =
+        (earlierRevisions.map { it.schedule } + schedule).zipWithNext().zip(earlierRevisions)
+            .count { (schedules, earlier) -> schedules.first.dayBoundary != schedules.second.dayBoundary && earlier.until <= at }
+
     /** What Log now would write for [dose], from the records the app loads for it. */
     private fun missingAt(plan: MedicationGroup, dose: PlannedDose, records: List<MedicationLogEntry>, now: LocalDateTime) =
         buildMissingScheduledLogEntries(
@@ -237,11 +266,12 @@ class PlanEditsAndRecordsTest {
 
     /** What the editor is saved with: other days or times, other medications, or both, or neither. */
     private fun draft(plan: MedicationGroup, random: Random): Pair<MedicationGroupScheduleInput, List<MedicationGroupMedication>> {
-        val schedule = if (random.nextInt(3) > 0) schedule(random, plan.schedule.dayBoundary) else plan.schedule
+        val boundary = MedicationDayBoundary.fromSwitch(plan.schedule.dayBoundary.endsAtFourAm != (random.nextInt(4) == 0))
+        val schedule = if (random.nextInt(3) > 0) schedule(random, boundary) else plan.schedule.copy(dayBoundary = boundary)
         return MedicationGroupScheduleInput(
             type = schedule.type,
             interval = schedule.interval,
-            since = schedule.since,
+            since = plan.firstSchedule.since,
             weeklyDaysOfWeek = schedule.weeklyDaysOfWeek,
             times = schedule.times,
             timeSlots = schedule.timeSlots.map { slot -> MedicationGroupScheduleTimeInput(slot.uuid, slot.time) },

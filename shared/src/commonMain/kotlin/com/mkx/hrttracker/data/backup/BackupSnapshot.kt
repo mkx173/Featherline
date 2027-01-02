@@ -183,6 +183,8 @@ data class BackupPlanRevisionSnapshot(
     val untilLocalIso: String,
     val schedule: BackupMedicationGroupScheduleSnapshot,
     val medications: List<BackupMedicationGroupItemSnapshot>,
+    /** Its own day ending, as the plan's `dayEndsAtFourAm`. Null, from before a change could set it: the plan's. */
+    val dayEndsAtFourAm: Boolean? = null,
 )
 
 @Serializable

@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.model.medication
 
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.dateTimeOn
 import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.medicationDayStart
@@ -29,7 +30,7 @@ data class PlannedDose(
  * [PlannedDose.medications], never the plan's.
  *
  * A change takes effect at once, and a slot, known by its ID on both sides of it, counts once that
- * day ([dosesOnDayOfChange]).
+ * day ([dosesOnDayOfChange]). A change of when the plan's days end is a clean cut instead ([Stretch]).
  */
 class PlanTimeline internal constructor(
     internal val planUuid: UUID,
@@ -43,7 +44,9 @@ class PlanTimeline internal constructor(
         val schedule: MedicationGroupSchedule,
         val medications: List<MedicationGroupMedication>,
         val until: LocalDateTime?,
-    )
+    ) {
+        val dayBoundary: MedicationDayBoundary get() = schedule.dayBoundary
+    }
 
     // A change made after the clock went back can read earlier than the one before it. It takes over
     // from that one then, so that no time has two revisions in force.
@@ -58,13 +61,42 @@ class PlanTimeline internal constructor(
         }
     }
 
-    // A plan with records keeps its day ending, so every revision has the same.
-    private val dayBoundary = revisions.last().schedule.dayBoundary
+    /**
+     * The revisions between two changes of the plan's day ending, most often all of them: only within
+     * one is a medication day the same day. Where two meet, each has the doses on its side of the
+     * change and no other, and a slot's on one side say nothing of its on the other, as with a plan
+     * archived then and its copy. By the day's number 00:30 of Dec 2, a day ending at midnight, and
+     * the 00:30 of Dec 3 after night owl went on would both be Dec 2's.
+     */
+    private class Stretch(val revisions: List<Revision>, val from: LocalDateTime) {
+        val dayBoundary: MedicationDayBoundary = revisions.last().dayBoundary
 
-    /** The medication day each change was made on. */
-    private val changeDays: List<LocalDate> = this.revisions.mapNotNull { revision ->
-        revision.until?.let { changedAt -> medicationDay(changedAt, dayBoundary) }
+        /** When the next one takes over; null for the last. */
+        val until: LocalDateTime? = revisions.last().until
+
+        /** The medication day each change within it was made on. */
+        val changeDays: List<LocalDate> = revisions.dropLast(1).map { revision ->
+            medicationDay(checkNotNull(revision.until), dayBoundary)
+        }
     }
+
+    private val stretches: List<Stretch> = buildList {
+        var rest = this@PlanTimeline.revisions
+        var from = LocalDateTime.MIN
+        while (rest.isNotEmpty()) {
+            val stretch = Stretch(rest.takeWhile { revision -> revision.dayBoundary == rest.first().dayBoundary }, from)
+            add(stretch)
+            rest = rest.drop(stretch.revisions.size)
+            from = stretch.until ?: from
+        }
+    }
+
+    /** When the plan's first day begins. A later revision's own first day is only what its rhythm counts from. */
+    private val startsAt: LocalDateTime =
+        this.revisions.first().schedule.let { first -> medicationDayStart(first.since, first.dayBoundary) }
+
+    private fun stretchAt(at: LocalDateTime): Stretch =
+        stretches.first { stretch -> stretch.until == null || at.isBefore(stretch.until) }
 
     /**
      * Every dose from [from] on, in wall time order, with no horizon: it goes from one dosing day
@@ -81,7 +113,13 @@ class PlanTimeline internal constructor(
     fun dosesAskingFor(from: LocalDateTime, match: (List<MedicationGroupMedication>) -> Boolean): Sequence<PlannedDose> =
         dosesFrom(from) { revision -> match(revision.medications) }
 
-    private fun dosesFrom(from: LocalDateTime, of: (Revision) -> Boolean): Sequence<PlannedDose> {
+    private fun dosesFrom(from: LocalDateTime, of: (Revision) -> Boolean): Sequence<PlannedDose> =
+        stretches.asSequence()
+            .filter { stretch -> stretch.until == null || stretch.until.isAfter(from) }
+            .flatMap { stretch -> stretch.dosesFrom(maxOf(from, stretch.from), of) }
+            .takeWhile { dose -> isBeforeTheEnd(dose.scheduledFor) }
+
+    private fun Stretch.dosesFrom(from: LocalDateTime, of: (Revision) -> Boolean): Sequence<PlannedDose> {
         val firstDay = medicationDay(from, dayBoundary)
         return revisions.asSequence().withIndex()
             .flatMap { (index, revision) ->
@@ -102,20 +140,23 @@ class PlanTimeline internal constructor(
                 onDayOfChange + onItsOwnDays
             }
             .dropWhile { dose -> dose.scheduledFor.isBefore(from) }
-            .takeWhile { dose -> isBeforeTheEnd(dose.scheduledFor) }
+            .takeWhile { dose -> until == null || dose.scheduledFor.isBefore(until) }
     }
 
     /**
-     * The doses of medication day [day], on which the plan changed, each with the revision it is of.
+     * The doses of medication day [day], on which the plan changed but not its day ending, each with
+     * the revision it is of.
      * At each change:
      * - what was due before it stays as it was, taken or not, and its slot has had its dose today;
      * - a slot whose dose was still to come has it at its new time, also when that has passed: a
      *   dose moved from tonight to this morning is overdue, not gone;
      * - any other slot, as one added, starts with its first time after the change.
      */
-    private fun dosesOnDayOfChange(day: LocalDate): List<Pair<Revision, PlannedDose>> {
+    private fun Stretch.dosesOnDayOfChange(day: LocalDate): List<Pair<Revision, PlannedDose>> {
         val firstChange = changeDays.indexOf(day)
-        fun Revision.dosesToday() = dosesFromDay(day).takeWhile { dose -> dose.medicationDay == day }.map { dose -> this to dose }.toList()
+        // A time before this stretch is none of its doses, and its slot hasn't had one by it.
+        fun Revision.dosesToday() = dosesFromDay(day).takeWhile { dose -> dose.medicationDay == day }
+            .filterNot { dose -> dose.scheduledFor.isBefore(from) }.map { dose -> this to dose }.toList()
         var doses = revisions[firstChange].dosesToday()
         for (index in firstChange..changeDays.lastIndexOf(day)) {
             val changedAt = checkNotNull(revisions[index].until)
@@ -137,10 +178,34 @@ class PlanTimeline internal constructor(
     fun dosesAt(at: LocalDateTime): Sequence<PlannedDose> = dosesBetween(at, at.plusNanos(1))
 
     /** The doses of medication days [from] through [through]. */
-    fun dosesOn(from: LocalDate, through: LocalDate = from): List<PlannedDose> = dosesBetween(
-        from = medicationDayStart(from, dayBoundary),
-        until = medicationDayStart(through.plusDays(1), dayBoundary),
-    ).toList()
+    fun dosesOn(from: LocalDate, through: LocalDate = from): List<PlannedDose> = stretches.flatMap { stretch ->
+        val end = medicationDayStart(through.plusDays(1), stretch.dayBoundary)
+        dosesBetween(
+            from = maxOf(stretch.from, medicationDayStart(from, stretch.dayBoundary)),
+            until = minOf(stretch.until ?: end, end),
+        )
+    }
+
+    /** When medication day [day] is over. */
+    fun endOf(day: LocalDate): LocalDateTime = stretches.maxOf { stretch ->
+        val end = medicationDayStart(day.plusDays(1), stretch.dayBoundary)
+        if (end.isAfter(stretch.from)) minOf(stretch.until ?: end, end) else LocalDateTime.MIN
+    }
+
+    /**
+     * The medication day under way at [now]: the first one not over, by either day ending where the
+     * plan changes it. The one in force alone can't say with the clock set back to before that change.
+     */
+    fun dayUnderWay(now: LocalDateTime): LocalDate =
+        generateSequence(now.toLocalDate()) { day -> day.minusDays(1) }.first { day -> !endOf(day).isAfter(now) }.plusDays(1)
+
+    /**
+     * The first day the plan has: its start's, or the one before it, when night owl was turned on in
+     * the small hours of that day and a dose still to come became the night before's.
+     */
+    val firstDay: LocalDate
+        get() = stretches.drop(1).mapNotNull { stretch -> dosesFrom(stretch.from).firstOrNull()?.medicationDay }
+            .fold(revisions.first().schedule.since, ::minOf)
 
     /** At least the most doses a day can have, one of a change's too. */
     val mostDosesADay: Int get() = revisions.maxOf { revision -> revision.schedule.timeSlots.size } * 2
@@ -159,7 +224,7 @@ class PlanTimeline internal constructor(
                 planUuid = planUuid,
                 scheduleTimeUuid = scheduleTimeUuid,
                 scheduledFor = scheduledFor,
-                medicationDay = medicationDay(scheduledFor, dayBoundary),
+                medicationDay = medicationDay(scheduledFor, revision.dayBoundary),
                 medications = revision.medications,
             )
         }
@@ -171,8 +236,9 @@ class PlanTimeline internal constructor(
     fun isFor(entry: MedicationLogEntry, dose: PlannedDose): Boolean {
         val scheduledFor = entry.scheduledFor ?: return false
         return entry.sourceGroupUuid == planUuid && if (dose.scheduleTimeUuid != null && entry.scheduleTimeUuid != null) {
-            entry.scheduleTimeUuid == dose.scheduleTimeUuid &&
-                    medicationDay(scheduledFor, dayBoundary) == dose.medicationDay
+            entry.scheduleTimeUuid == dose.scheduleTimeUuid && stretchAt(scheduledFor).let { stretch ->
+                medicationDay(scheduledFor, stretch.dayBoundary) == dose.medicationDay && stretch === stretchAt(dose.scheduledFor)
+            }
         } else {
             scheduledFor == dose.scheduledFor
         }
@@ -180,10 +246,10 @@ class PlanTimeline internal constructor(
 
     /**
      * The doses this plan would have had from medication day [from] through [through] with the
-     * same rhythm before its start, for batch add's records from before it.
+     * same rhythm before its start, for batch add's records from before it. None from its [firstDay] on.
      */
     fun dosesBeforeStart(from: LocalDate, through: LocalDate): List<PlannedDose> =
-        revisions.first().let { revision ->
+        if (!from.isBefore(firstDay)) emptyList() else revisions.first().let { revision ->
             val last = minOf(through, revision.schedule.since.minusDays(1))
             revision.schedule.dosingDaysFrom(from)
                 .takeWhile { day -> !day.isAfter(last) }
@@ -255,9 +321,9 @@ class PlanTimeline internal constructor(
     internal fun isOfLatestRevision(at: LocalDateTime): Boolean = revisionOf(at) === revisions.last()
 
     /** The revision the dose at [at] is of: on the day of a change, a dose moved to before it is of the later one. */
-    private fun revisionOf(at: LocalDateTime): Revision {
+    private fun revisionOf(at: LocalDateTime): Revision = stretchAt(at).run {
         val day = medicationDay(at, dayBoundary)
-        return day.takeIf { it in changeDays }
+        day.takeIf { it in changeDays }
             ?.let { dosesOnDayOfChange(day).firstOrNull { (_, dose) -> dose.scheduledFor == at }?.first }
             ?: revisionAt(at)
     }
@@ -272,7 +338,7 @@ class PlanTimeline internal constructor(
     /** This revision's doses from medication day [day] on, as if it were always in force. */
     private fun Revision.dosesFromDay(day: LocalDate): Sequence<PlannedDose> {
         val firstSlotFrom = schedule.timeSlots.minOfOrNull(MedicationGroupScheduleTime::effectiveFrom) ?: return emptySequence()
-        return schedule.dosingDaysFrom(maxOf(day, schedule.since, medicationDay(firstSlotFrom, dayBoundary)))
+        return schedule.dosingDaysFrom(maxOf(day, medicationDay(startsAt, dayBoundary), medicationDay(firstSlotFrom, dayBoundary)))
             .flatMap { dosingDay -> dosesOnDosingDay(dosingDay) { slot -> !slot.effectiveFrom.isAfter(dayBoundary.dateTimeOn(dosingDay, slot.time)) } }
     }
 

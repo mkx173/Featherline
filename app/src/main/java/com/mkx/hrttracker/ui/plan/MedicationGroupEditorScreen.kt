@@ -105,6 +105,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
+import com.mkx.hrttracker.model.medication.dosesAhead
 import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.PlannedDose
 import com.mkx.hrttracker.model.medication.draftTimeline
@@ -356,6 +357,7 @@ fun MedicationGroupEditorScreen(
         onGroupColorChange = viewModel::updateGroupColor,
         onScheduleTypeChange = viewModel::updateScheduleType,
         onDayEndsAtFourAmChange = viewModel::updateDayEndsAtFourAm,
+        onNextDoseAnswer = viewModel::answerNextDose,
         onSinceDateChange = viewModel::updateSinceDate,
         onStartTimeChange = viewModel::updateStartTime,
         onResetStartToNow = viewModel::resetStartToNow,
@@ -480,6 +482,7 @@ private fun MedicationGroupEditorScreenContent(
     onGroupColorChange: (MedicationGroupColorKey) -> Unit,
     onScheduleTypeChange: (MedicationGroupScheduleType) -> Unit,
     onDayEndsAtFourAmChange: (Boolean) -> Unit,
+    onNextDoseAnswer: (keepsTime: Boolean) -> Unit = {},
     onSinceDateChange: (LocalDate) -> Unit,
     onStartTimeChange: (LocalTime) -> Unit,
     onResetStartToNow: () -> Unit,
@@ -655,27 +658,9 @@ private fun MedicationGroupEditorScreenContent(
             }
         }
     }
+    // By the whole form: a field left out of a list of them here shows doses the save doesn't keep.
     val upcomingOccurrences = remember(
-        uiState.isArchived,
-        uiState.isEditing,
-        uiState.savedPlan,
-        uiState.hasPast,
-        uiState.loggedDoseTimes,
-        uiState.medications,
-        uiState.includePastScheduledSlots,
-        uiState.originalIncludePastScheduledSlots,
-        uiState.scheduleType,
-        uiState.originalScheduleType,
-        uiState.sinceDate,
-        uiState.scheduleStart,
-        uiState.weeklyIntervalWeeks,
-        uiState.weeklyDaysOfWeek,
-        uiState.weeklyTime,
-        uiState.originalWeeklyTime,
-        uiState.weeklyTimeEffectiveFrom,
-        uiState.dailyIntervalDays,
-        uiState.dailyTimes,
-        uiState.medicationDayBoundary,
+        uiState,
         resolvedOccurrenceReferenceTime,
         resolvedZoneId,
         resolvedOccurrenceClockNow,
@@ -806,6 +791,23 @@ private fun MedicationGroupEditorScreenContent(
             Toast.LENGTH_SHORT,
         ).show()
         onDuplicateArchivedGroupResultConsumed()
+    }
+
+    val isNextDoseUnclear = uiState.isNextDoseUnclear(resolvedOccurrenceReferenceTime)
+    if (isNextDoseUnclear) {
+        NightOwlSheet(
+            readings = remember(uiState, resolvedOccurrenceReferenceTime, resolvedZoneId, resolvedOccurrenceClockNow) {
+                uiState.nightOwlReadings(resolvedOccurrenceReferenceTime, resolvedZoneId, resolvedOccurrenceClockNow)
+            },
+            now = resolvedOccurrenceReferenceTime,
+            zoneId = resolvedZoneId,
+            clockNow = resolvedOccurrenceClockNow,
+            turnsOn = uiState.medicationDayBoundary.endsAtFourAm,
+            dateFormatter = dateFormatter,
+            timeFormatter = timeFormatter,
+            onAnswer = onNextDoseAnswer,
+            onCancel = { onDayEndsAtFourAmChange(!uiState.medicationDayBoundary.endsAtFourAm) },
+        )
     }
 
     pendingSinceDate?.let { initialSinceDate ->
@@ -1563,8 +1565,8 @@ private fun MedicationGroupEditorScreenContent(
                             },
                             pastScheduleSelectorState = pastScheduleSelectorState,
                             onPastScheduleOptionSelected = onPastScheduleOptionSelected,
-                            enabled = !areFieldsRenderedLocked && !uiState.areDaysLocked,
-                            shapeLocked = areFieldsRenderedLocked || uiState.areDaysLocked,
+                            enabled = !areFieldsRenderedLocked && !uiState.isStartLocked,
+                            shapeLocked = areFieldsRenderedLocked || uiState.isStartLocked,
                             mergeLockedStart = uiState.isArchived || uiState.hasPast,
                             startLockReason = startLockReason,
                             onStartLockClick = { startLockReason?.let(onInfoMessage) },
@@ -1597,9 +1599,10 @@ private fun MedicationGroupEditorScreenContent(
                                 expandOptions = true,
                             )
                         }
-                        // Disabled, not hidden, once the plan has any record or is archived.
-                        val dayEndsAtFourAm = uiState.medicationDayBoundary.endsAtFourAm
-                        val dayBoundaryEnabled = !uiState.areDaysLocked
+                        // Disabled, not hidden, once the plan is archived.
+                        // Turned only once the sheet has its answer.
+                        val dayEndsAtFourAm = uiState.medicationDayBoundary.endsAtFourAm != isNextDoseUnclear
+                        val dayBoundaryEnabled = !areFieldsRenderedLocked
                         val dayEndingItem: @Composable (Int, Int) -> Unit = { index, count ->
                             PreferenceSegmentedListItem(
                                 title = stringResource(R.string.settings_medication_day_ends_at_four_am),
@@ -1901,20 +1904,8 @@ internal fun buildMedicationGroupEditorUpcomingOccurrences(
         return emptyList()
     }
     val timeline = uiState.planOnceSaved(start)?.timeline ?: uiState.toEditorSchedule(start).draftTimeline()
-    val startInstant = start.instantAsOf(clockNow, zoneId)
-    return timeline
-        // Between instants, as Plan's list: from a day back (each slot bounded by the
-        // effectiveFrom the save writes), since a dose the clocks
-        // skipped comes after its wall time, and one on a repeated hour's first pass has passed on
-        // its second.
-        .dosesFrom(start.minusDays(1))
-        .map(PlannedDose::scheduledFor)
-        .filterNot { occurrence -> occurrence.atZone(zoneId).toInstant().isBefore(startInstant) }
-        // By instant, not wall time: at most a day's times are out of place across a spring-forward gap.
-        .take(limit + timeline.mostDosesADay)
-        .sortedBy { occurrence -> occurrence.atZone(zoneId).toInstant() }
-        .take(limit)
-        .toList()
+    // From a day back is enough: each slot is bounded by the effectiveFrom the save writes.
+    return timeline.dosesAhead(limit, start, clockNow, zoneId).map(PlannedDose::scheduledFor)
 }
 
 // The schedule the draft saves, with each slot's saved effectiveFrom, so the form shows the doses

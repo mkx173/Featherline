@@ -33,6 +33,7 @@ import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.nextAvailableMedicationGroupColor
+import com.mkx.hrttracker.model.medication.dayBoundaryIn
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.ui.catalog.DraftGroupReferences
@@ -320,20 +321,21 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         currentMinute = savedPlan?.timeline?.cutoffAt(timeSnapshot.minute, now, timeSnapshot.zone)
                             ?: timeSnapshot.minute.orRepeatedHourEnd(now, timeSnapshot.zone),
                         boundary = boundary,
+                        savedPlan = savedPlan,
                         zoneId = timeSnapshot.zone,
                         areEntriesLoaded = entriesOrNull != null,
                     ),
                     timeSnapshot,
-                    boundary,
+                    savedPlan?.timeline?.dayUnderWay(timeSnapshot.minute) ?: medicationDay(timeSnapshot.minute, boundary),
                 )
             }
-                .collect { (counts, timeSnapshot, boundary) ->
+                .collect { (counts, timeSnapshot, today) ->
                     _uiState.update {
                         val archiveDateWindow = resolveArchiveDateWindow(
                             scheduleSince = it.originalSinceDate,
                             latestRecordedDoseDate = counts.latestRecordedDoseDate,
                             areEntriesLoaded = counts.areEntriesLoaded,
-                            today = medicationDay(timeSnapshot.minute, boundary),
+                            today = today,
                         )
                         val nextState = it.copy(
                             relatedEntryCount = counts.relatedEntryCount,
@@ -345,10 +347,11 @@ class MedicationGroupEditorViewModel @Inject constructor(
                             areEntriesLoaded = counts.areEntriesLoaded,
                             archiveDateWindow = archiveDateWindow,
                         )
-                        // A record logged meanwhile locks its days, and reverts nothing else.
+                        // A record logged meanwhile locks its start, and reverts nothing else.
                         resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
                             previousState = it,
-                            nextState = nextState.withStartsNowOn(timeSnapshot.minute).withSavedDaysIfLocked(),
+                            nextState = nextState.withStartsNowOn(timeSnapshot.minute).withSavedStartIfLocked()
+                                .let { state -> if (it.hasPast) state else state.withNightOwlAsShown() },
                         )
                     }
                 }
@@ -388,78 +391,51 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
     }
 
-    fun updateScheduleType(scheduleType: MedicationGroupScheduleType) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                editorStateWithUpdatedScheduleType(it, scheduleType)
-            }
-        }
+    /**
+     * An edit of the plan's days or times. Every one goes through here, so that night owl turned on or
+     * off in the form is settled for the schedule as it is after it ([withNextDoseKept]).
+     */
+    private fun editSchedule(edit: (MedicationGroupEditorUiState) -> MedicationGroupEditorUiState) {
+        _uiState.update { if (it.isArchived) it else edit(it).withNextDoseKept() }
     }
 
-    fun updateWeeklyIntervalWeeks(intervalWeeks: String) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                it.copy(weeklyIntervalWeeks = parseScheduleInterval(intervalWeeks).toString())
-            }
-        }
+    fun updateScheduleType(scheduleType: MedicationGroupScheduleType) =
+        editSchedule { editorStateWithUpdatedScheduleType(it, scheduleType) }
+
+    fun updateWeeklyIntervalWeeks(intervalWeeks: String) =
+        editSchedule { it.copy(weeklyIntervalWeeks = parseScheduleInterval(intervalWeeks).toString()) }
+
+    fun toggleWeeklyDayOfWeek(dayOfWeek: DayOfWeek) = editSchedule {
+        it.copy(
+            weeklyDaysOfWeek = toggleWeeklyDaySelection(it.scheduleWeekdays(currentMinute.value), dayOfWeek),
+            hasUserCustomizedWeeklyDays = true,
+        )
     }
 
-    fun toggleWeeklyDayOfWeek(dayOfWeek: DayOfWeek) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                it.copy(
-                    weeklyDaysOfWeek = toggleWeeklyDaySelection(it.scheduleWeekdays(currentMinute.value), dayOfWeek),
-                    hasUserCustomizedWeeklyDays = true,
-                )
-            }
-        }
-    }
+    fun resetWeeklyDaysOfWeekToDefault() = editSchedule(::editorStateWithResetWeeklyDaysOfWeek)
 
-    fun resetWeeklyDaysOfWeekToDefault() {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                editorStateWithResetWeeklyDaysOfWeek(it)
-            }
-        }
-    }
-
-    fun updateWeeklyTime(time: LocalTime) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                it.copy(weeklyTime = time.withSecond(0).withNano(0))
-            }
-        }
-    }
+    fun updateWeeklyTime(time: LocalTime) =
+        editSchedule { it.copy(weeklyTime = time.withSecond(0).withNano(0)) }
 
     fun updateSinceDate(date: LocalDate) {
         _uiState.update { editorStateWithUpdatedSinceDate(uiState = it, date = date) }
     }
 
-    // The start stays as chosen: its moment follows the new day ending (see scheduleStartAt).
+    // The start stays as chosen: its moment follows the new day ending (see scheduleStartAt). A plan
+    // with a past keeps its start, and takes the ending from the save on, as any other change (saveGroup).
     fun updateDayEndsAtFourAm(enabled: Boolean) {
-        _uiState.update {
-            if (it.areDaysLocked) {
-                it
-            } else {
-                it.copy(medicationDayBoundary = MedicationDayBoundary.fromSwitch(enabled))
-            }
-        }
+        _uiState.update { it.withNightOwl(enabled) }
+    }
+
+    /** The answer to when the next dose is ([isNextDoseUnclear]): at the time that one has now, or on its day. */
+    fun answerNextDose(keepsTime: Boolean) {
+        _uiState.update { if (it.isNextDoseUnclear(currentMinute.value)) it.withNextDose(keepsTime).copy(isNextDoseAnswered = true) else it }
     }
 
     // A calendar date and time: 11:00 picked at 00:30 is 11:00 that day, night owl or not.
     fun updateStartTime(time: LocalTime) {
         _uiState.update {
-            if (it.areDaysLocked || it.effectiveFrom != null) {
+            if (it.isStartLocked || it.effectiveFrom != null) {
                 it
             } else {
                 it.copy(scheduleStart = ScheduleStart.At(time))
@@ -469,7 +445,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
 
     fun resetStartToNow() {
         _uiState.update {
-            if (it.areDaysLocked) {
+            if (it.isStartLocked) {
                 it
             } else {
                 editorStateStartingNow(uiState = it, today = currentMinute.value.toLocalDate())
@@ -511,15 +487,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
     }
 
-    fun updateDailyIntervalDays(intervalDays: String) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                it.copy(dailyIntervalDays = parseScheduleInterval(intervalDays).toString())
-            }
-        }
-    }
+    fun updateDailyIntervalDays(intervalDays: String) =
+        editSchedule { it.copy(dailyIntervalDays = parseScheduleInterval(intervalDays).toString()) }
 
     fun updateNotificationsEnabled(enabled: Boolean) {
         _uiState.update {
@@ -571,46 +540,15 @@ class MedicationGroupEditorViewModel @Inject constructor(
             null
         }
 
-    fun addDailyTime(time: LocalTime) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                it.copy(
-                    dailyTimes = appendDailyTime(it.dailyTimes, time)
-                )
-            }
-        }
+    fun addDailyTime(time: LocalTime) =
+        editSchedule { it.copy(dailyTimes = appendDailyTime(it.dailyTimes, time)) }
+
+    fun updateDailyTime(localId: String, time: LocalTime) = editSchedule {
+        it.copy(dailyTimes = dailyTimesWithUpdatedTime(dailyTimes = it.dailyTimes, localId = localId, time = time))
     }
 
-    fun updateDailyTime(localId: String, time: LocalTime) {
-        _uiState.update { state ->
-            if (state.isArchived) {
-                state
-            } else {
-                state.copy(
-                    dailyTimes = dailyTimesWithUpdatedTime(
-                        dailyTimes = state.dailyTimes,
-                        localId = localId,
-                        time = time,
-                    ),
-                )
-            }
-        }
-    }
-
-    fun removeDailyTime(localId: String) {
-        _uiState.update { currentState ->
-            if (currentState.isArchived || currentState.dailyTimes.size <= 1) {
-                currentState
-            } else {
-                currentState.copy(
-                    dailyTimes = currentState.dailyTimes.filterNot { dailyTime ->
-                        dailyTime.localId == localId
-                    }
-                )
-            }
-        }
+    fun removeDailyTime(localId: String) = editSchedule {
+        if (it.dailyTimes.size <= 1) it else it.copy(dailyTimes = it.dailyTimes.filterNot { dailyTime -> dailyTime.localId == localId })
     }
 
     fun showAddMedicationEditor() {
@@ -1056,7 +994,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
             currentState.isDeleted ||
             currentState.isFinishingAfterDeleteOrArchive ||
             currentState.isArchived ||
-            !hasSaveableMedicationGroupContent(currentState)
+            !hasSaveableMedicationGroupContent(currentState) ||
+            currentState.isNextDoseUnclear(recordGenerationNow)
         ) {
             return
         }
@@ -1588,10 +1527,10 @@ class MedicationGroupEditorViewModel @Inject constructor(
                     areEntriesLoaded = currentState.areEntriesLoaded,
                     latestRecordedDoseDate = currentState.latestRecordedDoseDate,
                     archiveDateWindow = resolveArchiveDateWindow(
-                        scheduleSince = group.schedule.since,
+                        scheduleSince = group.firstSchedule.since,
                         latestRecordedDoseDate = currentState.latestRecordedDoseDate,
                         areEntriesLoaded = currentState.areEntriesLoaded,
-                        today = medicationDay(snapshot.minute, group.schedule.dayBoundary),
+                        today = group.timeline.dayUnderWay(snapshot.minute),
                     ),
                 )
             }
@@ -1731,8 +1670,8 @@ private fun MedicationGroup.toEditorState(
         defaultGroupName = name,
         hasResolvedInitialGroupName = true,
         scheduleType = schedule.type,
-        sinceDate = schedule.startDate,
-        scheduleStart = schedule.loadedStart(),
+        sinceDate = firstSchedule.startDate,
+        scheduleStart = firstSchedule.loadedStart(),
         medicationDayBoundary = schedule.dayBoundary,
         originalMedicationDayBoundary = schedule.dayBoundary,
         weeklyIntervalWeeks = if (schedule.type == MedicationGroupScheduleType.WEEKLY) {
@@ -1789,7 +1728,7 @@ private fun MedicationGroup.toEditorState(
         currentOrFuturePlannedSlotCount = currentOrFuturePlannedSlotCount,
         isArchived = archivedAt != null,
         originalScheduleType = schedule.type,
-        originalSinceDate = schedule.since,
+        originalSinceDate = firstSchedule.since,
         originalWeeklyTime = schedule.times.firstOrNull() ?: LocalTime.of(9, 0),
     )
 }
@@ -1900,7 +1839,7 @@ internal fun editorStateWithUpdatedSinceDate(
     uiState: MedicationGroupEditorUiState,
     date: LocalDate,
 ): MedicationGroupEditorUiState {
-    if (uiState.areDaysLocked) {
+    if (uiState.isStartLocked) {
         return uiState
     }
 
@@ -1957,15 +1896,19 @@ internal fun MedicationGroupEditorUiState.withStartsNowOn(now: LocalDateTime): M
  * starts at its day boundary, 04:00 when the plan's day ends then.
  */
 internal fun MedicationGroupEditorUiState.scheduleStartAt(now: LocalDateTime): LocalDateTime {
-    val dayStart = medicationDayStart(sinceDate, medicationDayBoundary)
+    val dayStart = medicationDayStart(sinceDate, startDayBoundary)
     return when (val start = scheduleStart) {
         ScheduleStart.Now -> now
         ScheduleStart.WholeDay -> dayStart
         // Nothing before its first day's start can fall anyway.
-        is ScheduleStart.Loaded -> maxOf(start.at, medicationDayStart(start.since, medicationDayBoundary))
+        is ScheduleStart.Loaded -> maxOf(start.at, medicationDayStart(start.since, startDayBoundary))
         is ScheduleStart.At -> sinceDate.atTime(start.time)
     }
 }
+
+/** The day ending the start is read by: the draft's, or for a plan with a past the one it began with. */
+private val MedicationGroupEditorUiState.startDayBoundary: MedicationDayBoundary
+    get() = savedPlan?.takeIf { hasPast }?.firstSchedule?.dayBoundary ?: medicationDayBoundary
 
 /**
  * When the doses of a plan that hid its past begin, if on another day than the start date the
@@ -1993,24 +1936,24 @@ internal val MedicationGroupEditorUiState.startLockReasonRes: Int?
     }
 
 /**
- * Whether the start and the day ending stay as saved. What day each dose is of follows from them,
- * so a plan with a past keeps them (saveGroup). Until its records are read, it may have one.
+ * Whether the start stays as saved. What day each dose is of follows from it, so a plan with a past
+ * keeps it (saveGroup). Until its records are read, it may have one.
  */
-internal val MedicationGroupEditorUiState.areDaysLocked: Boolean
+internal val MedicationGroupEditorUiState.isStartLocked: Boolean
     get() = isArchived || hasPast || (isEditing && !areEntriesLoaded)
 
-/** This with the saved start and day ending put back, if a record has locked them since they were changed. */
-private fun MedicationGroupEditorUiState.withSavedDaysIfLocked(): MedicationGroupEditorUiState {
+/** This with the saved start put back, if a record has locked it since it was changed. */
+private fun MedicationGroupEditorUiState.withSavedStartIfLocked(): MedicationGroupEditorUiState {
     // The records a save writes come from this form, whose plan as saved is the old one until it closes.
     if (shouldFreezeMedicationGroupEditorRecordPresentation(this)) return this
     val saved = savedPlan?.schedule?.takeIf { hasPast } ?: return this
-    val withSavedEnding = copy(medicationDayBoundary = saved.dayBoundary)
-    if (sinceDate == saved.startDate && scheduleStart == saved.loadedStart()) return withSavedEnding
+    val start = savedPlan.firstSchedule
+    if (sinceDate == start.startDate && scheduleStart == start.loadedStart()) return this
     // Weekdays that followed the changed start go back with it.
     val followsStart = scheduleType == saved.type && !hasUserCustomizedWeeklyDays && saved.weeklyDaysOfWeek.isNotEmpty()
-    return withSavedEnding.copy(
-        sinceDate = saved.startDate,
-        scheduleStart = saved.loadedStart(),
+    return copy(
+        sinceDate = start.startDate,
+        scheduleStart = start.loadedStart(),
         weeklyDaysOfWeek = if (followsStart) saved.weeklyDaysOfWeek else weeklyDaysOfWeek,
         hasUserCustomizedWeeklyDays = hasUserCustomizedWeeklyDays || followsStart,
     )
@@ -2040,7 +1983,7 @@ internal fun MedicationGroupMedicationItemUiState.toInput() = MedicationGroupMed
  * start keeps its saved date, whatever the day ending, so its doses stay on their days.
  */
 internal fun MedicationGroupEditorUiState.scheduleSince(now: LocalDateTime): LocalDate =
-    (scheduleStart as? ScheduleStart.Loaded)?.since ?: medicationDay(scheduleStartAt(now), medicationDayBoundary)
+    (scheduleStart as? ScheduleStart.Loaded)?.since ?: medicationDay(scheduleStartAt(now), startDayBoundary)
 
 /**
  * The weekdays the plan saves: the user's, or, left untouched, its first medication day's, as
@@ -2062,6 +2005,7 @@ internal fun MedicationGroupEditorUiState.toScheduleInput(now: LocalDateTime): M
         timeSlots = timeSlots,
         startAt = scheduleStartAt(now),
         dayBoundary = medicationDayBoundary,
+        countsFrom = countsFrom[scheduleType],
     )
 }
 
@@ -2355,6 +2299,12 @@ data class MedicationGroupEditorUiState(
     val loggedDoseTimes: List<LocalDateTime> = emptyList(),
     // This plan's own day ending (night owl). New plans end at midnight.
     val medicationDayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
+    /** The day each schedule of a plan with a past counts from once night owl is turned on or off ([withNextDoseKept]). */
+    val countsFrom: Map<MedicationGroupScheduleType, LocalDate> = emptyMap(),
+    /** Whether the user said when the next dose is, or the form had night owl before the plan's first record: that stands. */
+    val isNextDoseAnswered: Boolean = false,
+    /** The weekdays that moved with it, as it left them: turned back, they and no others go back. */
+    val movedWeekdays: Set<DayOfWeek> = emptySet(),
     val weeklyIntervalWeeks: String = "1",
     val weeklyDaysOfWeek: Set<DayOfWeek> = setOf(LocalDate.now().dayOfWeek),
     val hasUserCustomizedWeeklyDays: Boolean = false,
@@ -2617,6 +2567,8 @@ internal fun entryCountsForGroup(
     groupId: String?,
     currentMinute: LocalDateTime = LocalDateTime.now().withSecond(0).withNano(0),
     boundary: MedicationDayBoundary,
+    /** For the records of a plan whose day ending changed: each is of the day it had then. */
+    savedPlan: MedicationGroup? = null,
     zoneId: ZoneId = ZoneId.systemDefault(),
     areEntriesLoaded: Boolean = true,
 ): MedicationGroupEntryCounts {
@@ -2642,7 +2594,7 @@ internal fun entryCountsForGroup(
             .toSet()
             .size,
         latestRecordedDoseDate = relatedEntries.maxOfOrNull { entry ->
-            entry.planCalendarDate(boundary, zoneId)
+            entry.planCalendarDate(savedPlan?.let(entry::dayBoundaryIn) ?: boundary, zoneId)
         },
         areEntriesLoaded = areEntriesLoaded,
         loggedDoseTimes = relatedEntries.mapNotNull(MedicationLogEntry::scheduledFor),

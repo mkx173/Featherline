@@ -43,7 +43,7 @@ data class PlanDayScheduleEntry(
     val isMissing: Boolean = !isFulfilled,
     val isDueSoon: Boolean,
     val isPastDue: Boolean,
-    /** The row's own plan's day ending: its moon and day label follow it. */
+    /** The row's own plan's day ending at this dose: its moon and day label follow it. */
     val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
 ) {
     val hasOutsideScheduleWindowEntry: Boolean
@@ -156,7 +156,7 @@ fun buildPlanDaySchedule(
                     isMissing = signature in status.missing,
                     isDueSoon = !isFulfilled && isDueSoonSlot,
                     isPastDue = !isFulfilled && isPastDue(slotDateTime, now, zoneId, clockNow),
-                    dayBoundary = group.schedule.dayBoundary,
+                    dayBoundary = group.dayBoundaryAt(slotDateTime),
                 )
             }
         }
@@ -242,6 +242,28 @@ internal fun PlanTimeline.cutoffAt(
     return dosesBetween(wallNow.minusDays(1), wallNow).toList()
         .takeLastWhile { dose -> !dose.scheduledFor.atZone(zoneId).toInstant().isBefore(moment) }
         .firstOrNull()?.scheduledFor ?: wallNow
+}
+
+/**
+ * The next [count] doses still to come at [now], read at [clockNow], in the order they come. Between
+ * instants: one the clocks skipped comes after its wall time, and one on a repeated hour's first
+ * pass has passed on its second.
+ */
+internal fun PlanTimeline.dosesAhead(
+    count: Int,
+    now: LocalDateTime,
+    clockNow: Instant,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): List<PlannedDose> {
+    val moment = now.instantAsOf(clockNow, zoneId)
+    fun PlannedDose.instant() = scheduledFor.atZone(zoneId).toInstant()
+    return dosesFrom(now.minusDays(1))
+        .filterNot { dose -> dose.instant().isBefore(moment) }
+        // By instant, not wall time: at most a day's times are out of place across a spring-forward gap.
+        .take(count + mostDosesADay)
+        .sortedBy { dose -> dose.instant() }
+        .take(count)
+        .toList()
 }
 
 private val planDueSoonGracePeriod: Duration = Duration.ofHours(1)

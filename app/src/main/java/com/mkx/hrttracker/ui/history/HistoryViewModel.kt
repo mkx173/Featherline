@@ -9,6 +9,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.dayBoundary
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.model.medication.isActive
 import com.mkx.hrttracker.model.medication.patchFacts
 import com.mkx.hrttracker.model.medication.planCalendarDate
@@ -353,7 +354,7 @@ private fun buildHistoryUiState(
     }
     val earliestEntryMonth = entryMonths.minOrNull()
     // `since` is already a medication day in the plan's own ending.
-    val earliestGroupMonth = calendarGroups.minOfOrNull { group -> YearMonth.from(group.schedule.since) }
+    val earliestGroupMonth = calendarGroups.minOfOrNull { group -> YearMonth.from(group.timeline.firstDay) }
     val selectedMonth = selectedDay?.let(YearMonth::from)
     val navigationStartMonth = listOfNotNull(earliestEntryMonth, earliestGroupMonth)
         .minOrNull()

@@ -35,7 +35,7 @@ class Migration18To19Test {
 
         // Room checks every table against the entities when it opens.
         val room = Room.databaseBuilder(context, HrtTrackerDatabase::class.java, file.name)
-            .addMigrations(MIGRATION_18_19)
+            .addMigrations(MIGRATION_18_19, MIGRATION_19_20)
             .allowMainThreadQueries()
             .build()
         try {
