@@ -877,6 +877,70 @@ class MedicationGroupEditorRecordLockTest {
         }
     }
 
+    /** Monday 00:30 is Sunday's night to a night owl: the weekdays move on the form, and the doses stay at their times. */
+    @Test
+    fun aWeeklyPlansWeekdaysMoveAlongWithNightOwl() = runTest(dispatcher) {
+        for (saved in MedicationDayBoundary.entries) for (interval in 1..3) for (weekdays in listOf(setOf(DayOfWeek.MONDAY), setOf(DayOfWeek.SUNDAY, DayOfWeek.WEDNESDAY), DayOfWeek.entries.toSet())) {
+            val case = "$saved every $interval on $weekdays"
+            val groupUuid = createDailyPlan(
+                LocalTime.of(0, 30), interval = interval, startAt = medicationDayStart(since, saved), dayBoundary = saved, weeklyOn = weekdays,
+            )
+            val doses = doses(groupUuid, since, since.plusDays(60))
+            val record = logRecord(groupUuid, doses.first())
+            val past = pastDays(groupUuid)
+            val viewModel = editor(groupUuid)
+            viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
+            val moved = weekdays.map { it.plus(if (saved.endsAtFourAm) 1 else -1) }.toSet()
+            assertEquals(case, moved, viewModel.uiState.value.weeklyDaysOfWeek)
+            // The same again changes nothing, and back it is as it was, with nothing to save.
+            viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
+            assertEquals(case, moved, viewModel.uiState.value.weeklyDaysOfWeek)
+            viewModel.updateDayEndsAtFourAm(saved.endsAtFourAm)
+            advanceUntilIdle()
+            assertEquals(case, weekdays, viewModel.uiState.value.weeklyDaysOfWeek)
+            assertFalse(case, viewModel.hasUnsavedChanges.value)
+
+            viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
+            val shown = buildMedicationGroupEditorUpcomingOccurrences(viewModel.uiState.value, now)
+            viewModel.saveGroup()
+            advanceUntilIdle()
+            assertTrue(case, viewModel.uiState.value.isSaved)
+            assertEquals(case, moved, latest(groupUuid).schedule.weeklyDaysOfWeek)
+            assertEquals(case, doses, doses(groupUuid, since, since.plusDays(60)))
+            assertEquals(case, doses.filter { it > now }.take(shown.size), shown)
+            assertEquals(case, past, pastDays(groupUuid))
+            assertRecordOnItsDose(groupUuid, record)
+        }
+    }
+
+    @Test
+    fun weekdaysStayWhereNightOwlMovesNoDose_andAreTheUsersToChange() = runTest(dispatcher) {
+        val monday = setOf(DayOfWeek.MONDAY)
+        suspend fun weekdays(time: LocalTime, hasRecord: Boolean = true, edit: (MedicationGroupEditorViewModel) -> Unit): Set<DayOfWeek> {
+            val groupUuid = createDailyPlan(time, weeklyOn = monday)
+            if (hasRecord) logRecord(groupUuid, since.plusDays(1).atTime(time))
+            val viewModel = editor(groupUuid)
+            edit(viewModel)
+            viewModel.saveGroup()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.isSaved)
+            return latest(groupUuid).schedule.weeklyDaysOfWeek
+        }
+        val sunday = setOf(DayOfWeek.SUNDAY)
+        // From 04:00 on, or with no dose taken yet, as for a new plan.
+        assertEquals(monday, weekdays(LocalTime.of(4, 0)) { it.updateDayEndsAtFourAm(true) })
+        assertEquals(monday, weekdays(LocalTime.of(0, 30), hasRecord = false) { it.updateDayEndsAtFourAm(true) })
+        // Moved to another time as well, in either order: 00:30 to 22:00 is the evening before, and 22:00 to 00:30 that night.
+        assertEquals(sunday, weekdays(LocalTime.of(0, 30)) { it.updateDayEndsAtFourAm(true); it.updateWeeklyTime(LocalTime.of(22, 0)) })
+        assertEquals(sunday, weekdays(LocalTime.of(0, 30)) { it.updateWeeklyTime(LocalTime.of(22, 0)); it.updateDayEndsAtFourAm(true) })
+        assertEquals(monday, weekdays(LocalTime.of(22, 0)) { it.updateWeeklyTime(LocalTime.of(0, 30)); it.updateDayEndsAtFourAm(true) })
+        // Picked after the switch, they are as picked.
+        assertEquals(
+            setOf(DayOfWeek.SUNDAY, DayOfWeek.THURSDAY),
+            weekdays(LocalTime.of(0, 30)) { it.updateDayEndsAtFourAm(true); it.toggleWeeklyDayOfWeek(DayOfWeek.THURSDAY) },
+        )
+    }
+
     @Test
     fun nightOwlWaitsForADoseLoggedAhead() = runTest(dispatcher) {
         val groupUuid = createDailyPlan(LocalTime.of(20, 0))

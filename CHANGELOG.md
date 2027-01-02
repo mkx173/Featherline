@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A plan with records can be edited: its days, times, doses, medications and Night owl mode. The change applies from the moment you save it, and every dose before then stays as it was, on the day it was on. Before, such a plan had to be archived and created again. Its start stays as it is, and a change waits while a dose that is not due yet is already logged.
+- A plan with records can be edited: its days, times, doses, medications and Night owl mode. The change applies from the moment you save it, and every dose before then stays as it was, on the day it was on. When a weekly dose is before 04:00, turning Night owl mode on or off moves its weekdays by a day, so the dose stays at the same time. Before, such a plan had to be archived and created again. Its start stays as it is, and a change waits while a dose that is not due yet is already logged.
 - Backups made with this version can only be restored by this version or later.
 - A patch with a removal time of its own ends at that time, also when a “Remove patch” record comes before it.
 - Importing a file again replaces a result you added to an imported blood test when the file has a result of the same analyte for it. Before, the file’s result was skipped. Other results you added stay, and move along when the test’s time was changed in the other tracker.
