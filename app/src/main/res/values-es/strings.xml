@@ -93,7 +93,6 @@
     <string name="plan_schedule_entry_logged_day_offset_earlier">-%1$d</string>
     <string name="plan_schedule_entry_logged">Registrada</string>
     <string name="plan_group_upcoming_title">Próximas</string>
-    <string name="plan_group_upcoming_format">%1$s · %2$s</string>
     <string name="plan_group_upcoming_today">Hoy</string>
     <string name="plan_group_upcoming_tomorrow">Mañana</string>
     <string name="plan_group_upcoming_tonight">Esta noche</string>
