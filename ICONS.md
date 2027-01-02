@@ -54,6 +54,12 @@ for (const [k, p] of Object.entries(out)) fs.writeFileSync(k + '.d', p.getPathDa
   the 1024 px foreground itself, because the 432 px mipmap is soft at 160 dp.
   `ic_launcher-playstore.png` is that circle's square at 512 px, and the F-Droid icons and the
   READMEs' `.github/app-icon.png` are the same square with rounded corners (radius 114 of 512).
+- **Settings:** preset v9.5 with Y offset −20 (the preset file has −25). The launcher's
+  monochrome is the Two-Tone style with the back feather at 50%.
+- **Vectors from the same artwork:** `ic_notification_icon` is the monochrome SVG in the Gap
+  style at 32 px, and `ic_feather_two_tone` the Two-Tone one. Both crop to a 750 viewport
+  centered on the feather (translate −169.5, −120), so moving the feather moves the crop with
+  it. The outlines in `OnboardingScreen.kt` are the Two-Tone SVG's two paths.
 - **Pipeline:** with Pillow, from the repo root, `python3 launcher_icon.py
   feather-preset-v9.5.json feather-icon-fg-1024.png feather-icon-monochrome-twotone-1024.png
   feather-icon-bg-1024.png`. The last file is optional: given the tool's background export,
