@@ -34,6 +34,7 @@ import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.nextAvailableMedicationGroupColor
 import com.mkx.hrttracker.model.medication.dayBoundaryIn
+import com.mkx.hrttracker.model.medication.daysMovedBy
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.ui.catalog.DraftGroupReferences
@@ -62,7 +63,6 @@ import com.mkx.hrttracker.ui.medication.withCountText
 import com.mkx.hrttracker.util.AppTimeSource
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.timeOfDayOrder
-import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.medicationDayStart
 import com.mkx.hrttracker.util.systemLocale
@@ -417,7 +417,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 it
             } else {
                 it.copy(
-                    weeklyDaysOfWeek = toggleWeeklyDaySelection(it.scheduleWeekdays(currentMinute.value), dayOfWeek),
+                    weeklyDaysOfWeek = toggleWeeklyDaySelection(it.scheduleWeekdays(currentMinute.value), dayOfWeek).movedBy(-it.weekdaysMovedBy),
                     hasUserCustomizedWeeklyDays = true,
                 )
             }
@@ -455,7 +455,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
             if (it.isArchived) {
                 it
             } else {
-                it.withWeekdaysMovedFor(enabled).copy(medicationDayBoundary = MedicationDayBoundary.fromSwitch(enabled))
+                it.copy(medicationDayBoundary = MedicationDayBoundary.fromSwitch(enabled))
             }
         }
     }
@@ -2008,25 +2008,14 @@ internal val MedicationGroupEditorUiState.isStartLocked: Boolean
     get() = isArchived || hasPast || (isEditing && !areEntriesLoaded)
 
 /**
- * This with its weekdays a day earlier for night owl turned on, or later for off, when a plan with a
- * past has its weekly dose in the small hours: Monday 00:30 is Sunday's night. Left as they are they
- * would mean other days, and the dose taken last night would be due again tonight, or the next one a
- * week late. They move on the form, where the user sees them and can still change them.
+ * How many days later than picked the weekdays show and save, for night owl turned on or off on a
+ * plan with a past ([daysMovedBy]). Never written into the draft: it follows the switch.
  */
-private fun MedicationGroupEditorUiState.withWeekdaysMovedFor(nightOwl: Boolean): MedicationGroupEditorUiState {
-    val saved = savedPlan?.schedule
-    if (
-        nightOwl == medicationDayBoundary.endsAtFourAm || !isStartLocked ||
-        scheduleType != MedicationGroupScheduleType.WEEKLY || saved?.type != scheduleType
-    ) return this
-    // The time of the days that end at midnight: turned on, the saved plan's, whatever it was changed to first.
-    val time = saved.times.firstOrNull().takeIf { nightOwl && !saved.dayBoundary.endsAtFourAm } ?: weeklyTime
-    if (!MedicationDayBoundary.FourAm.isPastMidnight(time)) return this
-    return copy(
-        weeklyDaysOfWeek = scheduleWeekdays(LocalDateTime.MIN).mapTo(mutableSetOf()) { day -> day.plus(if (nightOwl) -1 else 1) },
-        hasUserCustomizedWeeklyDays = true,
-    )
-}
+private val MedicationGroupEditorUiState.weekdaysMovedBy: Long
+    get() = savedPlan?.schedule?.takeIf { saved -> hasPast && saved.type == MedicationGroupScheduleType.WEEKLY }
+        ?.daysMovedBy(medicationDayBoundary) ?: 0
+
+private fun Set<DayOfWeek>.movedBy(days: Long): Set<DayOfWeek> = mapTo(mutableSetOf()) { day -> day.plus(days) }
 
 /** This with the saved start put back, if a record has locked it since it was changed. */
 private fun MedicationGroupEditorUiState.withSavedStartIfLocked(): MedicationGroupEditorUiState {
@@ -2076,7 +2065,7 @@ internal fun MedicationGroupEditorUiState.scheduleSince(now: LocalDateTime): Loc
  * weekdays mean medication days everywhere else.
  */
 internal fun MedicationGroupEditorUiState.scheduleWeekdays(now: LocalDateTime): Set<DayOfWeek> =
-    if (hasUserCustomizedWeeklyDays) weeklyDaysOfWeek else setOf(scheduleSince(now).dayOfWeek)
+    (if (hasUserCustomizedWeeklyDays) weeklyDaysOfWeek else setOf(scheduleSince(now).dayOfWeek)).movedBy(weekdaysMovedBy)
 
 /** The schedule this draft saves, its start resolved at [now]: the one place a start becomes the stored model. */
 internal fun MedicationGroupEditorUiState.toScheduleInput(now: LocalDateTime): MedicationGroupScheduleInput {

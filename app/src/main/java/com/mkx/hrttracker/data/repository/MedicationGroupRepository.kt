@@ -20,13 +20,13 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.model.medication.cutoffAt
+import com.mkx.hrttracker.model.medication.daysMovedBy
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.PlanRevision
 import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.atStoredZone
-import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.medicationDayStart
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
@@ -631,7 +631,9 @@ internal fun MedicationGroup.changedBy(
 ): MedicationGroup {
     if (!isChangedBy(schedule, medications)) return this
     val plan = copy(earlierRevisions = earlierRevisions.map { earlier -> earlier.copy(until = minOf(earlier.until, now)) })
-    val changed = plan.copy(schedule = this.schedule.changedBy(schedule, firstSchedule))
+    // Put back as it was before the last change, its rhythm is that one's too.
+    val from = plan.earlierRevisions.lastOrNull()?.schedule?.takeIf { before -> before.isKeptBy(schedule) } ?: this.schedule
+    val changed = plan.copy(schedule = from.changedBy(schedule, firstSchedule))
     return if (changed.replacesTheLastChangeOf(plan, loggedDoseTimes, now)) {
         changed
     } else {
@@ -670,8 +672,6 @@ private fun MedicationGroupSchedule.changedBy(
     first: MedicationGroupSchedule,
 ): MedicationGroupSchedule {
     val startsAt = maxOf(timeSlots.minOf(MedicationGroupScheduleTime::effectiveFrom), medicationDayStart(first.since, first.dayBoundary))
-    // Every day or week, nothing counted from this one's own first day: a rhythm that does goes by the plan's.
-    val counted = if (interval <= 1) first else this
     val onlySlot = timeSlots.singleOrNull()?.takeIf { input.type != type && input.timeSlots.size == 1 }
     val slots = input.timeSlots.map { slot ->
         val saved = onlySlot ?: timeSlots.firstOrNull { it.uuid == slot.uuid }
@@ -684,36 +684,12 @@ private fun MedicationGroupSchedule.changedBy(
     return copy(
         type = input.type,
         interval = input.interval,
-        since = counted.since.plusDays(daysCountedOnBy(input, counted.dayBoundary)),
+        since = since.plusDays(daysMovedBy(input.dayBoundary)),
         weeklyDaysOfWeek = input.weeklyDaysOfWeek,
         times = slots.map(MedicationGroupScheduleTime::time),
         dayBoundary = input.dayBoundary,
         timeSlots = slots,
     )
-}
-
-/**
- * How many days later [input]'s rhythm counts from than one with days that ended at [ending], when its
- * own end at the other time.
- *
- * With a dose every day or week nothing counts from the first day, and it only has to let in the
- * small hours of the plan's first night, which are the day before's to a night owl.
- *
- * Any other rhythm moves along when the ending alone would put every dose on another day. 00:30 of Dec 3 is the night of Dec 2 to a night owl: every
- * 2 days from Dec 1 it would come next on Dec 4, a day after the last, and nobody can move a locked
- * start to set that right. Only when the days ending at midnight have no dose but in the small
- * hours: with one in the evening too, its days stay. A weekly plan's weekdays are the user's own, so
- * its weeks move only along with them.
- */
-private fun MedicationGroupSchedule.daysCountedOnBy(input: MedicationGroupScheduleInput, ending: MedicationDayBoundary): Long {
-    if (input.dayBoundary == ending) return 0
-    if (input.interval <= 1) return if (input.dayBoundary.endsAtFourAm) -1 else 0
-    if (input.type != type) return 0
-    val endsAtMidnight = if (ending.endsAtFourAm) input.timeSlots.map { it.time } else timeSlots.map { it.time }
-    if (!endsAtMidnight.all(MedicationDayBoundary.FourAm::isPastMidnight)) return 0
-    val days = if (input.dayBoundary.endsAtFourAm) -1L else 1L
-    val movesWeekdays = input.weeklyDaysOfWeek == weeklyDaysOfWeek.mapTo(mutableSetOf()) { day -> day.plus(days) }
-    return if (type == MedicationGroupScheduleType.DAILY || movesWeekdays) days else 0
 }
 
 /** Whether a save of [medications] leaves the plan's own as they are. */

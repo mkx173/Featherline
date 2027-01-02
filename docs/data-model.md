@@ -271,11 +271,13 @@ day. A change of the day ending is a clean cut instead, as archiving the plan
 and making a copy would be: the doses before it stay on their days under the
 old ending, those from it on are the new one's, and a slot's on one side say
 nothing of its on the other. A record is of the day its dose had then
-(`MedicationGroup.dayBoundaryAt`). `scheduleSinceEpochDay` can move a day along
-with the ending: to let in the small hours of the plan's first night, when it
-doses every day or week, and when every dose of the days ending at midnight is
-before 04:00, so an every-N-days plan's doses keep their times. So the plan's
-start is read from its first revision (`firstSchedule`). `activeGroupReferenceCount` doesn't count revisions: a medicine only
+(`MedicationGroup.dayBoundaryAt`). When every dose is before 04:00, the ending
+alone would put each on another day, so `scheduleSinceEpochDay` and a weekly
+plan's weekdays move a day along and the doses keep their times. By how much is
+`MedicationGroupSchedule.daysMovedBy`, which the editor and the save both ask of
+the saved schedule only, so the order of the edits doesn't matter. On a later
+revision `scheduleSinceEpochDay` is only what its rhythm counts from: the plan's
+start is read from its first (`firstSchedule`). `activeGroupReferenceCount` doesn't count revisions: a medicine only
 they ask for can be archived.
 
 ### `MedicationLogEntryEntity`
