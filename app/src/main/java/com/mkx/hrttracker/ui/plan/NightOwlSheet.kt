@@ -92,13 +92,19 @@ private fun MedicationGroupEditorUiState.withWeekdaysMovedBack(): MedicationGrou
 private val MedicationDayBoundary.daysADoseMoves: Long get() = if (endsAtFourAm) -1 else 1
 
 /**
- * Whether night owl is not as saved on a plan with a past, and the schedule the form shows hasn't
- * been settled for that. Daily and weekly are each settled once, when they first show after the
- * switch, so what the user edits from then on is never moved.
+ * Whether night owl is not as saved on a plan with a past: only then is there a dose to keep at its
+ * time, and only then is the start the saved one, which what is below reads.
+ */
+private val MedicationGroupEditorUiState.isNightOwlTurned: Boolean
+    get() = hasPast && !isArchived && !shouldFreezeMedicationGroupEditorRecordPresentation(this) &&
+            savedPlan != null && medicationDayBoundary != savedPlan.schedule.dayBoundary
+
+/**
+ * Whether the schedule the form shows hasn't been settled for that. Daily and weekly are each settled
+ * once, when they first show after the switch, so what the user edits from then on is never moved.
  */
 private val MedicationGroupEditorUiState.isNightOwlUnsettled: Boolean
-    get() = scheduleType !in countsFrom && hasPast && !isArchived && !shouldFreezeMedicationGroupEditorRecordPresentation(this) &&
-            savedPlan != null && medicationDayBoundary != savedPlan.schedule.dayBoundary
+    get() = isNightOwlTurned && scheduleType !in countsFrom
 
 /**
  * This with the shown schedule settled for night owl, turned on or off on a plan with a past, if
@@ -112,6 +118,7 @@ private val MedicationGroupEditorUiState.isNightOwlUnsettled: Boolean
  * answered: its doses are the plan's own again, whatever it was while it was settled.
  */
 internal fun MedicationGroupEditorUiState.withNextDoseKept(): MedicationGroupEditorUiState {
+    if (!isNightOwlTurned) return this
     val open = putBackAsSaved() ?: this
     if (!open.isNightOwlUnsettled) return this
     val (small, others) = scheduleTimesForSave(open).partition(MedicationDayBoundary.FourAm::isPastMidnight)
@@ -123,8 +130,8 @@ private fun MedicationGroupEditorUiState.putBackAsSaved(): MedicationGroupEditor
     val saved = savedPlan?.schedule?.takeIf { !isNextDoseAnswered } ?: return null
     val open = when {
         scheduleType == MedicationGroupScheduleType.DAILY || movedWeekdays.isEmpty() -> this
-        // Weekdays picked since are the user's.
-        weeklyDaysOfWeek != movedWeekdays -> return null
+        // A weekday picked since, or reset, is the user's.
+        !movedWeekdays.containsAll(weeklyDaysOfWeek) -> return null
         else -> withWeekdaysMovedBack()
     }
     return open.copy(countsFrom = countsFrom - scheduleType)

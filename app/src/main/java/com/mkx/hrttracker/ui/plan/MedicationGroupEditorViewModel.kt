@@ -391,58 +391,31 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
     }
 
-    fun updateScheduleType(scheduleType: MedicationGroupScheduleType) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                editorStateWithUpdatedScheduleType(it, scheduleType).withNextDoseKept()
-            }
-        }
+    /**
+     * An edit of the plan's days or times. Every one goes through here, so that night owl turned on or
+     * off in the form is settled for the schedule as it is after it ([withNextDoseKept]).
+     */
+    private fun editSchedule(edit: (MedicationGroupEditorUiState) -> MedicationGroupEditorUiState) {
+        _uiState.update { if (it.isArchived) it else edit(it).withNextDoseKept() }
     }
 
-    fun updateWeeklyIntervalWeeks(intervalWeeks: String) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                it.copy(weeklyIntervalWeeks = parseScheduleInterval(intervalWeeks).toString())
-            }
-        }
+    fun updateScheduleType(scheduleType: MedicationGroupScheduleType) =
+        editSchedule { editorStateWithUpdatedScheduleType(it, scheduleType) }
+
+    fun updateWeeklyIntervalWeeks(intervalWeeks: String) =
+        editSchedule { it.copy(weeklyIntervalWeeks = parseScheduleInterval(intervalWeeks).toString()) }
+
+    fun toggleWeeklyDayOfWeek(dayOfWeek: DayOfWeek) = editSchedule {
+        it.copy(
+            weeklyDaysOfWeek = toggleWeeklyDaySelection(it.scheduleWeekdays(currentMinute.value), dayOfWeek),
+            hasUserCustomizedWeeklyDays = true,
+        )
     }
 
-    fun toggleWeeklyDayOfWeek(dayOfWeek: DayOfWeek) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                it.copy(
-                    weeklyDaysOfWeek = toggleWeeklyDaySelection(it.scheduleWeekdays(currentMinute.value), dayOfWeek),
-                    hasUserCustomizedWeeklyDays = true,
-                )
-            }
-        }
-    }
+    fun resetWeeklyDaysOfWeekToDefault() = editSchedule(::editorStateWithResetWeeklyDaysOfWeek)
 
-    fun resetWeeklyDaysOfWeekToDefault() {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                editorStateWithResetWeeklyDaysOfWeek(it)
-            }
-        }
-    }
-
-    fun updateWeeklyTime(time: LocalTime) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                it.copy(weeklyTime = time.withSecond(0).withNano(0)).withNextDoseKept()
-            }
-        }
-    }
+    fun updateWeeklyTime(time: LocalTime) =
+        editSchedule { it.copy(weeklyTime = time.withSecond(0).withNano(0)) }
 
     fun updateSinceDate(date: LocalDate) {
         _uiState.update { editorStateWithUpdatedSinceDate(uiState = it, date = date) }
@@ -514,15 +487,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
     }
 
-    fun updateDailyIntervalDays(intervalDays: String) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                it.copy(dailyIntervalDays = parseScheduleInterval(intervalDays).toString()).withNextDoseKept()
-            }
-        }
-    }
+    fun updateDailyIntervalDays(intervalDays: String) =
+        editSchedule { it.copy(dailyIntervalDays = parseScheduleInterval(intervalDays).toString()) }
 
     fun updateNotificationsEnabled(enabled: Boolean) {
         _uiState.update {
@@ -574,46 +540,15 @@ class MedicationGroupEditorViewModel @Inject constructor(
             null
         }
 
-    fun addDailyTime(time: LocalTime) {
-        _uiState.update {
-            if (it.isArchived) {
-                it
-            } else {
-                it.copy(
-                    dailyTimes = appendDailyTime(it.dailyTimes, time)
-                ).withNextDoseKept()
-            }
-        }
+    fun addDailyTime(time: LocalTime) =
+        editSchedule { it.copy(dailyTimes = appendDailyTime(it.dailyTimes, time)) }
+
+    fun updateDailyTime(localId: String, time: LocalTime) = editSchedule {
+        it.copy(dailyTimes = dailyTimesWithUpdatedTime(dailyTimes = it.dailyTimes, localId = localId, time = time))
     }
 
-    fun updateDailyTime(localId: String, time: LocalTime) {
-        _uiState.update { state ->
-            if (state.isArchived) {
-                state
-            } else {
-                state.copy(
-                    dailyTimes = dailyTimesWithUpdatedTime(
-                        dailyTimes = state.dailyTimes,
-                        localId = localId,
-                        time = time,
-                    ),
-                ).withNextDoseKept()
-            }
-        }
-    }
-
-    fun removeDailyTime(localId: String) {
-        _uiState.update { currentState ->
-            if (currentState.isArchived || currentState.dailyTimes.size <= 1) {
-                currentState
-            } else {
-                currentState.copy(
-                    dailyTimes = currentState.dailyTimes.filterNot { dailyTime ->
-                        dailyTime.localId == localId
-                    }
-                ).withNextDoseKept()
-            }
-        }
+    fun removeDailyTime(localId: String) = editSchedule {
+        if (it.dailyTimes.size <= 1) it else it.copy(dailyTimes = it.dailyTimes.filterNot { dailyTime -> dailyTime.localId == localId })
     }
 
     fun showAddMedicationEditor() {
@@ -1897,7 +1832,6 @@ internal fun editorStateWithResetWeeklyDaysOfWeek(
     return uiState.copy(
         weeklyDaysOfWeek = setOf(uiState.sinceDate.dayOfWeek),
         hasUserCustomizedWeeklyDays = false,
-        movedWeekdays = emptySet(),
     )
 }
 

@@ -60,6 +60,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1117,6 +1118,150 @@ class MedicationGroupEditorRecordLockTest {
         viewModel.updateDailyIntervalDays("3")
         viewModel.updateDailyIntervalDays("2")
         assertFalse(viewModel.uiState.value.isNextDoseUnclear(now))
+    }
+
+    /** Any two things changed, night owl turned on or off, and both changed back in either order: as if neither had been. */
+    @Test
+    fun whateverIsChangedBackAroundTheSwitchLeavesNoTrace() = runTest(dispatcher) {
+        class Change(val name: String, val make: (MedicationGroupEditorViewModel) -> Unit, val undo: (MedicationGroupEditorViewModel) -> Unit)
+        fun MedicationGroupEditorViewModel.retime(from: LocalTime, to: LocalTime) = uiState.value.let { state ->
+            if (state.scheduleType == MedicationGroupScheduleType.WEEKLY) updateWeeklyTime(to)
+            else state.dailyTimes.firstOrNull { it.time == from }?.let { updateDailyTime(it.localId, to) }
+        }
+        val sunday = setOf(DayOfWeek.SUNDAY)
+        val evening = LocalTime.of(22, 0)
+        var compared = 0
+        for (nightOwl in listOf(false, true)) for ((times, weekdays, interval) in listOf(
+            Triple(listOf(halfPastMidnight), sunday, 1), Triple(listOf(evening), sunday, 2), Triple(listOf(halfPastMidnight), emptySet(), 2), Triple(listOf(halfPastMidnight, evening), emptySet(), 2),
+        )) {
+            val boundary = MedicationDayBoundary.fromSwitch(nightOwl)
+            val groupUuid = createDailyPlan(*times.toTypedArray(), interval = interval, weeklyOn = weekdays, startAt = medicationDayStart(since, boundary), dayBoundary = boundary)
+            logRecord(groupUuid, latest(groupUuid).timeline.dosesFrom(since.atStartOfDay()).first().scheduledFor)
+            fun MedicationGroupEditorViewModel.saves() = uiState.value.run { toScheduleInput(now).copy(timeSlots = emptyList()) to isNextDoseUnclear(now) }
+            val straight = editor(groupUuid).also { it.updateDayEndsAtFourAm(!nightOwl) }.saves()
+            val first = times.first()
+            val changes = listOf(
+                Change("04:30", { it.retime(first, LocalTime.of(4, 30)) }, { it.retime(LocalTime.of(4, 30), first) }),
+                Change("02:00", { it.retime(first, LocalTime.of(2, 0)) }, { it.retime(LocalTime.of(2, 0), first) }),
+            ) + if (weekdays.isEmpty()) listOf(
+                Change("every 1", { it.updateDailyIntervalDays("1") }, { it.updateDailyIntervalDays("$interval") }),
+                Change("21:00 more", { it.addDailyTime(LocalTime.of(21, 0)) }, { model -> model.uiState.value.dailyTimes.firstOrNull { it.time.hour == 21 }?.let { model.removeDailyTime(it.localId) } }),
+                Change("Weekly", { it.updateScheduleType(MedicationGroupScheduleType.WEEKLY) }, { it.updateScheduleType(MedicationGroupScheduleType.DAILY) }),
+            ) else listOf(
+                Change("every 3", { it.updateWeeklyIntervalWeeks("3") }, { it.updateWeeklyIntervalWeeks("$interval") }),
+                // Taken off again as the form shows it, the day before or after where the switch moved it.
+                Change("Thursday", { it.toggleWeeklyDayOfWeek(DayOfWeek.THURSDAY) }, { model ->
+                    model.uiState.value.weeklyDaysOfWeek.filter { it in listOf(DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY) }.forEach(model::toggleWeeklyDayOfWeek)
+                }),
+                Change("Daily", { it.updateScheduleType(MedicationGroupScheduleType.DAILY) }, { it.updateScheduleType(MedicationGroupScheduleType.WEEKLY) }),
+            )
+            for (one in changes) for (other in changes) for (sameOrder in listOf(true, false)) {
+                // Two that are one field, or that touch the times of a type the other leaves, are no pair.
+                if (one !== other && (setOf(one.name, other.name).let { it == setOf("04:30", "02:00") || ("Weekly" in it || "Daily" in it) })) continue
+                val case = "night owl $nightOwl, $times $weekdays every $interval: ${one.name}, ${other.name}, undone in the same order $sameOrder"
+                val viewModel = editor(groupUuid)
+                one.make(viewModel)
+                if (other !== one) other.make(viewModel)
+                viewModel.updateDayEndsAtFourAm(!nightOwl)
+                (if (sameOrder) listOf(one, other) else listOf(other, one)).distinct().forEach { it.undo(viewModel) }
+                assertEquals(case, straight, viewModel.saves())
+                viewModel.updateDayEndsAtFourAm(nightOwl)
+                advanceUntilIdle()
+                assertFalse(case, viewModel.hasUnsavedChanges.value && times.size == viewModel.uiState.value.dailyTimes.size && weekdays.isEmpty())
+                compared++
+            }
+        }
+        assertTrue("$compared", compared > 80)
+    }
+
+    /** Any edits in any order with the switch turned somewhere among them, then the schedule put back field by field in any order. */
+    @Test
+    fun anyEditsPutBackAreAsIfOnlyTheSwitchWasTurned() = runTest(dispatcher) {
+        val evening = LocalTime.of(22, 0)
+        for (nightOwl in listOf(false, true)) for ((times, weekdays, interval) in listOf(
+            Triple(listOf(halfPastMidnight), setOf(DayOfWeek.SUNDAY), 1), Triple(listOf(evening), setOf(DayOfWeek.SUNDAY, DayOfWeek.MONDAY), 2),
+            Triple(listOf(halfPastMidnight), emptySet(), 2), Triple(listOf(halfPastMidnight, evening), emptySet(), 2), Triple(listOf(halfPastMidnight, evening), emptySet(), 1),
+        )) for (hasRecord in listOf(true, false)) {
+            val boundary = MedicationDayBoundary.fromSwitch(nightOwl)
+            entries.value = emptyList()
+            val groupUuid = createDailyPlan(*times.toTypedArray(), interval = interval, weeklyOn = weekdays, startAt = medicationDayStart(since, boundary), dayBoundary = boundary)
+            if (hasRecord) logRecord(groupUuid, latest(groupUuid).timeline.dosesFrom(since.atStartOfDay()).first().scheduledFor)
+            fun MedicationGroupEditorViewModel.saves() = uiState.value.run { toScheduleInput(now).copy(timeSlots = emptyList()) to isNextDoseUnclear(now) }
+            val straight = editor(groupUuid).also { it.updateDayEndsAtFourAm(!nightOwl) }.saves()
+            val type = if (weekdays.isEmpty()) MedicationGroupScheduleType.DAILY else MedicationGroupScheduleType.WEEKLY
+            repeat(40) { seed ->
+                val random = Random(seed)
+                fun anyTime() = listOf("00:30", "01:15", "03:59", "04:00", "08:00", "22:00").random(random).let(LocalTime::parse)
+                val viewModel = editor(groupUuid)
+                if (!hasRecord && random.nextBoolean()) viewModel.resetStartToNow()
+                val history = mutableListOf<String>()
+                fun edit() {
+                    val time = anyTime()
+                    val every = "${random.nextInt(1, 5)}"
+                    val slot = viewModel.uiState.value.dailyTimes.random(random).localId
+                    when (random.nextInt(7)) {
+                        0 -> viewModel.updateScheduleType(MedicationGroupScheduleType.entries.random(random).also { history += "$it" })
+                        1 -> viewModel.updateDailyIntervalDays(every).also { history += "daily $every" }
+                        2 -> viewModel.updateWeeklyIntervalWeeks(every).also { history += "weekly $every" }
+                        3 -> viewModel.updateWeeklyTime(time).also { history += "weekly $time" }
+                        4 -> viewModel.updateDailyTime(slot, time).also { history += "daily $time" }
+                        5 -> viewModel.addDailyTime(time).also { history += "+$time" }
+                        6 -> viewModel.removeDailyTime(slot).also { history += "-a time" }
+                    }
+                }
+                repeat(random.nextInt(5)) { edit() }
+                viewModel.updateDayEndsAtFourAm(!nightOwl).also { history += "SWITCH" }
+                repeat(random.nextInt(5)) { edit() }
+                if (random.nextInt(4) == 0) {
+                    viewModel.updateDayEndsAtFourAm(nightOwl)
+                    edit()
+                    viewModel.updateDayEndsAtFourAm(!nightOwl).also { history += "SWITCH back and again" }
+                }
+                listOf<() -> Unit>(
+                    { viewModel.updateScheduleType(type) },
+                    { viewModel.updateDailyIntervalDays(if (weekdays.isEmpty()) "$interval" else "1") },
+                    { viewModel.updateWeeklyIntervalWeeks(if (weekdays.isEmpty()) "1" else "$interval") },
+                    { viewModel.updateWeeklyTime(times.first()) },
+                    {
+                        while (viewModel.uiState.value.dailyTimes.size > times.size) viewModel.removeDailyTime(viewModel.uiState.value.dailyTimes.last().localId)
+                        while (viewModel.uiState.value.dailyTimes.size < times.size) viewModel.addDailyTime(LocalTime.of(12, 34))
+                        times.forEachIndexed { index, time -> viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes[index].localId, time) }
+                    },
+                ).shuffled(random).forEach { it() }
+                val case = "night owl $nightOwl, $times $weekdays every $interval, record $hasRecord, $seed: $history"
+                if (hasRecord) assertEquals(case, straight, viewModel.saves()) else assertEquals(case, false to true, viewModel.uiState.value.run { isNextDoseUnclear(now) to countsFrom.isEmpty() })
+            }
+        }
+    }
+
+    /** A saved plan with no record, its start moved to any other, night owl turned on and off: every edit works, as nothing is settled. */
+    @Test
+    fun nightOwlOnAPlanWithoutRecordsTakesAnyStart() = runTest(dispatcher) {
+        for (weekly in listOf(false, true)) for (start in listOf("now", "date", "time", "as saved")) {
+            val groupUuid = createDailyPlan(halfPastMidnight, weeklyOn = if (weekly) setOf(DayOfWeek.SUNDAY) else emptySet())
+            val viewModel = editor(groupUuid)
+            when (start) {
+                "now" -> viewModel.resetStartToNow()
+                "date" -> viewModel.updateSinceDate(since.plusDays(3))
+                "time" -> viewModel.updateStartTime(LocalTime.of(2, 0))
+            }
+            val weekdays = viewModel.uiState.value.scheduleWeekdays(now)
+            for (nightOwl in listOf(true, false)) {
+                viewModel.updateDayEndsAtFourAm(nightOwl)
+                viewModel.updateDailyIntervalDays("2")
+                viewModel.updateWeeklyIntervalWeeks("2")
+                viewModel.updateWeeklyTime(LocalTime.of(1, 0))
+                viewModel.addDailyTime(LocalTime.of(20, 0))
+                viewModel.updateScheduleType(MedicationGroupScheduleType.DAILY)
+                viewModel.updateScheduleType(MedicationGroupScheduleType.WEEKLY)
+                viewModel.toggleWeeklyDayOfWeek(DayOfWeek.FRIDAY)
+                viewModel.toggleWeeklyDayOfWeek(DayOfWeek.FRIDAY)
+                advanceUntilIdle()
+                assertFalse("$weekly $start", viewModel.uiState.value.isNextDoseUnclear(now))
+                assertTrue(viewModel.uiState.value.countsFrom.isEmpty())
+            }
+            if (weekly && start != "now") assertEquals("$start", weekdays, viewModel.uiState.value.scheduleWeekdays(now))
+        }
     }
 
     /** Until the form has the plan's records it can't tell whether a dose has to keep its time. */
