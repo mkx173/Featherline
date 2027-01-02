@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.platform.AccessibilityManager
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -361,7 +362,7 @@ class HrtSnackbarTest {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             DismissSnackbarOnPageChange(host, page())
-            SnackbarHost(host) { HrtSnackbar(it) }
+            SnackbarHost(host) { HrtSnackbar(it, isHeld = isHeld) }
             posted.forEach { visuals ->
                 key(visuals) { LaunchedEffect(Unit) { host.showOnOpenPage(visuals) } }
             }
@@ -435,6 +436,104 @@ class HrtSnackbarTest {
         composeRule.mainClock.advanceTimeBy(500)
         composeRule.onNodeWithText("Stock is low").assertDoesNotExist()
         composeRule.onNodeWithText("Unable to save backup").assertExists()
+    }
+
+    private fun SnapshotStateList<SnackbarVisuals>.post(vararg visuals: SnackbarVisuals) {
+        this += visuals
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+    }
+
+    private fun assertOnlyInSight(text: String, vararg others: String) {
+        composeRule.onNodeWithText(text).assertExists()
+        others.forEach { composeRule.onNodeWithText(it).assertDoesNotExist() }
+    }
+
+    // What waits behind one with an action doesn't hold up an error, and comes after it with all its time.
+    @Test
+    fun inTheApp_anErrorGoesAheadOfTheOnesWaiting_andNoneIsLost() {
+        var page by mutableStateOf("Editor")
+        val posted = mutableStateListOf<SnackbarVisuals>()
+        postInTheApp(SnackbarHostState(), posted) { page }
+        posted.post(ActionMessageVisuals("Stock is low", "View"))
+        posted.post(InfoMessageVisuals("Locked"), ActionMessageVisuals("Track stock", "Enable"))
+        assertOnlyInSight("Stock is low", "Locked", "Track stock")
+        page = "Plan"
+        posted.post()
+
+        posted.post(ErrorMessageVisuals("Unable to save"))
+        assertOnlyInSight("Unable to save", "Stock is low", "Locked", "Track stock")
+        composeRule.mainClock.advanceTimeBy(5_000)
+        assertOnlyInSight("Locked", "Unable to save", "Track stock")
+        composeRule.mainClock.advanceTimeBy(5_000)
+        assertOnlyInSight("Track stock", "Unable to save", "Locked")
+        composeRule.mainClock.advanceTimeBy(9_000)
+        assertOnlyInSight("Track stock")
+        composeRule.mainClock.advanceTimeBy(1_500)
+        composeRule.onNodeWithText("Track stock").assertDoesNotExist()
+    }
+
+    // On its own page one with an action stays, and the error is the next one.
+    @Test
+    fun inTheApp_anErrorIsNextAfterAnActionOnItsOwnPage() {
+        val posted = mutableStateListOf<SnackbarVisuals>()
+        postInTheApp(SnackbarHostState(), posted) { "Home" }
+        posted.post(ActionMessageVisuals("Stock is low", "View"))
+        posted.post(InfoMessageVisuals("Locked"))
+        posted.post(ErrorMessageVisuals("Unable to save"))
+        assertOnlyInSight("Stock is low", "Locked", "Unable to save")
+        composeRule.mainClock.advanceTimeBy(9_500)
+        assertOnlyInSight("Unable to save", "Stock is low", "Locked")
+        composeRule.mainClock.advanceTimeBy(5_500)
+        assertOnlyInSight("Locked", "Unable to save")
+    }
+
+    // View and Enable take the place of a message in sight, as any other does.
+    @Test
+    fun inTheApp_oneWithAnActionTakesThePlaceOfAMessageInSight() {
+        val host = SnackbarHostState()
+        var isLow by mutableStateOf(false)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            SnackbarHost(host) { HrtSnackbar(it) }
+            LaunchedEffect(Unit) { host.showOnOpenPage(DoneMessageVisuals("Backup saved")) }
+            if (isLow) LaunchedEffect(Unit) { host.showInTurn(ActionMessageVisuals("Stock is low", "View")) }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onNodeWithText("Backup saved").assertExists()
+
+        isLow = true
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+        assertOnlyInSight("Stock is low", "Backup saved")
+    }
+
+    // Twice before the first is seen, as both posted under a sheet: once is enough here too.
+    @Test
+    fun inTheApp_theSameMessageTwiceBeforeItIsSeen_showsOnce() {
+        val posted = mutableStateListOf<SnackbarVisuals>()
+        isHeld = true
+        postInTheApp(SnackbarHostState(), posted) { "Home" }
+        posted.post(DoneMessageVisuals("Patch removed"))
+        posted.post(DoneMessageVisuals("Patch removed"))
+        composeRule.onNodeWithText("Patch removed").assertDoesNotExist()
+
+        isHeld = false
+        posted.post()
+        composeRule.onNodeWithText("Patch removed").assertExists()
+        composeRule.mainClock.advanceTimeBy(5_500)
+        composeRule.onNodeWithText("Patch removed").assertDoesNotExist()
+    }
+
+    // Posted together, the error isn't held up by the one that came first but hasn't been seen.
+    @Test
+    fun inTheApp_anErrorPostedWithAnother_showsFirst() {
+        val posted = mutableStateListOf<SnackbarVisuals>()
+        postInTheApp(SnackbarHostState(), posted) { "Home" }
+        posted.post(InfoMessageVisuals("Locked"), ErrorMessageVisuals("Unable to save"))
+        assertOnlyInSight("Unable to save", "Locked")
+        composeRule.mainClock.advanceTimeBy(5_000)
+        assertOnlyInSight("Locked", "Unable to save")
     }
 
     // Paste tapped again and again with an empty clipboard: each tap is answered, and none queue up.

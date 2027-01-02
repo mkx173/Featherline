@@ -435,6 +435,42 @@ class BackupKeyFlowBackTest {
         composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
     }
 
+    // Released near its end, the step before is gone sooner than the message it was read with has
+    // faded out: the step that comes doesn't show what is left of it.
+    @Test
+    fun aBackGestureReleasedNearItsEnd_leavesNothingOfAReadSnackbar() {
+        val appHost = SnackbarHostState()
+        var setup by mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
+        var postMessage by mutableStateOf(false)
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                if (postMessage) LaunchedEffect(Unit) { appHost.showOnOpenPage(DoneMessageVisuals("Nothing to paste")) }
+                Flow(setup) { setup = setup.copy(isIntroShown = true) }
+            }
+        }
+        composeRule.waitForIdle()
+        setup = setup.copy(isIntroShown = false, isKeyShown = true)
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        postMessage = true
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(2_200)
+        val message = composeRule.onAllNodesWithText("Nothing to paste")
+        val keyPage = composeRule.onAllNodesWithText(context.getString(R.string.settings_backup_key_reveal_title))
+        keyPage.assertCountEquals(1)
+        message.assertCountEquals(1)
+
+        val dialog = backGesture(0.5f, 0.99f)
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        Snapshot.sendApplyNotifications()
+        repeat(40) {
+            composeRule.mainClock.advanceTimeByFrame()
+            if (keyPage.fetchSemanticsNodes().isEmpty()) message.assertCountEquals(0)
+        }
+        keyPage.assertCountEquals(0)
+    }
+
     // Not read yet as the step changes: it stays, on the step that comes once the one before has gone.
     @Test
     fun aBackInTheFlow_leavesASnackbarNotReadYet() {
@@ -463,7 +499,12 @@ class BackupKeyFlowBackTest {
         }
         composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
         composeRule.onAllNodesWithText("Nothing to paste").assertCountEquals(1)
-        composeRule.mainClock.advanceTimeBy(3_500)
+        // Closed there, it fades out there.
+        composeRule.onNodeWithContentDescription(context.getString(R.string.stock_snackbar_action_dismiss)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onAllNodesWithText("Nothing to paste").assertCountEquals(1)
+        composeRule.mainClock.advanceTimeBy(500)
         composeRule.onAllNodesWithText("Nothing to paste").assertCountEquals(0)
     }
 

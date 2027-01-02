@@ -2033,8 +2033,10 @@ private fun PageSnackbarHost(modifier: Modifier = Modifier) {
         // In sight already as this step comes in: the step before draws it until it has gone, as a
         // step change and a back gesture draw both. This one shows it from then on, unless it was
         // read and went with that step.
-        val isOfStepBefore = remember(data) { data.hasBeenInSight }
-        if (!isOfStepBefore || scope.isStepIn()) HrtSnackbar(data, isHeld = isCovered)
+        val isShownHere = remember(data) { booleanArrayOf(!data.hasBeenInSight) }
+        // Not one dismissed by then, which the host still fades out; one shown here fades out here.
+        if (scope.isStepIn() && scope.hostState.currentSnackbarData === data) isShownHere[0] = true
+        if (isShownHere[0]) HrtSnackbar(data, isHeld = isCovered)
     }
 }
 

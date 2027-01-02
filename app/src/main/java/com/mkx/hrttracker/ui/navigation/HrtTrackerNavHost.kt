@@ -33,7 +33,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarData
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -118,6 +117,7 @@ import com.mkx.hrttracker.ui.catalog.MedicinesScreen
 import com.mkx.hrttracker.ui.catalog.medicineManagerLaunchMode
 import com.mkx.hrttracker.ui.catalog.nudge.StockTrackingNudgeViewModel
 import com.mkx.hrttracker.ui.catalog.stock.AdjustStockSheet
+import com.mkx.hrttracker.ui.components.ActionMessageVisuals
 import com.mkx.hrttracker.ui.components.DismissSnackbarOnPageChange
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
@@ -144,6 +144,7 @@ import com.mkx.hrttracker.ui.components.hazeChrome
 import com.mkx.hrttracker.ui.components.hazeNavigationSuiteColors
 import com.mkx.hrttracker.ui.components.redrawWhilePagesMove
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
+import com.mkx.hrttracker.ui.components.showInTurn
 import com.mkx.hrttracker.ui.components.showOnOpenPage
 import com.mkx.hrttracker.ui.components.springToPage
 import com.mkx.hrttracker.ui.components.stockInventoryCountText
@@ -858,14 +859,7 @@ fun HrtTrackerNavHost(
         val message = postLogStockWarningSnackbarMessage(warning, snackbarContext)
         val actionLabel = snackbarContext.getString(R.string.stock_snackbar_action_view)
         snackbarScope.launch {
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = actionLabel,
-                withDismissAction = true,
-                // HrtSnackbar owns the 5s countdown/dismissal; keep the host
-                // from auto-dismissing on its own timer.
-                duration = SnackbarDuration.Indefinite,
-            )
+            val result = snackbarHostState.showInTurn(ActionMessageVisuals(message, actionLabel))
             if (result == SnackbarResult.ActionPerformed) {
                 // Root the destination under the tab the user is on now, read at the
                 // tap: pages swipe without navigating, so the one the snackbar
@@ -914,7 +908,7 @@ fun HrtTrackerNavHost(
 
         @Suppress("LocalContextGetResourceValueCall")
         val nudgeActionLabel = snackbarContext.getString(R.string.stock_nudge_action_enable)
-        val result = snackbarHostState.showSnackbar(
+        val result = snackbarHostState.showInTurn(
             StockNudgeVisuals(
                 message = nudgeMessage,
                 actionLabel = nudgeActionLabel,
