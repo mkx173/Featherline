@@ -326,16 +326,16 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         areEntriesLoaded = entriesOrNull != null,
                     ),
                     timeSnapshot,
-                    boundary,
+                    savedPlan?.timeline?.dayUnderWay(timeSnapshot.minute) ?: medicationDay(timeSnapshot.minute, boundary),
                 )
             }
-                .collect { (counts, timeSnapshot, boundary) ->
+                .collect { (counts, timeSnapshot, today) ->
                     _uiState.update {
                         val archiveDateWindow = resolveArchiveDateWindow(
                             scheduleSince = it.originalSinceDate,
                             latestRecordedDoseDate = counts.latestRecordedDoseDate,
                             areEntriesLoaded = counts.areEntriesLoaded,
-                            today = medicationDay(timeSnapshot.minute, boundary),
+                            today = today,
                         )
                         val nextState = it.copy(
                             relatedEntryCount = counts.relatedEntryCount,
@@ -1594,7 +1594,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         scheduleSince = group.firstSchedule.since,
                         latestRecordedDoseDate = currentState.latestRecordedDoseDate,
                         areEntriesLoaded = currentState.areEntriesLoaded,
-                        today = medicationDay(snapshot.minute, group.schedule.dayBoundary),
+                        today = group.timeline.dayUnderWay(snapshot.minute),
                     ),
                 )
             }

@@ -10,6 +10,7 @@ import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.MedicationGroupDao
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
+import com.mkx.hrttracker.data.repository.ArchiveDateAfterTodayException
 import com.mkx.hrttracker.data.repository.ArchiveDateBeforeRecordedDoseException
 import com.mkx.hrttracker.data.repository.CurrentOrFuturePlannedSlotsBlockArchiveException
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
@@ -908,6 +909,30 @@ class MedicationGroupEditorRecordLockTest {
             assertTrue("$saved", runCatching { archive(window.minDate!!.minusDays(1)) }.exceptionOrNull() is ArchiveDateBeforeRecordedDoseException)
             assertEquals("$saved", medicationDayStart(window.minDate!!.plusDays(1), saved), archive(window.minDate!!))
             assertEquals("$saved", window.minDate, latest(groupUuid).timeline.dosesFrom(since.atStartOfDay()).last().medicationDay)
+        }
+    }
+
+    /** With the clock set back to before the switch too, no day it offers to archive through ends after now. */
+    @Test
+    fun aSwitchedPlanNeverArchivesThroughADayNotOver() = runTest(dispatcher) {
+        for (saved in MedicationDayBoundary.entries) for (switchedAt in listOf(LocalTime.of(3, 0), LocalTime.of(2, 0))) for (minutesBack in listOf(0L, 30, 90, 120, 600, 1_500, 3_000)) {
+            val groupUuid = createDailyPlan(LocalTime.of(0, 30), LocalTime.of(2, 0), dayBoundary = saved)
+            logRecord(groupUuid, since.plusDays(2).atTime(0, 30))
+            val switch = now.with(switchedAt)
+            editor(groupUuid, FakeAppTimeSource(switch)).let { viewModel ->
+                viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
+                viewModel.saveGroup()
+                advanceUntilIdle()
+            }
+            assertEquals(2, revisions(groupUuid))
+            val clock = switch.minusMinutes(minutesBack)
+            val case = "$saved at $switch, now $clock"
+            val latest = editor(groupUuid, FakeAppTimeSource(clock)).uiState.value.archiveDateWindow.maxDate
+            val at = clock.atZone(ZoneId.systemDefault()).toInstant()
+            assertTrue(case, runCatching { repository.archiveGroup(groupUuid, latest.plusDays(1), at) }.exceptionOrNull() is ArchiveDateAfterTodayException)
+            assertTrue(case, repository.archiveGroup(groupUuid, latest, at) <= clock)
+            // It is yesterday, or the day before by a day ending that isn't over.
+            assertTrue("$case: $latest", latest in clock.toLocalDate().minusDays(2)..clock.toLocalDate().minusDays(1))
         }
     }
 

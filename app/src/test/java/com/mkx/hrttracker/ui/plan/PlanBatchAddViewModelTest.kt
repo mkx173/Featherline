@@ -1,5 +1,9 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.data.repository.MedicationGroupMedicationInput
+import com.mkx.hrttracker.data.repository.MedicationGroupScheduleInput
+import com.mkx.hrttracker.data.repository.MedicationGroupScheduleTimeInput
+import com.mkx.hrttracker.data.repository.changedBy
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationLogEntryInput
@@ -311,6 +315,51 @@ class PlanBatchAddViewModelTest {
             assertEquals("$since $clock", listOf(today, since, today), listOf(state.today, state.startDate, state.endDate))
             assertEquals("$since $clock", doses, state.entryCount)
             assertEquals("$since $clock", today.atTime(0, 30), state.entriesToAdd.last().scheduledFor)
+        }
+    }
+
+    /** Switched at 01:00 on its first day, 00:30 logged: that day's 03:00 is of the night before, a day before the plan's start. */
+    @Test
+    fun aPlanSwitchedOnItsFirstNightOffersThatNightsDose() = runTest {
+        val today = LocalDate.of(2026, 10, 29)
+        for (times in listOf(listOf(LocalTime.of(0, 30), LocalTime.of(3, 0)), listOf(LocalTime.of(0, 30), LocalTime.of(3, 0), LocalTime.of(22, 0)))) {
+            val before = medicationGroup(
+                uuid = UUID.fromString("c2e4a6b8-1d3f-4a5c-8e7b-9f0a1b2c3d4f"),
+                schedule = MedicationGroupSchedule(
+                    type = MedicationGroupScheduleType.DAILY, interval = 1, since = today, weeklyDaysOfWeek = emptySet(), times = times,
+                ),
+                medications = listOf(testMedicationGroupMedication(medicine = estradiolMedicine())),
+            )
+            val medication = before.medications.single()
+            val plan = before.changedBy(
+                MedicationGroupScheduleInput(
+                    MedicationGroupScheduleType.DAILY, 1, today, emptySet(), times,
+                    before.schedule.timeSlots.map { slot -> MedicationGroupScheduleTimeInput(slot.uuid, slot.time) }, dayBoundary = MedicationDayBoundary.FourAm,
+                ),
+                listOf(
+                    MedicationGroupMedicationInput(
+                        medication.uuid, medication.medicineUuid, medication.applicationType, medication.doseInstruction, medication.count,
+                    ),
+                ),
+                listOf(today.atTime(0, 30)), today.atTime(1, 0),
+            )
+            val logged = testMedicationLogEntry(
+                medicine = medication.medicine, applicationType = medication.applicationType, doseInstruction = medication.doseInstruction,
+                sourceGroupUuid = plan.uuid, scheduleTimeUuid = before.schedule.timeSlots.first().uuid, scheduledFor = today.atTime(0, 30), appliedAt = testInstant(today.atTime(0, 30)),
+            )
+            val now = today.atTime(6, 0)
+            val viewModel = planBatchAddViewModel(groups = listOf(plan), entries = listOf(logged), now = now)
+            advanceUntilIdle()
+            viewModel.selectGroup(plan.uuid)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals("$times", listOf(today.minusDays(1), today), listOf(state.startDate, state.endDate))
+            assertEquals("$times", listOf(today.atTime(3, 0) to plan.uuid), state.entriesToAdd.map { it.scheduledFor to it.sourceGroupUuid })
+            // A range from before the plan had any day has what the same plan would have had then, as ever.
+            val earlier = buildPlanBatchAddEntryPlan(plan, listOf(logged), startDate = today.minusDays(2), endDate = today, now = now)
+            assertEquals("$times", 2 * times.size + 1, earlier.entries.size)
+            assertEquals("$times", 2 * times.size, earlier.entries.count { it.sourceGroupUuid == null })
         }
     }
 

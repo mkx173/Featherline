@@ -188,6 +188,21 @@ class PlanTimeline internal constructor(
         if (end.isAfter(stretch.from)) minOf(stretch.until ?: end, end) else LocalDateTime.MIN
     }
 
+    /**
+     * The medication day under way at [now]: the first one not over, by either day ending where the
+     * plan changes it. The one in force alone can't say with the clock set back to before that change.
+     */
+    fun dayUnderWay(now: LocalDateTime): LocalDate =
+        generateSequence(now.toLocalDate()) { day -> day.minusDays(1) }.first { day -> !endOf(day).isAfter(now) }.plusDays(1)
+
+    /**
+     * The first day the plan has: its start's, or the one before it, when night owl was turned on in
+     * the small hours of that day and a dose still to come became the night before's.
+     */
+    val firstDay: LocalDate
+        get() = stretches.drop(1).mapNotNull { stretch -> dosesFrom(stretch.from).firstOrNull()?.medicationDay }
+            .fold(revisions.first().schedule.since, ::minOf)
+
     /** At least the most doses a day can have, one of a change's too. */
     val mostDosesADay: Int get() = revisions.maxOf { revision -> revision.schedule.timeSlots.size } * 2
 
@@ -227,10 +242,10 @@ class PlanTimeline internal constructor(
 
     /**
      * The doses this plan would have had from medication day [from] through [through] with the
-     * same rhythm before its start, for batch add's records from before it.
+     * same rhythm before its start, for batch add's records from before it. None from its [firstDay] on.
      */
     fun dosesBeforeStart(from: LocalDate, through: LocalDate): List<PlannedDose> =
-        revisions.first().let { revision ->
+        if (!from.isBefore(firstDay)) emptyList() else revisions.first().let { revision ->
             val last = minOf(through, revision.schedule.since.minusDays(1))
             revision.schedule.dosingDaysFrom(from)
                 .takeWhile { day -> !day.isAfter(last) }

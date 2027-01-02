@@ -132,7 +132,7 @@ class PlanBatchAddViewModel @Inject constructor(
         // backfill, and defaulting startDate to `since` would invert the range
         // (start after end). Flag it so the UI shows a prompt instead.
         val selectedGroupStartsInFuture = selectedGroup != null &&
-                selectedGroup.firstSchedule.since.isAfter(today)
+                selectedGroup.timeline.firstDay.isAfter(today)
         val selectedGroupHasTrackedMedicine = selectedGroup != null && run {
             val timeline = selectedGroup.timeline
             projections.any { projection ->
@@ -140,7 +140,7 @@ class PlanBatchAddViewModel @Inject constructor(
                         timeline.asksForAny { medication -> medication.medicineUuid == projection.medicine.uuid }
             }
         }
-        val startDate = selection.startDate ?: selectedGroup?.firstSchedule?.since ?: today
+        val startDate = selection.startDate ?: selectedGroup?.timeline?.firstDay ?: today
         val endDate = selection.endDate ?: today
         val entryPlan = if (selectedGroup != null) {
             buildPlanBatchAddEntryPlan(
@@ -227,10 +227,10 @@ class PlanBatchAddViewModel @Inject constructor(
                     groupsOrNull?.firstOrNull { group -> group.uuid == groupUuid }
                 } ?: return@collect
                 val today = batchAddToday(now, selectedGroup)
-                if (!selectedGroup.firstSchedule.since.isAfter(today)) {
+                if (!selectedGroup.timeline.firstDay.isAfter(today)) {
                     selectionState.update { state ->
                         state.copy(
-                            startDate = selectedGroup.firstSchedule.since,
+                            startDate = selectedGroup.timeline.firstDay,
                             endDate = today,
                         )
                     }
@@ -667,7 +667,7 @@ internal fun buildPlanBatchAddEntryPlan(
  * Batch add's today, range defaults and picker maximum follow the selected plan's own day ending. A
  * day it had begun stays begun: night owl turned on at 01:00 doesn't take back the 00:30 dose's.
  */
-private fun batchAddToday(now: LocalDateTime, selectedGroup: MedicationGroup?): LocalDate {
+internal fun batchAddToday(now: LocalDateTime, selectedGroup: MedicationGroup?): LocalDate {
     val today = medicationDay(now, selectedGroup?.schedule?.dayBoundary ?: MedicationDayBoundary.Midnight)
     return selectedGroup?.earlierRevisions.orEmpty().maxOfOrNull { earlier ->
         medicationDay(minOf(earlier.until, now), earlier.schedule.dayBoundary)

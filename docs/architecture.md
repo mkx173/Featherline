@@ -227,8 +227,10 @@ patch's planned wear time, on plan items and records, `MIGRATION_13_14`
 put a named medication's name in its identity key, `MIGRATION_14_15`
 added a patch's own removal time on records, `MIGRATION_15_16`
 added an injection's `isSubcutaneous` flag on plan items and records,
-`MIGRATION_16_17` turned names into Unicode NFC, and `MIGRATION_17_18`
-added `patchEndImported`, whose end an imported patch has).
+`MIGRATION_16_17` turned names into Unicode NFC, `MIGRATION_17_18`
+added `patchEndImported`, whose end an imported patch has,
+`MIGRATION_18_19` added the tables of a plan's earlier revisions, and
+`MIGRATION_19_20` each revision's own `dayEndsAtFourAm`).
 See
 [data-model.md](data-model.md) for the per-entity breakdown.
 

@@ -11,7 +11,7 @@ format used for manual backups, and the plain JSON export, see
 ## Database setup
 
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
-  is the Room database at schema version 19. It declares 16 entities
+  is the Room database at schema version 20. It declares 16 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
   JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag, v17 turns names into Unicode NFC, v18 records whose end an imported patch has, v19 keeps a plan's earlier revisions, v20 gives each its own day ending) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
@@ -23,8 +23,8 @@ format used for manual backups, and the plain JSON export, see
   `MIGRATION_4_5`, `MIGRATION_5_6`, `MIGRATION_6_7`, `MIGRATION_7_8`,
   `MIGRATION_8_9`, `MIGRATION_9_10`, `MIGRATION_10_11`,
   `MIGRATION_11_12`, `MIGRATION_12_13`, `MIGRATION_13_14`,
-  `MIGRATION_14_15`, `MIGRATION_15_16`, `MIGRATION_16_17`, and
-  `MIGRATION_17_18`.
+  `MIGRATION_14_15`, `MIGRATION_15_16`, `MIGRATION_16_17`,
+  `MIGRATION_17_18`, `MIGRATION_18_19`, and `MIGRATION_19_20`.
   No `fallbackToDestructiveMigration`
   is wired — a missing migration crashes loudly in every build, debug
   and release, so silent data loss can't slip through.
@@ -271,10 +271,11 @@ day. A change of the day ending is a clean cut instead, as archiving the plan
 and making a copy would be: the doses before it stay on their days under the
 old ending, those from it on are the new one's, and a slot's on one side say
 nothing of its on the other. A record is of the day its dose had then
-(`MedicationGroup.dayBoundaryAt`). If every dose of the days ending at midnight is
-before 04:00, `scheduleSinceEpochDay` moves a day along with the ending, so an
-every-N-days plan's doses keep their times; the plan's start is read from its
-first revision (`firstSchedule`). `activeGroupReferenceCount` doesn't count revisions: a medicine only
+(`MedicationGroup.dayBoundaryAt`). `scheduleSinceEpochDay` can move a day along
+with the ending: to let in the small hours of the plan's first night, when it
+doses every day or week, and when every dose of the days ending at midnight is
+before 04:00, so an every-N-days plan's doses keep their times. So the plan's
+start is read from its first revision (`firstSchedule`). `activeGroupReferenceCount` doesn't count revisions: a medicine only
 they ask for can be archived.
 
 ### `MedicationLogEntryEntity`
@@ -650,7 +651,7 @@ The chain today is `MIGRATION_1_2` → `MIGRATION_2_3` → `MIGRATION_3_4`
 `MIGRATION_7_8` → `MIGRATION_8_9` → `MIGRATION_9_10` → `MIGRATION_10_11`
 → `MIGRATION_11_12` → `MIGRATION_12_13` → `MIGRATION_13_14` →
 `MIGRATION_14_15` → `MIGRATION_15_16` → `MIGRATION_16_17` →
-`MIGRATION_17_18`.
+`MIGRATION_17_18` → `MIGRATION_18_19` → `MIGRATION_19_20`.
 `MIGRATION_1_2` adds the `displayDoseUnit` column to `medicines` with a
 `MG` default. `MIGRATION_2_3` adds the stock feature: the six stock
 columns on `medicines` (see [`MedicineEntity`](#medicineentity) above),

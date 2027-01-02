@@ -8,6 +8,8 @@ import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.reminder.nextReminderAlert
 import com.mkx.hrttracker.ui.main.MainUpcomingSectionTitle
 import com.mkx.hrttracker.ui.main.buildMainUpcomingSection
+import com.mkx.hrttracker.ui.plan.batchAddToday
+import com.mkx.hrttracker.ui.plan.buildPlanBatchAddEntryPlan
 import com.mkx.hrttracker.ui.plan.buildPlanCalendarDayUiState
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.MedicationDayBoundary.FourAm
@@ -40,8 +42,10 @@ class NightOwlSwitchTest {
     fun aSwitchedPlanReadsAsTheArchivedOneAndItsCopy() {
         var cases = 0
         for (before in MedicationDayBoundary.entries) for (times in TIMES) for (weekdays in listOf(emptySet(), setOf(DayOfWeek.WEDNESDAY), setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY)))
-            for (clock in listOf("00:00", "00:30", "01:00", "03:59", "04:00", "12:00", "22:00", "23:30")) {
-                val now = monday.plusDays(9).atTime(LocalTime.parse(clock))
+            for (day in listOf(0L, 1L, 9L)) for (clock in listOf("00:00", "00:30", "01:00", "03:59", "04:00", "12:00", "22:00", "23:30")) {
+                val now = monday.plusDays(day).atTime(LocalTime.parse(clock))
+                // Before its start, a plan has nothing to switch.
+                if (now < medicationDayStart(monday, before)) continue
                 val plan = plan(before, times, weekdays)
                 val switched = plan.switchedAt(now)
                 val archived = plan.copy(archivedAt = testInstant(now), archivedAtLocal = now)
@@ -84,6 +88,15 @@ class NightOwlSwitchTest {
                 fun PlanDaySchedule?.rows() = this?.let { day ->
                     day.scheduledEntries.map { row -> listOf(row.scheduledFor, row.dayBoundary, row.isFulfilled, row.isPastDue, row.fulfillingEntryUuids) } to day.unplannedEntries.size
                 }?.takeIf { it != (emptyList<Any>() to 0) }
+                // Batch add's own range has every dose come and not logged, and nothing not of the plan, with
+                // the clock set back too.
+                for (hoursLater in listOf(-30L, -3, 0, 1, 3, 5, 24)) {
+                    val later = now.plusHours(hoursLater)
+                    val added = buildPlanBatchAddEntryPlan(
+                        switched, records, startDate = switched.timeline.firstDay, endDate = batchAddToday(later, switched), now = later, zoneId = zone,
+                    ).entries.map { it.scheduledFor to it.sourceGroupUuid }
+                    assertEquals("$case, batch add at $later", (doses - taken.toSet()).filter { it.scheduledFor <= later }.map { it.scheduledFor to switched.uuid }, added)
+                }
                 for (hoursLater in listOf(0L, 1, 3, 5, 9, 13, 16, 20, 24, 28, 40)) {
                     val later = now.plusHours(hoursLater)
                     fun home(plans: List<MedicationGroup>, records: List<MedicationLogEntry>) =
@@ -95,7 +108,7 @@ class NightOwlSwitchTest {
                     assertEquals("$case, next at $later", next(listOf(copy), splitRecords), next(one, records))
                 }
             }
-        assertEquals(2 * TIMES.size * 3 * 8, cases)
+        assertEquals(TIMES.size * 3 * (2 * 3 * 8 - 4), cases)
     }
 
     /** And so does it edited further on that day and after, whatever its slots had before the switch. */
@@ -222,6 +235,27 @@ class NightOwlSwitchTest {
         }
     }
 
+    /** Every 2 days from Monday, chosen after the switch: counted from the plan's own start, whichever came first. */
+    @Test
+    fun aRhythmChosenAfterTheSwitchCountsFromThePlansStart() {
+        val now = monday.plusDays(9).atTime(12, 0)
+        fun MedicationGroup.everyTwoDays(at: LocalDateTime) = changedBy(
+            MedicationGroupScheduleInput(
+                MedicationGroupScheduleType.DAILY, 2, monday, emptySet(), schedule.times,
+                schedule.timeSlots.map { slot -> MedicationGroupScheduleTimeInput(slot.uuid, slot.time) }, dayBoundary = schedule.dayBoundary,
+            ),
+            listOf(MedicationGroupMedicationInput(tablet.uuid, tablet.medicineUuid, tablet.applicationType, tablet.doseInstruction, tablet.count)), emptyList(), at,
+        )
+        fun MedicationGroup.next() = timeline.dosesFrom(now.plusDays(1)).take(4).map { it.scheduledFor }.toList()
+        for (before in MedicationDayBoundary.entries) for (times in listOf(listOf("00:30"), listOf("22:00"), listOf("00:30", "22:00"))) {
+            val plan = plan(before, times)
+            val rhythmFirst = plan.everyTwoDays(now).switchedAt(now.plusHours(1)).next()
+            assertEquals("$before $times", rhythmFirst, plan.switchedAt(now).everyTwoDays(now.plusHours(1)).next())
+            // Also through a day on which it was switched and back.
+            assertEquals("$before $times", plan.everyTwoDays(now).next(), plan.switchedAt(now.minusDays(2)).switchedAt(now.minusDays(1)).everyTwoDays(now).next())
+        }
+    }
+
     /** With an evening dose too, the evenings keep their days and the small hours are of those nights. */
     @Test
     fun aRhythmWithAnEveningKeepsItsDays() {
@@ -257,7 +291,6 @@ class NightOwlSwitchTest {
         val plan = plan(Midnight, listOf("00:30", "22:00"))
         val back = plan.switchedAt(now).switchedAt(now.plusMinutes(5))
         assertEquals(1, back.earlierRevisions.size)
-        assertEquals(plan.schedule, back.schedule)
         fun MedicationGroup.doses() = timeline.dosesBetween(monday.atStartOfDay(), now.plusDays(9)).toList()
         assertEquals(plan.doses(), back.doses())
         // Once 22:00 has come, the change stays.

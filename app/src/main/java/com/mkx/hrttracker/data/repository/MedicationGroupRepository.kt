@@ -235,7 +235,7 @@ class MedicationGroupRepository @Inject constructor(
             // at most the start of today's medication day; "Now" covers today.
             // The UI clamps to yesterday, but the repository is the
             // authoritative invariant enforcer for non-UI callers.
-            val maxArchiveDate = medicationDay(nowLocal, plan.schedule.dayBoundary).minusDays(1)
+            val maxArchiveDate = plan.timeline.dayUnderWay(nowLocal).minusDays(1)
             if (archivedThroughDate.isAfter(maxArchiveDate)) {
                 throw ArchiveDateAfterTodayException(
                     uuid = uuid,
@@ -631,7 +631,7 @@ internal fun MedicationGroup.changedBy(
 ): MedicationGroup {
     if (!isChangedBy(schedule, medications)) return this
     val plan = copy(earlierRevisions = earlierRevisions.map { earlier -> earlier.copy(until = minOf(earlier.until, now)) })
-    val changed = plan.copy(schedule = this.schedule.changedBy(schedule))
+    val changed = plan.copy(schedule = this.schedule.changedBy(schedule, firstSchedule))
     return if (changed.replacesTheLastChangeOf(plan, loggedDoseTimes, now)) {
         changed
     } else {
@@ -660,13 +660,18 @@ private fun MedicationGroup.replacesTheLastChangeOf(
 }
 
 /**
- * This schedule with [input]'s days and times. A slot keeps its ID, by which it counts once on the
+ * This schedule with [input]'s days and times, of a plan that began as [first]. A slot keeps its ID, by which it counts once on the
  * day of a change (PlanTimeline), and each starts with the plan, whose start is the earliest of
- * theirs: the change itself says from when they have doses. Between daily and weekly, which have
+ * theirs but never before its first day: the change itself says from when they have doses. Between daily and weekly, which have
  * their times apart in the editor, the only slot is the only slot.
  */
-private fun MedicationGroupSchedule.changedBy(input: MedicationGroupScheduleInput): MedicationGroupSchedule {
-    val startsAt = timeSlots.minOf(MedicationGroupScheduleTime::effectiveFrom)
+private fun MedicationGroupSchedule.changedBy(
+    input: MedicationGroupScheduleInput,
+    first: MedicationGroupSchedule,
+): MedicationGroupSchedule {
+    val startsAt = maxOf(timeSlots.minOf(MedicationGroupScheduleTime::effectiveFrom), medicationDayStart(first.since, first.dayBoundary))
+    // Every day or week, nothing counted from this one's own first day: a rhythm that does goes by the plan's.
+    val counted = if (interval <= 1) first else this
     val onlySlot = timeSlots.singleOrNull()?.takeIf { input.type != type && input.timeSlots.size == 1 }
     val slots = input.timeSlots.map { slot ->
         val saved = onlySlot ?: timeSlots.firstOrNull { it.uuid == slot.uuid }
@@ -679,7 +684,7 @@ private fun MedicationGroupSchedule.changedBy(input: MedicationGroupScheduleInpu
     return copy(
         type = input.type,
         interval = input.interval,
-        since = since.plusDays(daysCountedOnBy(input)),
+        since = counted.since.plusDays(daysCountedOnBy(input, counted.dayBoundary)),
         weeklyDaysOfWeek = input.weeklyDaysOfWeek,
         times = slots.map(MedicationGroupScheduleTime::time),
         dayBoundary = input.dayBoundary,
@@ -688,16 +693,23 @@ private fun MedicationGroupSchedule.changedBy(input: MedicationGroupScheduleInpu
 }
 
 /**
- * How many days later [input]'s rhythm counts from, when it changes the day ending and that alone
- * would put every dose on another day. 00:30 of Dec 3 is the night of Dec 2 to a night owl: every
+ * How many days later [input]'s rhythm counts from than one with days that ended at [ending], when its
+ * own end at the other time.
+ *
+ * With a dose every day or week nothing counts from the first day, and it only has to let in the
+ * small hours of the plan's first night, which are the day before's to a night owl.
+ *
+ * Any other rhythm moves along when the ending alone would put every dose on another day. 00:30 of Dec 3 is the night of Dec 2 to a night owl: every
  * 2 days from Dec 1 it would come next on Dec 4, a day after the last, and nobody can move a locked
  * start to set that right. Only when the days ending at midnight have no dose but in the small
  * hours: with one in the evening too, its days stay. A weekly plan's weekdays are the user's own, so
  * its weeks move only along with them.
  */
-private fun MedicationGroupSchedule.daysCountedOnBy(input: MedicationGroupScheduleInput): Long {
-    if (input.dayBoundary == dayBoundary || input.type != type) return 0
-    val endsAtMidnight = if (dayBoundary.endsAtFourAm) input.timeSlots.map { it.time } else timeSlots.map { it.time }
+private fun MedicationGroupSchedule.daysCountedOnBy(input: MedicationGroupScheduleInput, ending: MedicationDayBoundary): Long {
+    if (input.dayBoundary == ending) return 0
+    if (input.interval <= 1) return if (input.dayBoundary.endsAtFourAm) -1 else 0
+    if (input.type != type) return 0
+    val endsAtMidnight = if (ending.endsAtFourAm) input.timeSlots.map { it.time } else timeSlots.map { it.time }
     if (!endsAtMidnight.all(MedicationDayBoundary.FourAm::isPastMidnight)) return 0
     val days = if (input.dayBoundary.endsAtFourAm) -1L else 1L
     val movesWeekdays = input.weeklyDaysOfWeek == weeklyDaysOfWeek.mapTo(mutableSetOf()) { day -> day.plus(days) }
