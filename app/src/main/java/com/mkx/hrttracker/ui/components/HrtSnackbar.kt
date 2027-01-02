@@ -67,7 +67,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
-import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.WeakHashMap
 
@@ -164,8 +163,9 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
 
 /**
  * [SnackbarHostState.showSnackbar] for the app's queue: the one in sight makes way for it
- * ([makesWayFor]), and an error goes ahead of any other not seen yet: those come after it, none lost.
- * All of the app's go through here, or an error would wait out the ones that don't.
+ * ([makesWayFor]), and an error goes ahead of any other not seen yet and of one with an action in
+ * sight: those come after it, none lost, the one in sight with the time it had left. All of the app's
+ * go through here, or an error would wait out the ones that don't.
  */
 suspend fun SnackbarHostState.showInTurn(visuals: SnackbarVisuals): SnackbarResult = coroutineScope {
     makeWayFor(visuals)
@@ -178,7 +178,10 @@ suspend fun SnackbarHostState.showInTurn(visuals: SnackbarVisuals): SnackbarResu
             if (visuals is ErrorMessageVisuals) {
                 val inSight = visualsInSight
                 AppMessageTurns.forEach { (other, itsTurn) ->
-                    if (other !is ErrorMessageVisuals && other !== inSight) itsTurn.cancel()
+                    // One without an action in sight has just made way.
+                    if (other is ErrorMessageVisuals || other === inSight && other.actionLabel == null) return@forEach
+                    if (other === inSight) currentSnackbarData?.let { RanMsBefore[other] = it.ranMsUnobserved }
+                    itsTurn.cancel()
                 }
             }
             turn.join()
@@ -186,19 +189,18 @@ suspend fun SnackbarHostState.showInTurn(visuals: SnackbarVisuals): SnackbarResu
         turn.await()
     } finally {
         AppMessageTurns -= visuals
+        RanMsBefore -= visuals
     }
 }
 
 /**
  * Dismisses the snackbar in sight as [page] changes, if it [goesWithPage]: it was about the page
- * left. Any other stays, with the time it has left, though one with an action no longer holds up an
- * error ([makesWayFor]).
+ * left. Any other stays, with the time it has left.
  */
 @Composable
 fun DismissSnackbarOnPageChange(hostState: SnackbarHostState, page: Any?) {
     LaunchedEffect(page) {
-        val data = hostState.currentSnackbarData ?: return@LaunchedEffect
-        if (data.goesWithPage) data.dismiss() else if (data.hasBeenInSight) SnackbarsOfPageLeft += data
+        hostState.currentSnackbarData?.takeIf { it.goesWithPage }?.dismiss()
     }
 }
 
@@ -213,9 +215,12 @@ internal val SnackbarData.goesWithPage: Boolean
 internal val SnackbarData.hasBeenInSight: Boolean
     get() = ranMsUnobserved > 0L
 
-/** Whether it goes as [next] is posted, rather than [next] waiting: one with an action only for an error, off its own page. */
+/**
+ * Whether it goes for good as [next] is posted, rather than [next] waiting. Not one with an action,
+ * which only an error interrupts ([showInTurn]), nor an error for one with an action.
+ */
 private fun SnackbarData.makesWayFor(next: SnackbarVisuals): Boolean = hasBeenInSight &&
-    (visuals.actionLabel == null || next is ErrorMessageVisuals && this in SnackbarsOfPageLeft)
+    visuals.actionLabel == null && !(visuals is ErrorMessageVisuals && next.actionLabel != null)
 
 private fun SnackbarHostState.makeWayFor(next: SnackbarVisuals) {
     currentSnackbarData?.takeIf { it.makesWayFor(next) }?.dismiss()
@@ -235,8 +240,9 @@ private val PageMessagesSeen = IdentityHashMap<SnackbarVisuals, Boolean>()
 // turn sends its message to the end. Main thread only.
 private val AppMessageTurns = mutableMapOf<SnackbarVisuals, Job>()
 
-// The ones that stayed as the page they were in sight on was left. Main thread only.
-private val SnackbarsOfPageLeft: MutableSet<SnackbarData> = Collections.newSetFromMap(WeakHashMap())
+// How long one an error interrupted had been in sight, to go on from as it comes back: the host makes
+// it a new SnackbarData then. Main thread only.
+private val RanMsBefore = IdentityHashMap<SnackbarVisuals, Long>()
 
 // How long each message has been in sight, kept with the message and not the composable, for the
 // pages that change under it (goesWithPage). Main thread only.
@@ -314,7 +320,9 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
     }
     // The time it has run, kept across a pause, and the share left, for the bar; null for no bar:
     // one without an action, or with no end.
-    val ranMs = remember(snackbarData) { SnackbarRanMs.getOrPut(snackbarData) { mutableLongStateOf(0L) } }
+    val ranMs = remember(snackbarData) {
+        SnackbarRanMs.getOrPut(snackbarData) { mutableLongStateOf(RanMsBefore[visuals] ?: 0L) }
+    }
     val timeLeft = remember(snackbarData) { mutableStateOf(if (actionLabel != null) 1f else null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(snackbarData, isPaused, lifecycle) {
