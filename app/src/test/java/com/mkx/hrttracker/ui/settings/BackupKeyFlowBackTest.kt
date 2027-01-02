@@ -406,7 +406,36 @@ class BackupKeyFlowBackTest {
         message.assertCountEquals(0)
     }
 
-    // Not read yet as the step changes: it stays, on the step that comes.
+    // Not read yet, it stays on its step through the gesture: never on both.
+    @Test
+    fun aBackGestureInTheFlow_drawsASnackbarNotReadYetOnce() {
+        val appHost = SnackbarHostState()
+        var setup by mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
+        var postMessage by mutableStateOf(false)
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                if (postMessage) LaunchedEffect(Unit) { appHost.showOnOpenPage(DoneMessageVisuals("Nothing to paste")) }
+                Flow(setup) { setup = setup.copy(isIntroShown = true) }
+            }
+        }
+        composeRule.waitForIdle()
+        setup = setup.copy(isIntroShown = false, isKeyShown = true)
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        postMessage = true
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        val message = composeRule.onAllNodesWithText("Nothing to paste")
+
+        backGesture(0.2f, 0.5f)
+        repeat(30) {
+            composeRule.mainClock.advanceTimeByFrame()
+            message.assertCountEquals(1)
+        }
+        composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
+    }
+
+    // Not read yet as the step changes: it stays, on the step that comes once the one before has gone.
     @Test
     fun aBackInTheFlow_leavesASnackbarNotReadYet() {
         val appHost = SnackbarHostState()
@@ -428,7 +457,10 @@ class BackupKeyFlowBackTest {
 
         setup = setup.copy(isIntroShown = true, isKeyShown = false)
         Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(1_500)
+        repeat(94) {
+            composeRule.mainClock.advanceTimeByFrame()
+            assertTrue(composeRule.onAllNodesWithText("Nothing to paste").fetchSemanticsNodes().size <= 1)
+        }
         composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
         composeRule.onAllNodesWithText("Nothing to paste").assertCountEquals(1)
         composeRule.mainClock.advanceTimeBy(3_500)

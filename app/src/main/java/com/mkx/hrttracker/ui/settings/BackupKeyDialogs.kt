@@ -205,7 +205,7 @@ import com.mkx.hrttracker.ui.components.HrtStateSheet
 import com.mkx.hrttracker.ui.components.DismissSnackbarOnPageChange
 import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
-import com.mkx.hrttracker.ui.components.goesWithPage
+import com.mkx.hrttracker.ui.components.hasBeenInSight
 import com.mkx.hrttracker.ui.components.shakeOnWrong
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
@@ -482,98 +482,106 @@ internal fun BackupKeyFlow(
                             onDispose { keyPagesShown-- }
                         }
                     }
-                    when (shown) {
-                        is BackupFlowPage.Intro -> BackupIntroBody(
-                            title = stringResource(
-                                if (shown.setup.isReplace) R.string.settings_backup_replace_key else R.string.settings_backup_intro_title
-                            ),
-                            points = if (shown.setup.isReplace) {
-                                ReplaceIntroPoints.filter { isAutoBackupOn || it !== ReplaceIntroAutoPoint }
-                            } else {
-                                firstBackupIntroPoints(addKeyChoice)
-                            },
-                            onContinue = onIntroContinue,
-                            modifier = pageModifier,
-                        )
+                    val snackbarScope = LocalPageSnackbarScope.current
+                    val stepSnackbarScope = remember(snackbarScope, step) {
+                        snackbarScope?.let {
+                            PageSnackbarScope(it.hostState, it.overlayLock) { pageMotion.transition.currentState == step }
+                        }
+                    }
+                    CompositionLocalProvider(LocalPageSnackbarScope provides stepSnackbarScope) {
+                        when (shown) {
+                            is BackupFlowPage.Intro -> BackupIntroBody(
+                                title = stringResource(
+                                    if (shown.setup.isReplace) R.string.settings_backup_replace_key else R.string.settings_backup_intro_title
+                                ),
+                                points = if (shown.setup.isReplace) {
+                                    ReplaceIntroPoints.filter { isAutoBackupOn || it !== ReplaceIntroAutoPoint }
+                                } else {
+                                    firstBackupIntroPoints(addKeyChoice)
+                                },
+                                onContinue = onIntroContinue,
+                                modifier = pageModifier,
+                            )
 
-                        is BackupFlowPage.Key -> BackupKeyRevealBody(
-                            state = shown.setup,
-                            onSaved = onSaved,
-                            modifier = pageModifier,
-                        )
+                            is BackupFlowPage.Key -> BackupKeyRevealBody(
+                                state = shown.setup,
+                                onSaved = onSaved,
+                                modifier = pageModifier,
+                            )
 
-                        is BackupFlowPage.Confirm -> BackupKeyConfirmBody(
-                            state = shown.confirm,
-                            recoveryKey = shown.setup.recoveryKey,
-                            isInProgress = shown.setup.isInstalling,
-                            onInputChange = onConfirmInputChange,
-                            onConfirm = onConfirm,
-                            onPasteEmpty = onConfirmPasteEmpty,
-                            modifier = pageModifier,
-                        )
+                            is BackupFlowPage.Confirm -> BackupKeyConfirmBody(
+                                state = shown.confirm,
+                                recoveryKey = shown.setup.recoveryKey,
+                                isInProgress = shown.setup.isInstalling,
+                                onInputChange = onConfirmInputChange,
+                                onConfirm = onConfirm,
+                                onPasteEmpty = onConfirmPasteEmpty,
+                                modifier = pageModifier,
+                            )
 
-                        is BackupFlowPage.Choose -> BackupChooseBody(
-                            state = shown.setup,
-                            onChoose = onChoose,
-                            onNotNow = onNotNowRequest,
-                            onChangePasswordManager = onChangePasswordManager,
-                            modifier = pageModifier,
-                        )
+                            is BackupFlowPage.Choose -> BackupChooseBody(
+                                state = shown.setup,
+                                onChoose = onChoose,
+                                onNotNow = onNotNowRequest,
+                                onChangePasswordManager = onChangePasswordManager,
+                                modifier = pageModifier,
+                            )
 
-                        is BackupFlowPage.PasskeyVerify -> BackupPasskeyVerifyBody(
-                            isInProgress = shown.isInProgress,
-                            onUsePasskey = onUsePasskey,
-                            modifier = pageModifier,
-                        )
+                            is BackupFlowPage.PasskeyVerify -> BackupPasskeyVerifyBody(
+                                isInProgress = shown.isInProgress,
+                                onUsePasskey = onUsePasskey,
+                                modifier = pageModifier,
+                            )
 
-                        is BackupFlowPage.SetupDone -> BackupAddedBody(
-                            title = stringResource(R.string.settings_backup_setup_done_title),
-                            // A passkey or security key reads as on the Keys page: its name when known.
-                            rowTitle = shown.state.slot?.let { backupSlotTitle(it) } ?: stringResource(
-                                when (shown.state.choice) {
-                                    SetupChoice.PASSKEY -> R.string.settings_backup_passkey
-                                    SetupChoice.SECURITY_KEY -> R.string.settings_backup_security_key
-                                    else -> R.string.settings_backup_recovery_key
-                                }
-                            ),
-                            rowDetail = shown.state.slot?.let { backupSlotDetail(it) } ?: when (shown.state.choice) {
-                                SetupChoice.PASSWORD_MANAGER -> stringResource(R.string.settings_backup_passkey_added_detail)
-                                // The recovery key, or a security key without a model name: its title says it all.
-                                else -> null
-                            },
-                            icon = ImageVector.vectorResource(
-                                when (shown.state.choice) {
-                                    null -> R.drawable.ic_key
-                                    SetupChoice.PASSWORD_MANAGER -> R.drawable.ic_password
-                                    SetupChoice.PASSKEY -> R.drawable.ic_passkey
-                                    SetupChoice.SECURITY_KEY -> R.drawable.ic_security_key
-                                }
-                            ),
-                            buttonLabel = stringResource(R.string.settings_backup_key_done),
-                            onButton = onSetupDone,
-                            modifier = pageModifier,
-                            onRename = shown.state.slot?.takeIf { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }
-                                ?.let { slot -> { onRenameSetupKey(slot) } },
-                        )
-
-                        is BackupFlowPage.NewKeyActive -> if (!shown.state.hasRows) {
-                            BackupAddedBody(
-                                title = stringResource(R.string.settings_backup_new_key_active_title),
-                                rowTitle = stringResource(R.string.settings_backup_recovery_key),
-                                rowDetail = keyCreatedLabel,
-                                icon = ImageVector.vectorResource(R.drawable.ic_key),
+                            is BackupFlowPage.SetupDone -> BackupAddedBody(
+                                title = stringResource(R.string.settings_backup_setup_done_title),
+                                // A passkey or security key reads as on the Keys page: its name when known.
+                                rowTitle = shown.state.slot?.let { backupSlotTitle(it) } ?: stringResource(
+                                    when (shown.state.choice) {
+                                        SetupChoice.PASSKEY -> R.string.settings_backup_passkey
+                                        SetupChoice.SECURITY_KEY -> R.string.settings_backup_security_key
+                                        else -> R.string.settings_backup_recovery_key
+                                    }
+                                ),
+                                rowDetail = shown.state.slot?.let { backupSlotDetail(it) } ?: when (shown.state.choice) {
+                                    SetupChoice.PASSWORD_MANAGER -> stringResource(R.string.settings_backup_passkey_added_detail)
+                                    // The recovery key, or a security key without a model name: its title says it all.
+                                    else -> null
+                                },
+                                icon = ImageVector.vectorResource(
+                                    when (shown.state.choice) {
+                                        null -> R.drawable.ic_key
+                                        SetupChoice.PASSWORD_MANAGER -> R.drawable.ic_password
+                                        SetupChoice.PASSKEY -> R.drawable.ic_passkey
+                                        SetupChoice.SECURITY_KEY -> R.drawable.ic_security_key
+                                    }
+                                ),
                                 buttonLabel = stringResource(R.string.settings_backup_key_done),
-                                onButton = onLeaveNewKeyActive,
+                                onButton = onSetupDone,
                                 modifier = pageModifier,
+                                onRename = shown.state.slot?.takeIf { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }
+                                    ?.let { slot -> { onRenameSetupKey(slot) } },
                             )
-                        } else {
-                            BackupNewKeyActiveBody(
-                                state = shown.state,
-                                onKeep = onKeep,
-                                onSaveNewKey = onSaveNewKey,
-                                onDone = onLeaveNewKeyActive,
-                                modifier = pageModifier,
-                            )
+
+                            is BackupFlowPage.NewKeyActive -> if (!shown.state.hasRows) {
+                                BackupAddedBody(
+                                    title = stringResource(R.string.settings_backup_new_key_active_title),
+                                    rowTitle = stringResource(R.string.settings_backup_recovery_key),
+                                    rowDetail = keyCreatedLabel,
+                                    icon = ImageVector.vectorResource(R.drawable.ic_key),
+                                    buttonLabel = stringResource(R.string.settings_backup_key_done),
+                                    onButton = onLeaveNewKeyActive,
+                                    modifier = pageModifier,
+                                )
+                            } else {
+                                BackupNewKeyActiveBody(
+                                    state = shown.state,
+                                    onKeep = onKeep,
+                                    onSaveNewKey = onSaveNewKey,
+                                    onDone = onLeaveNewKeyActive,
+                                    modifier = pageModifier,
+                                )
+                            }
                         }
                     }
                 }
@@ -1765,6 +1773,8 @@ private val LocalBackupWindowMotion = staticCompositionLocalOf<BackupWindowMotio
 private class PageSnackbarScope(
     val hostState: SnackbarHostState,
     val overlayLock: NavigationLockState,
+    // Whether this step of a flow is the one on screen, rather than on its way in.
+    val isStepIn: () -> Boolean = { true },
 )
 
 private val LocalPageSnackbarScope = staticCompositionLocalOf<PageSnackbarScope?> { null }
@@ -2020,10 +2030,11 @@ private fun PageSnackbarHost(modifier: Modifier = Modifier) {
     SnackbarHost(hostState = scope.hostState, modifier = modifier) { data ->
         // Held while a sheet, dialog or another full-screen page is over this window.
         val isCovered = scope.overlayLock.isLocked || PageSnackbarHosts.lastOrNull() !== scope.hostState
-        // Already read as this step comes in: it is the step's before, and goes with it. A back
-        // gesture draws both steps, and this one would show it again.
-        val isOfAnotherStep = remember(data) { data.goesWithPage }
-        if (!isOfAnotherStep) HrtSnackbar(data, isHeld = isCovered)
+        // In sight already as this step comes in: the step before draws it until it has gone, as a
+        // step change and a back gesture draw both. This one shows it from then on, unless it was
+        // read and went with that step.
+        val isOfStepBefore = remember(data) { data.hasBeenInSight }
+        if (!isOfStepBefore || scope.isStepIn()) HrtSnackbar(data, isHeld = isCovered)
     }
 }
 

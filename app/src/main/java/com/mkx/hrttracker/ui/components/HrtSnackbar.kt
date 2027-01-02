@@ -59,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.WeakHashMap
 
@@ -117,15 +118,20 @@ fun rememberPageSnackbarHostState(isOpen: Boolean): SnackbarHostState {
  */
 suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean {
     val pageHost = PageSnackbarHosts.lastOrNull()
+    // It answers the last tap: one in sight makes way, or each tap of a chip that finds nothing
+    // (Paste) or of the plan editor's lock would queue five more seconds of the same.
+    (pageHost ?: this).currentSnackbarData?.takeIf { it.makesWayFor(visuals) }?.dismiss()
     if (pageHost == null) {
-        showSnackbar(visuals)
+        // The same one still waits its turn, as behind one with an action: once is enough.
+        if (AppMessagesPosted.any { it !== currentSnackbarData?.visuals && it.message == visuals.message }) return true
+        AppMessagesPosted += visuals
+        try {
+            showSnackbar(visuals)
+        } finally {
+            AppMessagesPosted -= visuals
+        }
         return true
     }
-    // It answers the last tap: one in sight makes way, or each tap of a chip that finds nothing
-    // (Paste) would queue five more seconds of the same.
-    pageHost.currentSnackbarData
-        ?.takeIf { it.visuals.actionLabel == null && PageMessagesSeen[it.visuals] == true }
-        ?.dismiss()
     var hadItsTurn = true
     PageMessagesSeen[visuals] = false
     try {
@@ -149,12 +155,14 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
 
 /**
  * Dismisses the snackbar in sight as [page] changes, if it [goesWithPage]: it was about the page
- * left. Any other stays, with the time it has left.
+ * left. Any other stays, with the time it has left, though one with an action no longer holds up an
+ * error ([makesWayFor]).
  */
 @Composable
 fun DismissSnackbarOnPageChange(hostState: SnackbarHostState, page: Any?) {
     LaunchedEffect(page) {
-        hostState.currentSnackbarData?.takeIf { it.goesWithPage }?.dismiss()
+        val data = hostState.currentSnackbarData ?: return@LaunchedEffect
+        if (data.goesWithPage) data.dismiss() else if (data.hasBeenInSight) SnackbarsOfPageLeft += data
     }
 }
 
@@ -169,12 +177,22 @@ internal val SnackbarData.goesWithPage: Boolean
 internal val SnackbarData.hasBeenInSight: Boolean
     get() = ranMsUnobserved > 0L
 
+/** Whether it goes as [next] is posted, rather than [next] waiting: one with an action only for an error, off its own page. */
+private fun SnackbarData.makesWayFor(next: SnackbarVisuals): Boolean = hasBeenInSight &&
+    (visuals.actionLabel == null || next is ErrorMessageVisuals && this in SnackbarsOfPageLeft)
+
 private val SnackbarData.ranMsUnobserved: Long
     get() = Snapshot.withoutReadObservation { SnackbarRanMs[this]?.longValue ?: 0L }
 
 // The messages showOnOpenPage has on a page's queue, and whether each has been seen: HrtSnackbar's
 // timer ran for it, with nothing over it. Main thread only.
 private val PageMessagesSeen = IdentityHashMap<SnackbarVisuals, Boolean>()
+
+// The messages showOnOpenPage has on the app's queue: the one in sight and those waiting. Main thread only.
+private val AppMessagesPosted = mutableListOf<SnackbarVisuals>()
+
+// The ones that stayed as the page they were in sight on was left. Main thread only.
+private val SnackbarsOfPageLeft: MutableSet<SnackbarData> = Collections.newSetFromMap(WeakHashMap())
 
 // How long each message has been in sight, kept with the message and not the composable: one posted
 // as a backup flow changes step is drawn by both, and it goes on from there. Main thread only.
@@ -230,8 +248,11 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
             // No time runs out for it, but it has been in sight (hasBeenInSight), then read
             // (goesWithPage).
             ranMs.longValue = maxOf(ranMs.longValue, 1L)
-            delay(SNACKBAR_READ_MS)
-            ranMs.longValue = maxOf(ranMs.longValue, SNACKBAR_READ_MS)
+            // Read in one stretch on screen: a delay runs on in the background.
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                delay(SNACKBAR_READ_MS)
+                ranMs.longValue = maxOf(ranMs.longValue, SNACKBAR_READ_MS)
+            }
             return@LaunchedEffect
         }
         // Counted in frame times, not an animation, which "Remove animations" would end at once.

@@ -22,6 +22,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -334,6 +336,105 @@ class HrtSnackbarTest {
         Snapshot.sendApplyNotifications()
         composeRule.mainClock.advanceTimeBy(1_000)
         composeRule.onNodeWithText("On Home").assertDoesNotExist()
+    }
+
+    // Time away is not time in sight, for one with no end either.
+    @Test
+    fun withNoEnd_isNotReadInTheBackground() {
+        val data = Data(Visuals(actionLabel = null))
+        show(data, accessibilityManager = withNoEnd)
+        composeRule.mainClock.advanceTimeBy(500)
+
+        app.registry.currentState = Lifecycle.State.CREATED
+        composeRule.mainClock.advanceTimeBy(30_000)
+        assertFalse(data.goesWithPage)
+
+        app.registry.currentState = Lifecycle.State.RESUMED
+        composeRule.mainClock.advanceTimeBy(1_500)
+        assertFalse(data.goesWithPage)
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertTrue(data.goesWithPage)
+    }
+
+    // On the app's queue, as the nav host posts: each of [posted] in turn, over pages.
+    private fun postInTheApp(host: SnackbarHostState, posted: List<SnackbarVisuals>, page: () -> String) {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            DismissSnackbarOnPageChange(host, page())
+            SnackbarHost(host) { HrtSnackbar(it) }
+            posted.forEach { visuals ->
+                key(visuals) { LaunchedEffect(Unit) { host.showOnOpenPage(visuals) } }
+            }
+        }
+    }
+
+    // The plan editor's lock tapped again and again: no tap adds five more seconds.
+    @Test
+    fun inTheApp_theSameMessageAgain_doesNotQueueUp() {
+        val posted = mutableStateListOf<SnackbarVisuals>()
+        postInTheApp(SnackbarHostState(), posted) { "Editor" }
+        repeat(4) {
+            posted += InfoMessageVisuals("Locked")
+            Snapshot.sendApplyNotifications()
+            composeRule.mainClock.advanceTimeBy(300)
+        }
+        composeRule.onNodeWithText("Locked").assertExists()
+        composeRule.mainClock.advanceTimeBy(5_500)
+        composeRule.onNodeWithText("Locked").assertDoesNotExist()
+
+        // Behind one with an action, which stays: once, after it.
+        posted += Visuals(actionLabel = "View")
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(300)
+        repeat(4) {
+            posted += InfoMessageVisuals("Locked")
+            Snapshot.sendApplyNotifications()
+            composeRule.mainClock.advanceTimeBy(300)
+        }
+        composeRule.onNodeWithText("Stock is low").assertExists()
+        composeRule.mainClock.advanceTimeBy(10_000)
+        composeRule.onNodeWithText("Locked").assertExists()
+        composeRule.mainClock.advanceTimeBy(5_500)
+        composeRule.onNodeWithText("Locked").assertDoesNotExist()
+    }
+
+    // View from the page before doesn't keep an error waiting; on its own page, and for anything but
+    // an error, it does.
+    @Test
+    fun inTheApp_anErrorTakesThePlaceOfAnActionFromThePageBefore() {
+        var page by mutableStateOf("Home")
+        val posted = mutableStateListOf<SnackbarVisuals>(Visuals(actionLabel = "View"))
+        postInTheApp(SnackbarHostState(), posted) { page }
+        composeRule.mainClock.advanceTimeBy(500)
+        posted += ErrorMessageVisuals("Error on Home")
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("Stock is low").assertExists()
+        composeRule.mainClock.advanceTimeBy(15_000)
+
+        posted += Visuals(actionLabel = "View")
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+        page = "Backup"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+        posted += DoneMessageVisuals("Backup saved")
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onNodeWithText("Stock is low").assertExists()
+        composeRule.mainClock.advanceTimeBy(15_000)
+
+        posted += Visuals(actionLabel = "View")
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+        page = "Settings"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+        posted += ErrorMessageVisuals("Unable to save backup")
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onNodeWithText("Stock is low").assertDoesNotExist()
+        composeRule.onNodeWithText("Unable to save backup").assertExists()
     }
 
     // Paste tapped again and again with an empty clipboard: each tap is answered, and none queue up.
