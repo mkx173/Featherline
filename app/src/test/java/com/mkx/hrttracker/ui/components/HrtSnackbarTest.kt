@@ -399,43 +399,49 @@ class HrtSnackbarTest {
         composeRule.onNodeWithText("Locked").assertDoesNotExist()
     }
 
-    // View from the page before doesn't keep an error waiting; on its own page, and for anything but
-    // an error, it does.
+    // An error shows over one with an action at once, on its page or off it, and that one goes on after
+    // it with the time it had left.
     @Test
-    fun inTheApp_anErrorTakesThePlaceOfAnActionFromThePageBefore() {
+    fun inTheApp_anErrorInterruptsAnAction_whichGoesOnAfterIt() {
         var page by mutableStateOf("Home")
-        val posted = mutableStateListOf<SnackbarVisuals>(Visuals(actionLabel = "View"))
+        val posted = mutableStateListOf<SnackbarVisuals>()
         postInTheApp(SnackbarHostState(), posted) { page }
-        composeRule.mainClock.advanceTimeBy(500)
-        posted += ErrorMessageVisuals("Error on Home")
-        Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(1_000)
-        composeRule.onNodeWithText("Stock is low").assertExists()
-        composeRule.mainClock.advanceTimeBy(15_000)
-
-        posted += Visuals(actionLabel = "View")
-        Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(500)
+        posted.post(ActionMessageVisuals("Stock is low", "View"))
+        composeRule.mainClock.advanceTimeBy(3_500)
+        // 4 s of its 10.
+        posted.post(ErrorMessageVisuals("Unable to save"))
+        assertOnlyInSight("Unable to save", "Stock is low")
+        composeRule.mainClock.advanceTimeBy(5_000)
+        assertOnlyInSight("Stock is low", "Unable to save")
         page = "Backup"
-        Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(500)
-        posted += DoneMessageVisuals("Backup saved")
-        Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(500)
-        composeRule.onNodeWithText("Stock is low").assertExists()
-        composeRule.mainClock.advanceTimeBy(15_000)
+        posted.post()
+        assertOnlyInSight("Stock is low")
 
-        posted += Visuals(actionLabel = "View")
-        Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(500)
-        page = "Settings"
-        Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(500)
-        posted += ErrorMessageVisuals("Unable to save backup")
-        Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(500)
+        // 5 s by now, and a second interruption.
+        posted.post(ErrorMessageVisuals("Unable to back up"))
+        assertOnlyInSight("Unable to back up", "Stock is low")
+        composeRule.mainClock.advanceTimeBy(5_000)
+        assertOnlyInSight("Stock is low", "Unable to back up")
+        composeRule.mainClock.advanceTimeBy(3_500)
+        assertOnlyInSight("Stock is low")
+        composeRule.mainClock.advanceTimeBy(1_500)
         composeRule.onNodeWithText("Stock is low").assertDoesNotExist()
-        composeRule.onNodeWithText("Unable to save backup").assertExists()
+    }
+
+    // One with an action comes after an error in sight, and nothing but an error interrupts it.
+    @Test
+    fun inTheApp_anActionWaitsForAnError_andAMessageForAnAction() {
+        val posted = mutableStateListOf<SnackbarVisuals>()
+        postInTheApp(SnackbarHostState(), posted) { "Home" }
+        posted.post(ErrorMessageVisuals("Unable to save"))
+        posted.post(ActionMessageVisuals("Stock is low", "View"))
+        assertOnlyInSight("Unable to save", "Stock is low")
+        composeRule.mainClock.advanceTimeBy(4_500)
+        assertOnlyInSight("Stock is low", "Unable to save")
+        posted.post(DoneMessageVisuals("Backup saved"))
+        assertOnlyInSight("Stock is low", "Backup saved")
+        composeRule.mainClock.advanceTimeBy(9_500)
+        assertOnlyInSight("Backup saved", "Stock is low")
     }
 
     private fun SnapshotStateList<SnackbarVisuals>.post(vararg visuals: SnackbarVisuals) {
@@ -449,43 +455,27 @@ class HrtSnackbarTest {
         others.forEach { composeRule.onNodeWithText(it).assertDoesNotExist() }
     }
 
-    // What waits behind one with an action doesn't hold up an error, and comes after it with all its time.
+    // An error comes before everything else: what it interrupted, then the ones that waited, in order.
     @Test
     fun inTheApp_anErrorGoesAheadOfTheOnesWaiting_andNoneIsLost() {
-        var page by mutableStateOf("Editor")
         val posted = mutableStateListOf<SnackbarVisuals>()
-        postInTheApp(SnackbarHostState(), posted) { page }
+        postInTheApp(SnackbarHostState(), posted) { "Editor" }
         posted.post(ActionMessageVisuals("Stock is low", "View"))
         posted.post(InfoMessageVisuals("Locked"), ActionMessageVisuals("Track stock", "Enable"))
         assertOnlyInSight("Stock is low", "Locked", "Track stock")
-        page = "Plan"
-        posted.post()
 
         posted.post(ErrorMessageVisuals("Unable to save"))
         assertOnlyInSight("Unable to save", "Stock is low", "Locked", "Track stock")
         composeRule.mainClock.advanceTimeBy(5_000)
-        assertOnlyInSight("Locked", "Unable to save", "Track stock")
+        assertOnlyInSight("Stock is low", "Unable to save", "Locked", "Track stock")
+        composeRule.mainClock.advanceTimeBy(9_000)
+        assertOnlyInSight("Locked", "Stock is low", "Track stock")
         composeRule.mainClock.advanceTimeBy(5_000)
-        assertOnlyInSight("Track stock", "Unable to save", "Locked")
+        assertOnlyInSight("Track stock", "Locked")
         composeRule.mainClock.advanceTimeBy(9_000)
         assertOnlyInSight("Track stock")
         composeRule.mainClock.advanceTimeBy(1_500)
         composeRule.onNodeWithText("Track stock").assertDoesNotExist()
-    }
-
-    // On its own page one with an action stays, and the error is the next one.
-    @Test
-    fun inTheApp_anErrorIsNextAfterAnActionOnItsOwnPage() {
-        val posted = mutableStateListOf<SnackbarVisuals>()
-        postInTheApp(SnackbarHostState(), posted) { "Home" }
-        posted.post(ActionMessageVisuals("Stock is low", "View"))
-        posted.post(InfoMessageVisuals("Locked"))
-        posted.post(ErrorMessageVisuals("Unable to save"))
-        assertOnlyInSight("Stock is low", "Locked", "Unable to save")
-        composeRule.mainClock.advanceTimeBy(9_500)
-        assertOnlyInSight("Unable to save", "Stock is low", "Locked")
-        composeRule.mainClock.advanceTimeBy(5_500)
-        assertOnlyInSight("Locked", "Unable to save")
     }
 
     // View and Enable take the place of a message in sight, as any other does.

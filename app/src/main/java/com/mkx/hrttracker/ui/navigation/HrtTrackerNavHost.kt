@@ -5,11 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.foundation.background
@@ -24,14 +20,12 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -49,7 +43,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -140,6 +133,7 @@ import com.mkx.hrttracker.ui.components.hazeChrome
 import com.mkx.hrttracker.ui.components.hazeNavigationSuiteColors
 import com.mkx.hrttracker.ui.components.redrawWhilePagesMove
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
+import com.mkx.hrttracker.ui.components.rememberOwnImeBottom
 import com.mkx.hrttracker.ui.components.showInTurn
 import com.mkx.hrttracker.ui.components.showOnOpenPage
 import com.mkx.hrttracker.ui.components.springToPage
@@ -1259,16 +1253,12 @@ fun HrtTrackerNavHost(
                 },
             ) {
                 composable(Screen.Main.route) { backStackEntry ->
-                    // The pages' own enter and exit, which a predictive back seeks with the gesture;
-                    // mapped as the page's fade-in, so the snackbar rises as the pill appears.
-                    val pageShown = transition.animateFloat(
-                        transitionSpec = { tween(sharedAxisXTransitionDurationMillis, easing = LinearEasing) },
-                        label = "topLevelPillShown",
-                    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
-                    LaunchedEffect(pageShown) {
-                        snapshotFlow { navigationFadeThroughAppearingAlphaProgress(pageShown.value) }
-                            .collect { shown -> topLevelPillShown = shown }
+                    val pillShown = transition.animatePillShown()
+                    LaunchedEffect(pillShown) {
+                        snapshotFlow { pillShown.value }.collect { shown -> topLevelPillShown = shown }
                     }
+                    // Gone: its last frame isn't always collected.
+                    DisposableEffect(Unit) { onDispose { topLevelPillShown = 0f } }
                     // Passed beside side navigation too, empty, so a switch between the two keeps
                     // the pages where they are in the composition and with them their state.
                     val isBottomBar = latestNavigationSuiteType.isBottomBar
@@ -2107,65 +2097,29 @@ internal fun BoxScope.NavHostSnackbarHost(
     val latestTarget by rememberUpdatedState {
         if (pillBottom == null) restBottom else lerp(restBottom, pillBottom, pillShown())
     }
-    // Each snackbar starts where the page puts it and never drops below that: it follows the pill
-    // up as Back brings it, and back down only with a predictive back that is cancelled; once the
-    // pill is all the way up, that is its new floor. The one leaving, as a page change makes it,
-    // keeps its place as it fades.
-    val reached = remember { SnackbarReach() }
-    val ime = WindowInsets.ime
-    val shownSnackbar = snackbarHostState.currentSnackbarData
-    // In composition, before its first frame is placed: the one before may have climbed higher.
-    if (shownSnackbar != null && shownSnackbar !== reached.snackbar) {
-        reached.snackbar = shownSnackbar
-        reached.bottom = latestTarget()
-        reached.ime = Int.MAX_VALUE
-    }
-    // Whether a keyboard opened over it. The inset is the state this follows; the reach is as last
-    // placed, or not yet (MAX_VALUE) for one shown with the keyboard up, which sits above it.
-    val density = LocalDensity.current
-    val isUnderKeyboard by remember(shownSnackbar, density) {
-        derivedStateOf {
-            val floor = with(density) { maxOf(reached.bottom, latestTarget()).roundToPx() }
-            ime.getBottom(density) > maxOf(floor, reached.ime)
-        }
-    }
+    // Its own window's: one opened for a sheet's field doesn't lift a message paused under the sheet.
+    val imeBottom = rememberOwnImeBottom()
     SnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             // Centred on the body beside the pill; the rail sits beside this already.
             .padding(start = LocalAppContentStartInset.current)
-            .offset {
-                val target = latestTarget()
-                if (target >= (pillBottom ?: restBottom)) reached.bottom = maxOf(reached.bottom, target)
-                // A keyboard opening leaves it where it is, under the keyboard; one shown with the
-                // keyboard up sits just above it, and goes down with it as it closes. The keyboard's
-                // inset counts from the screen's edge, so it replaces the floor, not adds to it.
-                reached.ime = minOf(reached.ime, ime.getBottom(this))
-                IntOffset(0, -maxOf(maxOf(reached.bottom, target).roundToPx(), reached.ime))
-            },
+            // Up and down with the pill as it comes and goes, and with a keyboard, just above it. The
+            // keyboard's inset counts from the screen's edge, so it replaces the pill's, not adds to it.
+            .offset { IntOffset(0, -maxOf(latestTarget().roundToPx(), imeBottom())) },
         // One shown under a sheet or a dialog, as a delete's result arriving while one is open, waits
         // for it to close; so does one under a full-screen page, which shows its own messages from
-        // its own queue, and one under a write that holds the navigation lock, for a moment. One with
-        // an action also waits out a keyboard over it; one without runs out there.
+        // its own queue, and one under a write that holds the navigation lock, for a moment.
         snackbar = { snackbarData ->
             HrtSnackbarOverPages(
                 snackbarData,
                 page = page,
                 pageAlpha = pageAlpha,
-                isHeld = navigationLock.isLocked ||
-                    (snackbarData.visuals.actionLabel != null && isUnderKeyboard),
+                isHeld = navigationLock.isLocked,
             )
         },
     )
-}
-
-// The snackbar on screen, its floor and the keyboard under it: plain fields, written as it is placed.
-private class SnackbarReach {
-    var snackbar: SnackbarData? = null
-    var bottom: Dp = 0.dp
-    // The keyboard's height it sits above, in px.
-    var ime: Int = 0
 }
 
 // Tap-debounced popBackStack: only fires while the current entry is RESUMED.
