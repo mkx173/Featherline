@@ -124,7 +124,6 @@
     <string name="plan_entry_label_manual">Manual</string>
     <string name="manual_record_label">Manual record</string>
     <string name="plan_group_upcoming_title">Upcoming</string>
-    <string name="plan_group_upcoming_format">%1$s · %2$s</string>
     <string name="plan_group_upcoming_today">Today</string>
     <string name="plan_group_upcoming_tomorrow">Tomorrow</string>
     <string name="plan_group_upcoming_tonight">Tonight</string>
