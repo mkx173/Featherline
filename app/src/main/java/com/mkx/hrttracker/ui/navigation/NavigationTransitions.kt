@@ -284,6 +284,23 @@ internal fun Transition<EnterExitState>.animatePageAlpha(isFading: () -> Boolean
     label = "pageAlpha",
 ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
 
+/**
+ * How far the pill is there, for the snackbar over it, by the top-level pages' own enter and exit,
+ * which a predictive back seeks. Coming, it is their fade-in, so the snackbar rises as the pill
+ * appears; leaving for a sub page, the snackbar sinks as that page slides in. Eased in the spec and
+ * not after it: turned around midway, it goes on from where it is.
+ */
+@Composable
+internal fun Transition<EnterExitState>.animatePillShown(): State<Float> = animateFloat(
+    transitionSpec = {
+        tween(
+            durationMillis = sharedAxisXTransitionDurationMillis,
+            easing = if (targetState == EnterExitState.PostExit) sharedAxisXSlideEasing else sharedAxisXEnterFadeEasing,
+        )
+    },
+    label = "topLevelPillShown",
+) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+
 private val NavBackStackEntry.topLevelParentRoute: String?
     get() = arguments?.getString(TOP_LEVEL_PARENT_ARG)
 

@@ -5,11 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.foundation.background
@@ -1257,21 +1253,9 @@ fun HrtTrackerNavHost(
                 },
             ) {
                 composable(Screen.Main.route) { backStackEntry ->
-                    // The pages' own enter and exit, which a predictive back seeks with the gesture;
-                    // mapped as the page's fade-in, so the snackbar rises as the pill appears. Leaving
-                    // for a sub page it sinks as that page slides in.
-                    val pageShown = transition.animateFloat(
-                        transitionSpec = { tween(sharedAxisXTransitionDurationMillis, easing = LinearEasing) },
-                        label = "topLevelPillShown",
-                    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
-                    LaunchedEffect(pageShown) {
-                        snapshotFlow {
-                            if (transition.targetState == EnterExitState.PostExit) {
-                                1f - sharedAxisXSlideEasing.transform(1f - pageShown.value)
-                            } else {
-                                navigationFadeThroughAppearingAlphaProgress(pageShown.value)
-                            }
-                        }.collect { shown -> topLevelPillShown = shown }
+                    val pillShown = transition.animatePillShown()
+                    LaunchedEffect(pillShown) {
+                        snapshotFlow { pillShown.value }.collect { shown -> topLevelPillShown = shown }
                     }
                     // Gone: its last frame isn't always collected.
                     DisposableEffect(Unit) { onDispose { topLevelPillShown = 0f } }

@@ -20,24 +20,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -145,6 +153,57 @@ class NavHostSnackbarHostTest {
             composeRule.mainClock.advanceTimeByFrame()
             assertEquals(abovePill + climb * (1f - shown), snackbarBottom(), 1f)
         }
+    }
+
+    // Back to a tab and at once to a sub page again: it turns around, and no frame moves it further
+    // than the fastest of a run left alone.
+    @Test
+    fun thePill_turnedAroundMidway_doesNotJump() {
+        lateinit var navController: NavHostController
+        var shown = 0f
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            val density = LocalDensity.current
+            navController = rememberNavController()
+            NavHost(
+                navController,
+                startDestination = "tab",
+                enterTransition = { sharedAxisXEnterTransition(density, LayoutDirection.Ltr, forward = true) },
+                exitTransition = { sharedAxisXExitTransition(density, LayoutDirection.Ltr, forward = true) },
+                popEnterTransition = { sharedAxisXEnterTransition(density, LayoutDirection.Ltr, forward = false) },
+                popExitTransition = { sharedAxisXExitTransition(density, LayoutDirection.Ltr, forward = false) },
+            ) {
+                composable("tab") {
+                    shown = transition.animatePillShown().value
+                    Box(Modifier.fillMaxSize())
+                }
+                composable("page") { Box(Modifier.fillMaxSize()) }
+            }
+        }
+        fun fastest(frames: Int): Float = (1..frames).maxOf {
+            val before = shown
+            composeRule.mainClock.advanceTimeByFrame()
+            abs(shown - before)
+        }
+        fun open() = composeRule.runOnUiThread { navController.navigate("page") }
+        fun back() = composeRule.runOnUiThread { navController.popBackStack() }
+        fastest(30)
+        open()
+        val down = fastest(40)
+        assertEquals(0f, shown, 0f)
+        back()
+        val up = fastest(40)
+        assertEquals(1f, shown, 0f)
+
+        open()
+        fastest(40)
+        back()
+        fastest(12)
+        assertTrue("$shown", shown in 0.5f..0.9f)
+        open()
+        val turned = fastest(40)
+        assertTrue("$turned, left alone $down and $up", turned <= maxOf(down, up))
+        assertEquals(0f, shown, 0f)
     }
 
     // A sheet's or a dialog's keyboard: its window has the focus.
