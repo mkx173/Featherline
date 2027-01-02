@@ -80,9 +80,10 @@ class WidgetSnapshotRepository @Inject constructor(
         // builder resolves against the user's chosen app language even on API levels
         // where the application context lags AppCompatDelegate.setApplicationLocales.
         val localizedContext = context.withAppLocale(settings)
+        val uses24HourFormat = context.uses24HourTimeFormat()
         val timeFormatter = localizedShortTimeFormatter(
             locale = Locale.forLanguageTag(settings.appLanguageOption.languageTag),
-            uses24HourFormat = context.uses24HourTimeFormat(),
+            uses24HourFormat = uses24HourFormat,
         )
         val widgetEstimate = e2EstimateRepository.widgetEstimate(e2Inputs, now)
         val built = buildWidgetSnapshotRecord(
@@ -95,7 +96,7 @@ class WidgetSnapshotRepository @Inject constructor(
             timeFormatter = timeFormatter,
             clockNow = clockNow,
             hormone = e2Inputs.hormone,
-        )
+        ).copy(settingsKey = widgetSettingsKey(settings, uses24HourFormat))
         // Null only when the derivation threw, and memoized until its key
         // moves, at midnight at the latest: the rows update under the last
         // estimate written rather than blank it. Only reuse a cached

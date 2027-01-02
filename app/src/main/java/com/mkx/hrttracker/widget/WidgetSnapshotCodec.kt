@@ -32,6 +32,7 @@ internal object WidgetSnapshotCodec {
             stream.writeBoolean(record.sourceGeneratedAtEpochMillis != null)
             record.sourceGeneratedAtEpochMillis?.let(stream::writeLong)
             stream.writeString(record.hormone)
+            stream.writeNullableString(record.settingsKey)
         }
         return out.toByteArray()
     }
@@ -40,7 +41,7 @@ internal object WidgetSnapshotCodec {
         return DataInputStream(ByteArrayInputStream(bytes)).use { stream ->
             val version = stream.readInt()
             // v19 is v20 without the source stamp; v20 is v21 without hormone; v21 is v22 without
-            // what each row's dose asks for.
+            // what each row's dose asks for; v22 is v23 without the settings it was built from.
             // Keep reading older versions so an updated app continues drawing its widget until rewritten.
             require(
                 version in WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE..WIDGET_SNAPSHOT_CODEC_VERSION,
@@ -75,6 +76,7 @@ internal object WidgetSnapshotCodec {
                 } else {
                     PkHormone.ESTRADIOL.name
                 },
+                settingsKey = if (version > WIDGET_SNAPSHOT_CODEC_VERSION_NO_SETTINGS) stream.readNullableString() else null,
             )
         }
     }
@@ -214,8 +216,8 @@ internal object WidgetSnapshotCodec {
     }
 }
 
-// v21 appends hormone identity on the snapshot and PK projection.
-private const val WIDGET_SNAPSHOT_CODEC_VERSION = 22
+private const val WIDGET_SNAPSHOT_CODEC_VERSION = 23
+private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_SETTINGS = 22
 private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_ASKED = 21
 private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_HORMONE = 20
 private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE = 19

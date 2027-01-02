@@ -437,11 +437,17 @@ graph TD
   18:00 move no date, so a late, missed or unarmed date alarm is caught
   here), whether any row's `UPCOMING`/`DUE_SOON` status should
   have transitioned by `now`, measured between instants as the builder
-  measures it (`isDueSoon`, `isPastDue`), or whether its
+  measures it (`isDueSoon`, `isPastDue`), whether an archived plan's dose
+  was missed after its `builtAt` (it is listed from then on, and after
+  westward travel the plan's cutoff can still be ahead of the clock),
+  whether its `settingsKey` (the widget-facing settings and the phone's
+  12- or 24-hour clock it was built from) isn't the current one, as after
+  a settings change whose write threw, or whether its
   `sourceGeneratedAtEpochMillis` (the Home data stamp it was built from)
   isn't the current state's: the observer's write of that state threw,
   and it only logs that. A record from before the stamp (widget codec 19)
-  reads with none, so the first run after the update rewrites it. If so,
+  or the settings (codec 22) reads with none, so the first run after the
+  update rewrites it. If so,
   it rebuilds the widget snapshot
   from the current cache state through `writeWidgetSnapshot`, which
   reads the clock under its lock (the rows from its Home data, the
@@ -459,7 +465,9 @@ graph TD
   Home's cache is behind a write or missing a part while
   `homeSnapshotRepository.rebuilding` is false: the rebuild worker gave
   up after its retries, and the widget would otherwise keep the rows from
-  before the write until something else asks. Otherwise, with fresh rows it just calls
+  before the write until something else asks. And it does when a blood
+  test dated ahead of the last run is due (`hasDueLab`): Home's own
+  observation asks for that run only while Home is in view. Otherwise, with fresh rows it just calls
   `updateAllHrtWidgets` to re-render against the existing snapshot, and so
   does a rewrite that throws, after logging it.
   Either way it ends with `E2EstimateRepository.warmHome()`, which

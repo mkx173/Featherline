@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Samsung phones, the time picker opened from a sheet, such as when logging a dose, is no longer as wide as the screen.
 - In the first hour after the clocks go forward, archiving a plan or changing its doses applies to a dose from the skipped hour that is still to come: at 03:05, a 02:30 dose is due at 03:30. It used to stay, and showed as missed later.
 - On the night the clocks go forward, the medium home-screen widget names the dose that really comes next. A 02:30 dose, due at 03:30 that night, came before a 03:00 one.
+- The home-screen widget catches up within about 15 minutes when drawing it fails after a change of language, unit or another setting, when a blood test dated in the future comes due while the app is closed, and when a dose of a plan you archived before flying west is missed. Each could take hours.
 
 ## [1.5.1] - 2026-12-29
 

@@ -128,14 +128,15 @@ class WidgetSnapshotCodecTest {
 
     @Test
     fun `codec round-trips the source stamp, and reads records of older versions`() {
-        val stamped = baseRecord.copy(sourceGeneratedAtEpochMillis = 1_747_540_123_456L)
+        val stamped = baseRecord.copy(sourceGeneratedAtEpochMillis = 1_747_540_123_456L, settingsKey = "false, en")
         assertEquals(stamped, WidgetSnapshotCodec.decode(WidgetSnapshotCodec.encode(stamped)))
 
         // Older records are still drawn after the update.
-        for (version in 19..21) {
+        for (version in 19..22) {
             val read = WidgetSnapshotCodec.decode(olderRecord(version, stamp = 1_747_540_123_456L))
             assertEquals(listOf("first", "second"), read.doseRows.map { row -> row.entryUuid })
             assertEquals(listOf<String?>(null, null), read.doseRows.map { row -> row.asked })
+            assertEquals(null, read.settingsKey)
             assertEquals(1_747_540_123_456L.takeIf { version > 19 }, read.sourceGeneratedAtEpochMillis)
             assertEquals(if (version > 20) PkHormone.TESTOSTERONE.name else PkHormone.ESTRADIOL.name, read.hormone)
         }
@@ -152,11 +153,13 @@ class WidgetSnapshotCodecTest {
         )
         // v22's "asked" is the one byte, null, after each row's entry ID.
         var bytes = WidgetSnapshotCodec.encode(record).toList()
-        for (entryUuid in listOf("first", "second")) {
+        for (entryUuid in listOf("first", "second").takeIf { version < 22 }.orEmpty()) {
             val end = java.util.Collections.indexOfSubList(bytes, entryUuid.toByteArray().toList()) + entryUuid.length
             bytes = bytes.take(end) + bytes.drop(end + 1)
         }
-        // At the end: the stamp, a flag and a long (v20), then the hormone, a length and its text (v21).
+        // At the end: the stamp, a flag and a long (v20), then the hormone, a length and its text (v21),
+        // then the settings, one byte when null (v23).
+        bytes = bytes.dropLast(1)
         if (version < 21) bytes = bytes.dropLast(Int.SIZE_BYTES + hormone.length)
         if (version < 20) bytes = bytes.dropLast(1 + Long.SIZE_BYTES)
         return bytes.toByteArray().also { ByteBuffer.wrap(it).putInt(0, version) }

@@ -245,6 +245,7 @@ class HomeWidgetSnapshotModelReplayTest {
             homeSnapshotRepository = repository,
             widgetSnapshotRepository = mockk(),
             e2EstimateRepository = mockk(relaxed = true),
+            settingsKey = SETTINGS_KEY,
             rerender = { rerenders += 1 },
         )
         assertEquals(0, rerenders)
@@ -339,6 +340,7 @@ class HomeWidgetSnapshotModelReplayTest {
             homeSnapshotRepository = repository,
             widgetSnapshotRepository = widgets,
             e2EstimateRepository = mockk(relaxed = true),
+            settingsKey = SETTINGS_KEY,
             rerender = {},
         )
         assertEquals("B", widgetStored?.e2DisplayUnit)
@@ -480,6 +482,7 @@ class HomeWidgetSnapshotModelReplayTest {
         doseRows = emptyList(),
         pkProjection = null,
         sourceGeneratedAtEpochMillis = source,
+        settingsKey = SETTINGS_KEY,
     )
 
     // Runs hop through Dispatchers.IO: run what is due, and poll in real time.
@@ -500,3 +503,6 @@ class HomeWidgetSnapshotModelReplayTest {
         }
     }
 }
+
+// The same in every record and run: none of these paths changes a setting.
+private const val SETTINGS_KEY = "settings"

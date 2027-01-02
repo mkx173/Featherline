@@ -5,6 +5,7 @@ import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkDoseMarker
 import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
+import com.mkx.hrttracker.model.settings.SettingsState
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -116,4 +117,24 @@ data class WidgetSnapshotRecord(
      */
     val sourceGeneratedAtEpochMillis: Long? = null,
     val hormone: String = PkHormone.ESTRADIOL.name,
+    /**
+     * The settings the record was built from ([widgetSettingsKey]): the 15-minute worker rewrites
+     * one built from others. Null when unknown, as [sourceGeneratedAtEpochMillis] is.
+     */
+    val settingsKey: String? = null,
 )
+
+/** What the widget's record is built from in Settings: it is rewritten when any of them changes. */
+internal fun SettingsState.widgetSettings(): List<Any> = listOf(
+    hideMedicationDetails,
+    adaptiveColorEnabled,
+    homeE2DisplayUnit,
+    homeTDisplayUnit,
+    hrtMode,
+    appLanguageOption,
+    showArchivedGroupRecords,
+)
+
+/** [widgetSettings] and the phone's 12- or 24-hour clock, as [WidgetSnapshotRecord.settingsKey] keeps them. */
+internal fun widgetSettingsKey(settings: SettingsState, uses24HourFormat: Boolean): String =
+    (settings.widgetSettings() + uses24HourFormat).joinToString()
