@@ -23,17 +23,14 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 
-/** When the next dose is once night owl is turned on or off: when the form asks, its two answers, and the timeline they are drawn on. */
+/** Night owl turned on or off on a plan with a past: every dose at its time where all can keep it, and the sheet where not. */
 class NightOwlSheetTest {
     private val monday = LocalDate.of(2026, 11, 2)
     private val tablet = testMedicationGroupMedication(uuid = UUID(2, 1), medicine = testMedicine(), count = 1)
 
-    /**
-     * With the time kept, a plan whose doses are all before 04:00 has them when it had; with the day kept, none
-     * of its days move. Not asked, no dose moves at all. What it suggests is the next dose as planned.
-     */
+    /** It asks only on every 2 or more days with doses on both sides of 04:00. On any other plan no dose moves. */
     @Test
-    fun theAnswersOverGeneratedPlans() {
+    fun noDoseMovesUnlessItAsks() {
         var asked = 0
         var unasked = 0
         for (ending in MedicationDayBoundary.entries) for (times in TIMES) for (weekdays in WEEKDAYS) for (interval in 1..4) {
@@ -45,37 +42,28 @@ class NightOwlSheetTest {
                 val form = form(plan)
                 val flipped = form.withNightOwl(!ending.endsAtFourAm)
                 fun MedicationGroup.next() = timeline.dosesFrom(now).take(8).map { it.scheduledFor }.toList()
+                assertEquals(case, form, flipped.withNightOwl(ending.endsAtFourAm))
 
-                if (!flipped.isNextDoseUnclear(now)) {
+                val asks = weekdays.isEmpty() && interval > 1 && times == listOf("00:30", "22:00")
+                assertEquals(case, asks, flipped.isNextDoseUnclear(now))
+                if (!asks) {
                     unasked++
                     assertEquals(case, plan.next(), checkNotNull(flipped.planOnceSaved(now)).next())
-                    assertEquals(case, form, flipped.withNightOwl(ending.endsAtFourAm))
                     continue
                 }
                 asked++
                 val readings = flipped.nightOwlReadings(now)
                 assertEquals(case, listOf(false, true), readings.map { it.keepsTime }.sorted())
-                assertTrue(case, readings[0].dose < readings[1].dose)
-                val keepsTime = readings.single(NightOwlReading::keepsTime)
-                val keepsDay = readings.single { !it.keepsTime }
-                // Each row is the first dose of its own, after the ones they share, and Preview lists it once answered.
+                // Never the same next dose, nor both as planned.
+                assertTrue(case, readings[0].nextDose < readings[1].nextDose)
+                assertFalse(case, readings.any { it.plan.next() == plan.next() })
+                assertEquals(case, 1, readings.count(NightOwlReading::isSuggested))
                 for (reading in readings) {
-                    val preview = buildMedicationGroupEditorUpcomingOccurrences(flipped.withNextDose(reading.keepsTime), now)
-                    val shared = reading.plan.next().indexOf(reading.dose)
-                    assertEquals(case, reading.after, reading.plan.next().getOrNull(shared - 1))
-                    assertEquals(case, readings[0].plan.next().take(shared), readings[1].plan.next().take(shared))
-                    assertEquals(case, reading.plan.next().take(preview.size), preview)
-                }
-                if (times.all { LocalTime.parse(it) < LocalTime.of(4, 0) }) {
-                    assertEquals(case, plan.next(), keepsTime.plan.next())
-                    assertTrue(case, readings.single(NightOwlReading::isSuggested).let { it.isPlanned && it === keepsTime })
-                }
-                assertEquals(case, plan.schedule.since to plan.schedule.weeklyDaysOfWeek, keepsDay.plan.schedule.let { it.since to it.weeklyDaysOfWeek })
-                // Either answer is the end of it, and turned back the form is as it was.
-                for (answer in listOf(true, false)) {
-                    val answered = flipped.withNextDose(answer)
+                    val answered = flipped.withNextDose(reading.keepsTime)
                     assertFalse(case, answered.isNextDoseUnclear(now))
                     assertEquals(case, form, answered.withNightOwl(ending.endsAtFourAm))
+                    // Preview lists what the row says.
+                    assertEquals(case, reading.nextDose, buildMedicationGroupEditorUpcomingOccurrences(answered, now).first())
                 }
 
                 val days = readings.timelineDays(now)
@@ -84,7 +72,7 @@ class NightOwlSheetTest {
                     assertTrue(case, timeline.size in 3..5 && timeline.all { it.from < it.to })
                     assertTrue(case, timeline.zipWithNext().all { (one, next) -> one.to <= next.from })
                     assertEquals(case, 1, timeline.count { now >= it.from && now < it.to })
-                    assertEquals(case, listOfNotNull(reading.after, reading.dose), timeline.flatMap { it.ahead }.filter { it == reading.after || it == reading.dose })
+                    assertEquals(case, 1, timeline.count { reading.nextDose in it.ahead })
                     assertTrue(case, timeline.all { day -> day.passed.all { it < now } && day.ahead.all { it >= now } })
                 }
                 // Both are drawn on the same days, each as long, and never look the same.
@@ -93,86 +81,84 @@ class NightOwlSheetTest {
                 assertFalse(case, one == other)
             }
         }
-        assertTrue("$asked asked, $unasked not", asked > 3_000 && unasked > 2_000)
+        assertTrue("$asked asked, $unasked not", asked > 300 && unasked > 5_000)
     }
 
     /** Every 2 days at 00:30 and 22:00, neither answer keeps both: the one that keeps the evening comes first. */
     @Test
-    fun withAnEveningDoseTooItSuggestsTheEveningAsPlanned() {
+    fun itSuggestsTheEveningAsPlanned() {
         val now = monday.plusDays(15).atTime(12, 0)
         val readings = form(plan(Midnight, listOf("00:30", "22:00"), emptySet(), 2)).withNightOwl(true).nightOwlReadings(now)
-        assertEquals(listOf(now.withHour(22), now.plusDays(1).withHour(22)), readings.map { it.dose })
+        assertEquals(listOf(now.withHour(22), now.plusDays(1).withHour(22)), readings.map { it.nextDose })
         assertEquals(listOf(false, true), readings.map { it.isSuggested && it.isPlanned })
     }
 
-    /** Today runs to 04:00 once night owl is on, and Wednesday 00:30 is in it. */
+    /** Today runs to 04:00 once night owl is on, and Wednesday 00:30 is in it. Turned off it ends at midnight. */
     @Test
     fun theDayUnderWayEndsAsItWillThen() {
         val now = monday.plusDays(15).atTime(12, 0)
-        val readings = form(plan(Midnight, listOf("00:30"), emptySet(), 2)).withNightOwl(true).nightOwlReadings(now)
-        val days = readings.timelineDays(now)
+        val today = monday.plusDays(15)
+        val on = form(plan(Midnight, listOf("00:30", "22:00"), emptySet(), 2)).withNightOwl(true).nightOwlReadings(now)
+        val days = on.timelineDays(now)
         assertEquals((14L..17L).map(monday::plusDays), days)
-        val tonight = monday.plusDays(16)
         assertEquals(
-            NightOwlDay(monday.plusDays(15), monday.plusDays(15).atStartOfDay(), tonight.atTime(4, 0), passed = emptyList(), ahead = listOf(tonight.atTime(0, 30))),
-            readings.first().timelineOf(days, now)[1],
+            NightOwlDay(today, today.atStartOfDay(), today.plusDays(1).atTime(4, 0), passed = emptyList(), ahead = listOf(today.atTime(22, 0), today.plusDays(1).atTime(0, 30))),
+            on.first().timelineOf(days, now)[1],
         )
-        // Turned off it ends at midnight, and the same dose is tomorrow's.
-        val off = form(plan(FourAm, listOf("00:30"), emptySet(), 2, since = monday.minusDays(1))).withNightOwl(false).nightOwlReadings(now)
-        assertEquals(listOf(tonight.atTime(0, 30), tonight.plusDays(1).atTime(0, 30)), off.map { it.dose })
-        assertEquals(tonight.atStartOfDay(), off.first().timelineOf(off.timelineDays(now), now).first().to)
+        val off = form(plan(FourAm, listOf("00:30", "22:00"), emptySet(), 2)).withNightOwl(false).nightOwlReadings(now)
+        assertEquals(today.plusDays(1).atStartOfDay(), off.first().timelineOf(off.timelineDays(now), now).single { it.day == today }.to)
     }
 
-    /** Monday to Wednesday at 00:30, on Monday at noon: tonight and tomorrow night either way, so it asks for the one after. */
-    @Test
-    fun onDaysInARowItAsksForTheFirstDoseThatDiffers() {
-        val now = monday.plusDays(14).atTime(12, 0)
-        val weekdays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY)
-        val readings = form(plan(Midnight, listOf("00:30"), weekdays, 1)).withNightOwl(true).nightOwlReadings(now)
-        val thursday = monday.plusDays(17).atTime(0, 30)
-        assertEquals(listOf(thursday, thursday.plusDays(4)), readings.map { it.dose })
-        assertEquals(List(2) { thursday.minusDays(1) }, readings.map { it.after })
-        assertEquals(listOf(false, true), readings.map { it.isSuggested && it.isPlanned })
-        // Monday, today; Tuesday, the last they share; Wednesday; then Sunday and the day after.
-        assertEquals(listOf(14L, 15, 16, 20, 21).map(monday::plusDays), readings.timelineDays(now))
-    }
-
-    /** The clocks go back at 02:00 on Sunday Nov 1: on the second 01:15 the 01:30 dose has been, and the sheet is on next week's, as Preview. */
+    /** The clocks go back at 02:00 on Sunday Nov 1: on the second 01:15 the 01:30 dose has been, for the sheet as for Preview. */
     @Test
     fun onTheSecondPassOfARepeatedHourItGoesByTheInstant() {
         val zone = ZoneId.of("America/New_York")
         val sunday = LocalDate.of(2026, 11, 1)
         val now = sunday.atTime(1, 15)
-        val form = form(plan(Midnight, listOf("01:30"), setOf(DayOfWeek.SUNDAY), 1, since = sunday.minusDays(14))).withNightOwl(true)
+        val form = form(plan(Midnight, listOf("01:30", "22:00"), emptySet(), 2, since = sunday.minusDays(14))).withNightOwl(true)
         fun doses(clockNow: String) = form.nightOwlReadings(now, zone, Instant.parse(clockNow)).onEach { reading ->
             val preview = buildMedicationGroupEditorUpcomingOccurrences(form.withNextDose(reading.keepsTime), now, zone, Instant.parse(clockNow))
-            assertEquals(reading.dose, preview.first())
-        }.map { it.dose }
-        assertEquals(listOf(sunday.atTime(1, 30), sunday.plusDays(1).atTime(1, 30)), doses("2026-11-01T05:15:00Z"))
-        assertEquals(listOf(sunday.plusDays(1).atTime(1, 30), sunday.plusDays(7).atTime(1, 30)), doses("2026-11-01T06:15:00Z"))
+            assertEquals(reading.nextDose, preview.first())
+        }.map { it.nextDose }
+        // 01:15 is still Saturday's night to a night owl, who has Sunday's 01:30 then or not.
+        assertTrue(sunday.atTime(1, 30) in doses("2026-11-01T05:15:00Z"))
+        assertFalse(sunday.atTime(1, 30) in doses("2026-11-01T06:15:00Z"))
         // And the timeline draws it as one that has been.
-        val readings = form.nightOwlReadings(now, zone, Instant.parse("2026-11-01T06:15:00Z"))
-        val drawn = readings.last().timelineOf(listOf(sunday.minusDays(1), sunday), now, zone, Instant.parse("2026-11-01T06:15:00Z"))
+        val second = Instant.parse("2026-11-01T06:15:00Z")
+        val drawn = form.nightOwlReadings(now, zone, second).single(NightOwlReading::keepsTime).timelineOf(listOf(sunday.minusDays(1), sunday), now, zone, second)
         assertTrue(drawn.none { sunday.atTime(1, 30) in it.ahead })
     }
 
-    /** Turned back, only the weekdays the answer moved go back. */
+    /** Each schedule is settled as it first shows after the switch, and what the user picks from then on is theirs. */
     @Test
-    fun turnedBackTheWeekdaysTheUserPickedStay() {
+    fun dailyAndWeeklyAreSettledOnceEach() {
+        val sunday = setOf(DayOfWeek.SUNDAY)
+        val weekly = form(plan(Midnight, listOf("00:30"), sunday, 1))
+        fun MedicationGroupEditorUiState.shows(type: MedicationGroupScheduleType) = editorStateWithUpdatedScheduleType(this, type).withNextDoseKept()
+        // Turned on while it shows Daily, Sunday moves once Weekly is back, and only then.
+        val onDaily = weekly.shows(MedicationGroupScheduleType.DAILY).withNightOwl(true)
+        assertEquals(sunday, onDaily.weeklyDaysOfWeek)
+        val back = onDaily.shows(MedicationGroupScheduleType.WEEKLY)
+        assertEquals(setOf(DayOfWeek.SATURDAY), back.weeklyDaysOfWeek)
+        val picked = back.copy(weeklyDaysOfWeek = back.weeklyDaysOfWeek + DayOfWeek.THURSDAY)
+        assertEquals(picked, picked.shows(MedicationGroupScheduleType.DAILY).shows(MedicationGroupScheduleType.WEEKLY))
+        // Turned back, Saturday goes back to Sunday and the Thursday picked stays.
+        assertEquals(sunday + DayOfWeek.THURSDAY, picked.withNightOwl(false).weeklyDaysOfWeek)
+        // Reset to the start since, there is nothing of it to go back.
+        val reset = editorStateWithResetWeeklyDaysOfWeek(back)
+        assertEquals(reset.scheduleWeekdays(LocalDateTime.MIN), reset.withNightOwl(false).scheduleWeekdays(LocalDateTime.MIN))
+    }
+
+    /** A new time after the switch is of the day the form shows: 22:00 to 00:30 is that night. */
+    @Test
+    fun aTimeChangedAfterTheSwitchStaysOnItsDay() {
         val now = monday.plusDays(15).atTime(12, 0)
-        val thursday = setOf(DayOfWeek.THURSDAY)
-        // Answered on Daily, which has none to move, then Weekly on Thursday.
-        val daily = form(plan(Midnight, listOf("00:30"), emptySet(), 2)).withNightOwl(true).withNextDose(keepsTime = true)
-        val weekly = editorStateWithUpdatedScheduleType(daily, MedicationGroupScheduleType.WEEKLY).copy(weeklyDaysOfWeek = thursday, hasUserCustomizedWeeklyDays = true)
-        assertEquals(thursday, weekly.withNightOwl(false).weeklyDaysOfWeek)
-        // Monday moved to Sunday, and Thursday picked beside it.
-        val moved = form(plan(Midnight, listOf("00:30"), setOf(DayOfWeek.MONDAY), 1)).withNightOwl(true).withNextDose(keepsTime = true)
-        assertEquals(setOf(DayOfWeek.SUNDAY), moved.weeklyDaysOfWeek)
-        val picked = moved.copy(weeklyDaysOfWeek = moved.weeklyDaysOfWeek + thursday)
-        assertEquals(thursday + DayOfWeek.MONDAY, picked.withNightOwl(false).weeklyDaysOfWeek)
-        // Reset to the start after the answer, nothing it moved is left.
-        val reset = editorStateWithResetWeeklyDaysOfWeek(moved)
-        assertEquals(setOf(DayOfWeek.MONDAY), reset.withNightOwl(false).scheduleWeekdays(now))
+        val form = form(plan(Midnight, listOf("22:00"), emptySet(), 2)).withNightOwl(true)
+        fun MedicationGroupEditorUiState.next() = buildMedicationGroupEditorUpcomingOccurrences(this, now).first()
+        assertEquals(now.plusDays(1).withHour(22), form.next())
+        val later = form.copy(dailyTimes = form.dailyTimes.map { it.copy(time = LocalTime.of(0, 30)) })
+        assertFalse(later.isNextDoseUnclear(now))
+        assertEquals(monday.plusDays(17).atTime(0, 30), later.next())
     }
 
     private fun plan(ending: MedicationDayBoundary, times: List<String>, weekdays: Set<DayOfWeek>, interval: Int, since: LocalDate = monday) = MedicationGroup(

@@ -162,28 +162,33 @@ class MedicationDayE2eTest {
         }
     }
 
-    /** Every 2 days at 00:30: tonight's dose, as the sheet suggests, is the one Preview lists and the plan keeps. */
+    /** Every 2 days at 00:30 and 22:00: not both can keep their time, so it asks. The answer is what Preview lists and the plan keeps. */
     @Test
     fun theNextDoseAnsweredIsTheOneThePreviewShowsAndTheSaveKeeps() {
         val medicine = medicine("Editor dose")
-        // It is the next morning, at 06:00.
-        val tonight = day.plusDays(2).atTime(0, 30)
-        val plan = group(medicine, listOf(tonight.toLocalTime()), interval = 2, name = "Every other night", since = day)
-        log(medicine, day.atTime(0, 30), plan, day.atTime(0, 30))
-        openPlanEditor("Every other night")
+        val night = LocalTime.of(0, 30)
+        val plan = group(medicine, listOf(night, LocalTime.of(22, 0)), interval = 2, name = "Every other day", since = day)
+        log(medicine, day.atTime(night), plan, day.atTime(night))
+        openPlanEditor("Every other day")
         awaitText(text(R.string.settings_medication_day_ends_at_four_am))
         await { compose.onAllNodes(hasContentDescription(text(R.string.group_locked_banner))).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText(text(R.string.settings_medication_day_ends_at_four_am)) and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         awaitText(text(R.string.group_night_owl_next_dose_title))
+        // It is the next morning, at 06:00. Tomorrow at 22:00 is planned and selected; today's is the other answer.
+        compose.onNode(hasText(text(R.string.plan_group_upcoming_today)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(hasText(text(R.string.group_night_owl_turn_on)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         await { compose.onAllNodes(hasText(text(R.string.group_night_owl_next_dose_title))).fetchSemanticsNodes().isEmpty() }
         await { compose.onAllNodes(hasText(text(R.string.plan_group_upcoming_tonight))).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(0, compose.onAllNodes(hasText(text(R.string.plan_group_upcoming_tomorrow_night))).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodes(hasText(text(R.string.plan_group_upcoming_tomorrow))).fetchSemanticsNodes().size)
 
         compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         await { io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.earlierRevisions.size == 1 }
         val saved = io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }
-        assertEquals(listOf(tonight, tonight.plusDays(2)), saved.timeline.dosesFrom(day.plusDays(1).atTime(6, 0)).take(2).map { it.scheduledFor }.toList())
+        val today = day.plusDays(1)
+        assertEquals(
+            listOf(today.atTime(22, 0), today.plusDays(1).atTime(night), today.plusDays(2).atTime(22, 0)),
+            saved.timeline.dosesFrom(today.atTime(6, 0)).take(3).map { it.scheduledFor }.toList(),
+        )
     }
 
     @Test
@@ -218,10 +223,6 @@ class MedicationDayE2eTest {
 
         // Weekly, and with days that end at midnight, from now on: the same plan, with what it asked for until now.
         compose.onNode(hasText(text(R.string.group_schedule_weekly)) and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        // No dose every day any more, so it asks when the next one is.
-        awaitText(text(R.string.group_night_owl_next_dose_title))
-        compose.onNode(hasText(text(R.string.group_night_owl_turn_off)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
-        await { compose.onAllNodes(hasText(text(R.string.group_night_owl_next_dose_title))).fetchSemanticsNodes().isEmpty() }
         compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         await { io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.earlierRevisions.size == 1 }
         val changed = io { entryPoint.medicationGroupRepository().getGroups() }.single()

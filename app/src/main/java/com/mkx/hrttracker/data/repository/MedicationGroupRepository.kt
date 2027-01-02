@@ -573,16 +573,16 @@ data class MedicationGroupScheduleInput(
     val startAt: LocalDateTime? = null,
     val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
     /**
-     * For a change that turns night owl on or off: the day its rhythm counts from, by the user's answer
-     * to when the next dose is ([isNextDoseUnclear]). Null, unasked, leaves that as saved.
+     * For a change that turns night owl on or off: the day its rhythm counts from then, which the editor
+     * sets for the doses to keep their times ([isNextDoseUnclear]). Null leaves it as saved.
      */
     val countsFrom: LocalDate? = null,
 )
 
 /**
- * Whether it is open when the next dose is once night owl is turned on or off for this. One before 04:00
- * is of another day then: it can keep its time, or its day and come a day later or earlier. Only the
- * user knows which, so nothing here ever moves a day by itself. With a dose every day it comes the same either way.
+ * Whether turning night owl on or off leaves open when the next dose is, without [countsFrom][MedicationGroupScheduleInput.countsFrom].
+ * One before 04:00 is of another day then: it can keep its time, or its day and come a day later or
+ * earlier. With a dose every day it comes the same either way.
  */
 internal val MedicationGroupScheduleInput.isNextDoseUnclear: Boolean
     get() {
@@ -616,7 +616,7 @@ internal fun saveRefusal(
     !saved.keepsStart(schedule) -> SaveRefusal.LOCKED
     !saved.isChangedBy(schedule, medications) -> null
     loggedDoseTimes.any { doseAt -> !doseAt.isBefore(now) } -> SaveRefusal.DOSE_LOGGED_AHEAD
-    // The editor asks, so only a plan whose first record it hadn't seen gets here.
+    // The editor says, so only a plan whose first record it hadn't seen gets here.
     schedule.dayBoundary != saved.schedule.dayBoundary && schedule.countsFrom == null && schedule.isNextDoseUnclear -> SaveRefusal.LOCKED
     else -> null
 }

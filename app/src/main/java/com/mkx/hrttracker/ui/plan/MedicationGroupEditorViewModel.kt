@@ -350,7 +350,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         // A record logged meanwhile locks its start, and reverts nothing else.
                         resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
                             previousState = it,
-                            nextState = nextState.withStartsNowOn(timeSnapshot.minute).withSavedStartIfLocked(),
+                            nextState = nextState.withStartsNowOn(timeSnapshot.minute).withSavedStartIfLocked()
+                                // Night owl turned on or off before the plan had a past that the form knew of.
+                                .let { state -> if (it.hasPast) state else state.withNextDoseKept(state.savedPlan?.schedule?.times.orEmpty()) },
                         )
                     }
                 }
@@ -395,7 +397,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
             if (it.isArchived) {
                 it
             } else {
-                editorStateWithUpdatedScheduleType(it, scheduleType)
+                editorStateWithUpdatedScheduleType(it, scheduleType).withNextDoseKept()
             }
         }
     }
@@ -453,7 +455,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
         _uiState.update { it.withNightOwl(enabled) }
     }
 
-    /** The answer to when the next dose is ([isNextDoseUnclear]): at the time it has now, or on the day. */
+    /** The answer to when the next dose is ([isNextDoseUnclear]): at the time that one has now, or on its day. */
     fun answerNextDose(keepsTime: Boolean) {
         _uiState.update { if (it.isNextDoseUnclear(currentMinute.value)) it.withNextDose(keepsTime) else it }
     }
@@ -2070,7 +2072,7 @@ internal fun MedicationGroupEditorUiState.toScheduleInput(now: LocalDateTime): M
         timeSlots = timeSlots,
         startAt = scheduleStartAt(now),
         dayBoundary = medicationDayBoundary,
-        countsFrom = countsFrom,
+        countsFrom = countsFrom[scheduleType],
     )
 }
 
@@ -2364,9 +2366,9 @@ data class MedicationGroupEditorUiState(
     val loggedDoseTimes: List<LocalDateTime> = emptyList(),
     // This plan's own day ending (night owl). New plans end at midnight.
     val medicationDayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
-    /** The day a plan with a past counts from once night owl is turned on or off, by the user's answer; null unanswered. */
-    val countsFrom: LocalDate? = null,
-    /** The weekdays that answer moved, as it left them: turned back, they and no others go back. */
+    /** The day each schedule of a plan with a past counts from once night owl is turned on or off ([withNextDoseKept]). */
+    val countsFrom: Map<MedicationGroupScheduleType, LocalDate> = emptyMap(),
+    /** The weekdays that moved with it, as it left them: turned back, they and no others go back. */
     val movedWeekdays: Set<DayOfWeek> = emptySet(),
     val weeklyIntervalWeeks: String = "1",
     val weeklyDaysOfWeek: Set<DayOfWeek> = setOf(LocalDate.now().dayOfWeek),

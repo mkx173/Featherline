@@ -272,11 +272,13 @@ and making a copy would be: the doses before it stay on their days under the
 old ending, those from it on are the new one's, and a slot's on one side say
 nothing of its on the other. A record is of the day its dose had then
 (`MedicationGroup.dayBoundaryAt`). A dose before 04:00 is of
-another day under the other ending. Unless the plan has a dose every day, that
-leaves open when the next one is, at its time or on its day, so the editor asks
-(`MedicationGroupScheduleInput.isNextDoseUnclear`, `NightOwlSheet`) and a save
-without the answer is refused. The answer is the change's own
-`scheduleSinceEpochDay` (`countsFrom`) and weekdays; nothing else moves them. On
+another day under the other ending, and turning night owl on or off is no reason
+for a dose to come at another time. So where all of a plan's are before 04:00 the
+change has a `scheduleSinceEpochDay` (`countsFrom`) and weekdays a day earlier or
+later, which the editor shows and the save stores as they are. Only a plan every
+2 or more days with doses on both sides can't keep them all at their times: there
+the editor asks when the next dose is (`NightOwlSheet`). A save that doesn't say
+is refused (`MedicationGroupScheduleInput.isNextDoseUnclear`). On
 a later revision `scheduleSinceEpochDay` is only what its rhythm counts from: the
 plan's start is read from its first (`firstSchedule`). `activeGroupReferenceCount` doesn't count revisions: a medicine only
 they ask for can be archived.

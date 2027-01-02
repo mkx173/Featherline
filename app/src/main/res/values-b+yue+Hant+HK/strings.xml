@@ -1336,7 +1336,6 @@
     <string name="settings_medication_day_ends_at_four_am">夜貓子模式</string>
     <string name="settings_medication_day_ends_at_four_am_summary">%1$s 前嘅用藥計入前一日</string>
     <string name="group_night_owl_next_dose_title">下次用藥係幾時？</string>
-    <string name="group_night_owl_dose_after_title">%1$s 之後，下次用藥係幾時？</string>
     <string name="group_night_owl_next_dose_at">%1$s %2$s</string>
     <string name="group_night_owl_next_dose_planned">%1$s · 目前計劃</string>
     <string name="group_night_owl_turn_on">開啟</string>

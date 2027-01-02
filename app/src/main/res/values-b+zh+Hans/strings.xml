@@ -1336,7 +1336,6 @@
     <string name="settings_medication_day_ends_at_four_am">修仙模式</string>
     <string name="settings_medication_day_ends_at_four_am_summary">%1$s 前的用药计入前一天</string>
     <string name="group_night_owl_next_dose_title">下次用药是什么时候？</string>
-    <string name="group_night_owl_dose_after_title">%1$s 之后，下次用药是什么时候？</string>
     <string name="group_night_owl_next_dose_at">%1$s %2$s</string>
     <string name="group_night_owl_next_dose_planned">%1$s · 当前计划</string>
     <string name="group_night_owl_turn_on">开启</string>
