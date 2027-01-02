@@ -2,6 +2,7 @@ package com.mkx.hrttracker.ui.components
 
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.composed
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ButtonDefaults
@@ -88,7 +89,21 @@ internal fun ownImeBottom(): Int {
     return remember { ImeHold() }.bottom(live, focused)
 }
 
-// Plain fields: worked out again each composition from the inset and focus it reads.
+/**
+ * [ownImeBottom] to read where something is placed. There it moves with the keyboard: the inset
+ * changes after composition in a frame, so a read in composition is a frame behind.
+ */
+@Composable
+internal fun rememberOwnImeBottom(): Density.() -> Int {
+    val ime = WindowInsets.ime
+    val windowInfo = LocalWindowInfo.current
+    return remember(ime, windowInfo) {
+        val hold = ImeHold();
+        { hold.bottom(ime.getBottom(this), windowInfo.isWindowFocused) }
+    }
+}
+
+// Plain fields: worked out again from the inset and focus each time either changes.
 internal class ImeHold {
     private var held = 0
     private var following = true

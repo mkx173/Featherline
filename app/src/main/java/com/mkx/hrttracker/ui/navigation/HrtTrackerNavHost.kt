@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.PagerState
@@ -49,7 +48,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -140,6 +138,7 @@ import com.mkx.hrttracker.ui.components.hazeChrome
 import com.mkx.hrttracker.ui.components.hazeNavigationSuiteColors
 import com.mkx.hrttracker.ui.components.redrawWhilePagesMove
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
+import com.mkx.hrttracker.ui.components.rememberOwnImeBottom
 import com.mkx.hrttracker.ui.components.showInTurn
 import com.mkx.hrttracker.ui.components.showOnOpenPage
 import com.mkx.hrttracker.ui.components.springToPage
@@ -2112,22 +2111,13 @@ internal fun BoxScope.NavHostSnackbarHost(
     // pill is all the way up, that is its new floor. The one leaving, as a page change makes it,
     // keeps its place as it fades.
     val reached = remember { SnackbarReach() }
-    val ime = WindowInsets.ime
+    // Its own window's: one opened for a sheet's field doesn't lift a message paused under the sheet.
+    val imeBottom = rememberOwnImeBottom()
     val shownSnackbar = snackbarHostState.currentSnackbarData
     // In composition, before its first frame is placed: the one before may have climbed higher.
     if (shownSnackbar != null && shownSnackbar !== reached.snackbar) {
         reached.snackbar = shownSnackbar
         reached.bottom = latestTarget()
-        reached.ime = Int.MAX_VALUE
-    }
-    // Whether a keyboard opened over it. The inset is the state this follows; the reach is as last
-    // placed, or not yet (MAX_VALUE) for one shown with the keyboard up, which sits above it.
-    val density = LocalDensity.current
-    val isUnderKeyboard by remember(shownSnackbar, density) {
-        derivedStateOf {
-            val floor = with(density) { maxOf(reached.bottom, latestTarget()).roundToPx() }
-            ime.getBottom(density) > maxOf(floor, reached.ime)
-        }
     }
     SnackbarHost(
         hostState = snackbarHostState,
@@ -2138,34 +2128,28 @@ internal fun BoxScope.NavHostSnackbarHost(
             .offset {
                 val target = latestTarget()
                 if (target >= (pillBottom ?: restBottom)) reached.bottom = maxOf(reached.bottom, target)
-                // A keyboard opening leaves it where it is, under the keyboard; one shown with the
-                // keyboard up sits just above it, and goes down with it as it closes. The keyboard's
-                // inset counts from the screen's edge, so it replaces the floor, not adds to it.
-                reached.ime = minOf(reached.ime, ime.getBottom(this))
-                IntOffset(0, -maxOf(maxOf(reached.bottom, target).roundToPx(), reached.ime))
+                // Just above a keyboard, up and down with it. The keyboard's inset counts from the
+                // screen's edge, so it replaces the floor, not adds to it.
+                IntOffset(0, -maxOf(maxOf(reached.bottom, target).roundToPx(), imeBottom()))
             },
         // One shown under a sheet or a dialog, as a delete's result arriving while one is open, waits
         // for it to close; so does one under a full-screen page, which shows its own messages from
-        // its own queue, and one under a write that holds the navigation lock, for a moment. One with
-        // an action also waits out a keyboard over it; one without runs out there.
+        // its own queue, and one under a write that holds the navigation lock, for a moment.
         snackbar = { snackbarData ->
             HrtSnackbarOverPages(
                 snackbarData,
                 page = page,
                 pageAlpha = pageAlpha,
-                isHeld = navigationLock.isLocked ||
-                    (snackbarData.visuals.actionLabel != null && isUnderKeyboard),
+                isHeld = navigationLock.isLocked,
             )
         },
     )
 }
 
-// The snackbar on screen, its floor and the keyboard under it: plain fields, written as it is placed.
+// The snackbar on screen and its floor: plain fields, written as it is placed.
 private class SnackbarReach {
     var snackbar: SnackbarData? = null
     var bottom: Dp = 0.dp
-    // The keyboard's height it sits above, in px.
-    var ime: Int = 0
 }
 
 // Tap-debounced popBackStack: only fires while the current entry is RESUMED.

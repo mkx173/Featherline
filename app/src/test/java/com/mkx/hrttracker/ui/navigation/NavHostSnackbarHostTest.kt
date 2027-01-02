@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -20,6 +21,8 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
@@ -45,13 +48,19 @@ class NavHostSnackbarHostTest {
 
     private val hostState = SnackbarHostState()
     private lateinit var view: View
+    private var isWindowFocused by mutableStateOf(true)
+    private val window = object : WindowInfo {
+        override val isWindowFocused get() = this@NavHostSnackbarHostTest.isWindowFocused
+    }
 
     private fun show(actionLabel: String?, keyboardPx: Int = 0) {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             view = LocalView.current
-            Box(Modifier.fillMaxSize()) {
-                NavHostSnackbarHost(hostState, restBottom = 20.dp, pillBottom = null, pillShown = { 0f })
+            CompositionLocalProvider(LocalWindowInfo provides window) {
+                Box(Modifier.fillMaxSize()) {
+                    NavHostSnackbarHost(hostState, restBottom = 20.dp, pillBottom = null, pillShown = { 0f })
+                }
             }
             LaunchedEffect(Unit) {
                 // After the keyboard's inset is in.
@@ -75,34 +84,55 @@ class NavHostSnackbarHostTest {
         composeRule.mainClock.advanceTimeBy(100)
     }
 
-    @Test
-    fun withAnAction_waitsOutAKeyboardOpenedOverIt() {
-        show(actionLabel = "View")
-        setKeyboard(300)
-        composeRule.mainClock.advanceTimeBy(30_000)
-        assertNotNull(hostState.currentSnackbarData)
+    private fun snackbarBottom(): Float =
+        composeRule.onNodeWithText("Stock is low").fetchSemanticsNode().boundsInRoot.bottom
 
-        setKeyboard(0)
+    // Up with a keyboard that opens, and down as it closes, also the next time it opens.
+    private fun assertMovesWithTheKeyboard() {
+        val rest = snackbarBottom()
+        val restGap = with(composeRule.density) { 20.dp.roundToPx() }
+        listOf(300, 400, 200, 0, 300).forEach { keyboard ->
+            setKeyboard(keyboard)
+            assertEquals(rest - maxOf(0, keyboard - restGap), snackbarBottom(), 0.5f)
+        }
+    }
+
+    @Test
+    fun withAnAction_staysAboveAKeyboardThatOpens_andRuns() {
+        show(actionLabel = "View")
+        assertMovesWithTheKeyboard()
         composeRule.mainClock.advanceTimeBy(7_000)
         assertNotNull(hostState.currentSnackbarData)
-        composeRule.mainClock.advanceTimeBy(3_000)
+        composeRule.mainClock.advanceTimeBy(2_500)
         assertNull(hostState.currentSnackbarData)
     }
 
     @Test
-    fun withAnAction_shownAboveTheKeyboard_runs() {
-        show(actionLabel = "View", keyboardPx = 300)
-        composeRule.mainClock.advanceTimeBy(11_000)
-        assertNull(hostState.currentSnackbarData)
-    }
-
-    @Test
-    fun withoutAnAction_runsOutUnderTheKeyboard() {
+    fun withoutAnAction_staysAboveAKeyboardThatOpens_andRuns() {
         show(actionLabel = null)
-        setKeyboard(300)
+        assertMovesWithTheKeyboard()
+        composeRule.mainClock.advanceTimeBy(2_000)
         assertNotNull(hostState.currentSnackbarData)
-        composeRule.mainClock.advanceTimeBy(6_000)
+        composeRule.mainClock.advanceTimeBy(2_500)
         assertNull(hostState.currentSnackbarData)
+    }
+
+    @Test
+    fun shownAboveTheKeyboard_goesDownWithIt() {
+        show(actionLabel = "View", keyboardPx = 300)
+        val above = snackbarBottom()
+        setKeyboard(0)
+        assertEquals(above + 300 - with(composeRule.density) { 20.dp.roundToPx() }, snackbarBottom(), 0.5f)
+    }
+
+    // A sheet's or a dialog's keyboard: its window has the focus.
+    @Test
+    fun aKeyboardOfAnotherWindow_leavesItWhereItIs() {
+        show(actionLabel = "View")
+        val rest = snackbarBottom()
+        isWindowFocused = false
+        setKeyboard(300)
+        assertEquals(rest, snackbarBottom(), 0.5f)
     }
 
     // As the page under it changes: the one in sight, once read, fades with the page left, and one

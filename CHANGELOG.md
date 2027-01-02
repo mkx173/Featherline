@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Importing from HRT Recorder skips injections of plain estradiol, rather than of an ester such as estradiol valerate. The app has no such medication, and its estimate counted those doses as nothing.
 - On Home, the cards of antiandrogens, SERMs, and GnRH agonists show the amount of the next dose, next to the time it is due. They used to show the amount last logged.
 - A message at the bottom of the screen stays when you switch tabs. When you open or leave another page, it stays if it has a button, such as View, or has been on screen for less than two seconds. Any page change used to close it, sometimes before it could be read. A new message replaces the one showing rather than waiting for it; one with a button gives way only to an error, after you leave its page.
+- A message at the bottom of the screen moves up above the keyboard when it opens. It used to stay behind it, where it could end unread.
 
 ### Fixed
 
