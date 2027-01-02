@@ -20,6 +20,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
+import com.mkx.hrttracker.model.medication.cutoffAt
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.PlanRevision
@@ -190,20 +191,23 @@ class MedicationGroupRepository @Inject constructor(
     ): LocalDateTime {
         val nowEpochMillis = now.toEpochMilli()
         val systemZone = ZoneId.systemDefault()
-        // On a repeated hour's second pass, that hour's end: the doses of its first pass are
-        // behind the cutoff, so a logged one doesn't block the archive and a missed one stays.
-        val nowLocal = now.toLocalDateTime(systemZone).orRepeatedHourEnd(now, systemZone)
+        val nowLocal = now.toLocalDateTime(systemZone)
         val groupRow = database.medicationGroupDao().getGroup(uuid.toString())
             ?: throw MedicationGroupNotFoundException(uuid)
         // Archived is final: archiving again would move its cutoff.
         if (groupRow.group.archivedAtEpochMillis != null) {
             throw MedicationGroupAlreadyArchivedException(uuid)
         }
+        // On a repeated hour's second pass, that hour's end: the doses of its first pass are
+        // behind the cutoff, so a logged one doesn't block the archive and a missed one stays.
+        // After a skipped hour, its first dose still to come, which goes with the plan.
+        val cutoffNow = groupRow.toMedicationGroupModel(database.resolveMedicinesForGroups(listOf(groupRow)))
+            .timeline.cutoffAt(nowLocal, now, systemZone)
         // The cutoff, the latest date and the record floor follow the plan's own day ending.
         val boundary = MedicationDayBoundary.fromSwitch(groupRow.group.dayEndsAtFourAm)
         val archiveCutoffLocal = archivedThroughDate
             ?.let { date -> medicationDayStart(date.plusDays(1), boundary) }
-            ?: nowLocal
+            ?: cutoffNow
         val archiveCutoffEpochMillis = if (archivedThroughDate != null) {
             archiveCutoffLocal.atZone(systemZone).toInstant().toEpochMilli()
         } else {
@@ -212,7 +216,7 @@ class MedicationGroupRepository @Inject constructor(
         val currentOrFuturePlannedSlotCount = database.medicationLogDao()
             .getCurrentOrFuturePlannedSlotCountForGroup(
                 groupUuid = uuid.toString(),
-                onOrAfterScheduledForIso = nowLocal.toString(),
+                onOrAfterScheduledForIso = cutoffNow.toString(),
             )
         if (currentOrFuturePlannedSlotCount > 0) {
             throw CurrentOrFuturePlannedSlotsBlockArchiveException(uuid)
@@ -310,6 +314,7 @@ class MedicationGroupRepository @Inject constructor(
                 val savedGroup = existingGroup?.toMedicationGroupModel(
                     database.resolveMedicinesForGroups(listOf(existingGroup)),
                 )
+                val changesFrom = savedGroup?.timeline?.cutoffAt(now.toLocalDateTime(), now) ?: nowLocal
                 val planWithPast = savedGroup?.takeIf { plan -> plan.keepsPast(hasRecords = doseTimes.isNotEmpty()) }
                 val loggedDoseTimes = doseTimes.filterNotNull()
                 saveRefusal(
@@ -319,15 +324,15 @@ class MedicationGroupRepository @Inject constructor(
                     medications = medications,
                     hasRecords = doseTimes.isNotEmpty(),
                     loggedDoseTimes = loggedDoseTimes,
-                    now = nowLocal,
+                    now = changesFrom,
                 )?.let { refusal -> throw MedicationGroupSaveRefusedException(groupUuid, refusal) }
                 val changedPlan = planWithPast?.takeIf { plan -> plan.isChangedBy(schedule, medications) }
-                    ?.changedBy(schedule, medications, loggedDoseTimes, nowLocal)
+                    ?.changedBy(schedule, medications, loggedDoseTimes, changesFrom)
                 val revisions = existingGroup?.revisions.orEmpty().let { stored ->
                     if (changedPlan == null) return@let stored
-                    val earlier = stored.map { it.endedBy(nowLocal) }
+                    val earlier = stored.map { it.endedBy(changesFrom) }
                     if (changedPlan.earlierRevisions.size > earlier.size) {
-                        earlier + checkNotNull(existingGroup).asRevision(until = nowLocal)
+                        earlier + checkNotNull(existingGroup).asRevision(until = changesFrom)
                     } else {
                         earlier
                     }

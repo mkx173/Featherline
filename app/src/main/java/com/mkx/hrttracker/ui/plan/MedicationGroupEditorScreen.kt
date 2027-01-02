@@ -1900,7 +1900,7 @@ internal fun buildMedicationGroupEditorUpcomingOccurrences(
     if (limit <= 0) {
         return emptyList()
     }
-    val timeline = uiState.planOnceSaved(start)?.timeline ?: uiState.toEditorSchedule(start).draftTimeline()
+    val timeline = uiState.planOnceSaved(start, clockNow, zoneId)?.timeline ?: uiState.toEditorSchedule(start).draftTimeline()
     val startInstant = start.instantAsOf(clockNow, zoneId)
     return timeline
         // Between instants, as Plan's list: from a day back (each slot bounded by the

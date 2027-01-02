@@ -225,4 +225,23 @@ internal fun LocalDateTime.orRepeatedHourEnd(clockNow: Instant, zoneId: ZoneId =
     return if (onSecondPass) transition.dateTimeBefore else this
 }
 
+/**
+ * The wall-clock time a change to this plan, or its archive, made at [now] takes over from: from it
+ * on, the doses are still ahead. [orRepeatedHourEnd], but just after the clocks went forward the
+ * time of the first dose in the skipped hour that is still to come: at 03:05 a 02:30 dose is, at
+ * 03:30. Not if a later dose has come since: no wall time has that one behind it and the 02:30 one
+ * ahead, and it silences the 02:30 one, which never rings (docs/reminders.md).
+ */
+internal fun PlanTimeline.cutoffAt(
+    now: LocalDateTime,
+    clockNow: Instant,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): LocalDateTime {
+    val wallNow = now.orRepeatedHourEnd(clockNow, zoneId)
+    val moment = now.instantAsOf(clockNow, zoneId)
+    return dosesBetween(wallNow.minusDays(1), wallNow).toList()
+        .takeLastWhile { dose -> !dose.scheduledFor.atZone(zoneId).toInstant().isBefore(moment) }
+        .firstOrNull()?.scheduledFor ?: wallNow
+}
+
 private val planDueSoonGracePeriod: Duration = Duration.ofHours(1)

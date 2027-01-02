@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Adding an archived custom analyte again with its unit in another case, such as ng/dl for ng/dL, no longer makes later backups impossible to restore. Backups that already have this problem can now be restored.
 - Opening a record to edit it no longer shows Delete growing in next to Save as the sheet slides up, such as after logging a dose. The buttons of a removed patch no longer move as its sheet opens either.
 - On Samsung phones, the time picker opened from a sheet, such as when logging a dose, is no longer as wide as the screen.
+- In the first hour after the clocks go forward, archiving a plan or changing its doses applies to a dose from the skipped hour that is still to come: at 03:05, a 02:30 dose is due at 03:30. It used to stay, and showed as missed later.
 
 ## [1.5.1] - 2026-12-29
 
