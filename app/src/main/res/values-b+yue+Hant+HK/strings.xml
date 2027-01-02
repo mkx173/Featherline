@@ -485,6 +485,7 @@
     <string name="archive_create_active_copy">封存後建立副本</string>
     <string name="duplicate_medication_group">複製為新群組</string>
     <string name="group_locked_banner">呢個群組已有相關嘅記錄</string>
+    <string name="group_locked_changed_before">呢個群組之前更改過</string>
     <string name="add">新增</string>
     <string name="group_schedule_reset_days_to_start">重設</string>
     <string name="add_medication_to_group">新增藥物</string>

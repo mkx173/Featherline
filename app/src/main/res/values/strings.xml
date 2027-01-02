@@ -511,6 +511,7 @@
     <string name="archive_create_active_copy">Create a copy after archiving</string>
     <string name="duplicate_medication_group">Duplicate as new group</string>
     <string name="group_locked_banner">This group already has related records</string>
+    <string name="group_locked_changed_before">This group has been changed before</string>
     <string name="add">Add</string>
     <string name="group_schedule_reset_days_to_start">Reset</string>
     <string name="add_medication_to_group">Add medication</string>

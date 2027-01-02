@@ -596,7 +596,7 @@ private fun MedicationGroupEditorScreenContent(
         stringResource(R.string.archive_medication_group_blocked_by_planned_slots)
     val deleteMedicationGroupFailureMessage =
         stringResource(R.string.delete_medication_group_failure)
-    val groupLockedMessage = stringResource(R.string.group_locked_banner)
+    val startLockReason = uiState.startLockReasonRes?.let { stringResource(it) }
     val scheduleOptions = remember {
         listOf(
             MedicationGroupScheduleType.DAILY,
@@ -1566,11 +1566,8 @@ private fun MedicationGroupEditorScreenContent(
                             enabled = !areFieldsRenderedLocked && !uiState.areDaysLocked,
                             shapeLocked = areFieldsRenderedLocked || uiState.areDaysLocked,
                             mergeLockedStart = uiState.isArchived || uiState.hasPast,
-                            onLockedStartClick = if (uiState.hasPast && !uiState.isArchived) {
-                                { onInfoMessage(groupLockedMessage) }
-                            } else {
-                                null
-                            },
+                            startLockReason = startLockReason,
+                            onStartLockClick = { startLockReason?.let(onInfoMessage) },
                         )
                     }
                 }

@@ -48,7 +48,9 @@ internal fun ScheduleStartEditor(
     enabled: Boolean = true,
     shapeLocked: Boolean = false,
     mergeLockedStart: Boolean = false,
-    onLockedStartClick: (() -> Unit)? = null,
+    /** Why the merged start is locked, which its lock says and a tap on it tells; null for no lock. */
+    startLockReason: String? = null,
+    onStartLockClick: () -> Unit = {},
 ) {
     // Keep the last selector state rendered so the card can animate out when the
     // start leaves no past doses — visibility, not the state's presence, drives it.
@@ -77,7 +79,8 @@ internal fun ScheduleStartEditor(
                     icon = painterResource(
                         if (showTime) R.drawable.ic_calendar_clock else R.drawable.ic_event
                     ),
-                    onLockClick = onLockedStartClick,
+                    lockReason = startLockReason,
+                    onLockClick = onStartLockClick,
                 )
             }
             if (effectiveFrom != null) {
@@ -149,7 +152,8 @@ private fun LockedStartRow(
     label: String,
     value: String,
     icon: Painter,
-    onLockClick: (() -> Unit)?,
+    lockReason: String?,
+    onLockClick: () -> Unit,
 ) {
     EditorSegmentedListItem(
         onClick = null,
@@ -169,15 +173,15 @@ private fun LockedStartRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
-        trailingContent = onLockClick?.let { onClick ->
+        trailingContent = lockReason?.let { reason ->
             {
                 CompositionLocalProvider(
                     LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
                 ) {
-                    IconButton(onClick = onClick) {
+                    IconButton(onClick = onLockClick) {
                         Icon(
                             painter = painterResource(R.drawable.ic_lock),
-                            contentDescription = stringResource(R.string.group_locked_banner),
+                            contentDescription = reason,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )

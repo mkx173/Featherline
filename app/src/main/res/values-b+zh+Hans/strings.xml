@@ -485,6 +485,7 @@
     <string name="archive_create_active_copy">归档后创建副本</string>
     <string name="duplicate_medication_group">复制为新分组</string>
     <string name="group_locked_banner">这个分组已有相关的记录</string>
+    <string name="group_locked_changed_before">这个分组之前更改过</string>
     <string name="add">添加</string>
     <string name="group_schedule_reset_days_to_start">重置</string>
     <string name="add_medication_to_group">添加药物</string>

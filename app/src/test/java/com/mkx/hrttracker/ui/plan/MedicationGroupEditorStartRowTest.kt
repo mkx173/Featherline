@@ -11,20 +11,27 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.model.medication.MedicationGroup
+import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
+import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
+import com.mkx.hrttracker.model.medication.PlanRevision
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.dateLabelFormatter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 
 /** The editor's start rows, and whether it keeps showing a new plan as one. */
 @RunWith(RobolectricTestRunner::class)
@@ -88,7 +95,8 @@ class MedicationGroupEditorStartRowTest {
                     enabled = false,
                     shapeLocked = true,
                     mergeLockedStart = true,
-                    onLockedStartClick = { lockClicks++ },
+                    startLockReason = lockMessage,
+                    onStartLockClick = { lockClicks++ },
                 )
             }
         }
@@ -108,6 +116,33 @@ class MedicationGroupEditorStartRowTest {
         composeRule.onNodeWithText(timeLabel).assertDoesNotExist()
         composeRule.onNodeWithText("Nov 8").assertExists()
         composeRule.onNodeWithText("00:00", substring = true).assertDoesNotExist()
+    }
+
+    // A change to a plan with records outlives them, and keeps the start locked.
+    @Test
+    fun theLockSaysRecordsOnlyWhileThereAreAny() {
+        val schedule = MedicationGroupSchedule(
+            type = MedicationGroupScheduleType.DAILY,
+            interval = 1,
+            since = date,
+            weeklyDaysOfWeek = emptySet(),
+            times = listOf(LocalTime.of(9, 0)),
+        )
+        val plan = MedicationGroup(
+            uuid = UUID.randomUUID(),
+            name = "Plan",
+            schedule = schedule,
+            medications = emptyList(),
+            createdAt = Instant.EPOCH,
+            updatedAt = Instant.EPOCH,
+        )
+        val changedPlan = plan.copy(earlierRevisions = listOf(PlanRevision(schedule, emptyList(), until = date.atTime(12, 0))))
+
+        val withRecords = MedicationGroupEditorUiState(savedPlan = changedPlan, relatedEntryCount = 2)
+        assertEquals(R.string.group_locked_banner, withRecords.startLockReasonRes)
+        assertEquals(R.string.group_locked_changed_before, withRecords.copy(relatedEntryCount = 0).startLockReasonRes)
+        assertNull(withRecords.copy(isArchived = true).startLockReasonRes)
+        assertNull(MedicationGroupEditorUiState(savedPlan = plan).startLockReasonRes)
     }
 
     @Test
