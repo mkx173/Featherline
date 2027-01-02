@@ -1,6 +1,8 @@
 package com.mkx.hrttracker.ui.settings
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.WindowManager
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
@@ -9,6 +11,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.IntOffset
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.unit.Dp
 import com.mkx.hrttracker.R
@@ -31,6 +35,7 @@ import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -406,106 +411,100 @@ class BackupKeyFlowBackTest {
         message.assertCountEquals(0)
     }
 
-    // Not read yet, it stays on its step through the gesture: never on both.
-    @Test
-    fun aBackGestureInTheFlow_drawsASnackbarNotReadYetOnce() {
+    // Posts "Nothing to paste" on the key page, [shownMs] ago, with the clock stopped; the setup is
+    // then the caller's to change.
+    private fun showMessageOnTheKeyPage(shownMs: Long): MutableState<BackupKeySetupUiState> {
         val appHost = SnackbarHostState()
-        var setup by mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
+        val setup = mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
         var postMessage by mutableStateOf(false)
         composeRule.setContent {
             HrtTrackerTheme(dynamicColor = false) {
                 if (postMessage) LaunchedEffect(Unit) { appHost.showOnOpenPage(DoneMessageVisuals("Nothing to paste")) }
-                Flow(setup) { setup = setup.copy(isIntroShown = true) }
+                Flow(setup.value) { setup.value = setup.value.copy(isIntroShown = true) }
             }
         }
         composeRule.waitForIdle()
-        setup = setup.copy(isIntroShown = false, isKeyShown = true)
+        setup.value = setup.value.copy(isIntroShown = false, isKeyShown = true)
         composeRule.waitForIdle()
         composeRule.mainClock.autoAdvance = false
         postMessage = true
         Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(1_000)
-        val message = composeRule.onAllNodesWithText("Nothing to paste")
-
-        backGesture(0.2f, 0.5f)
-        repeat(30) {
-            composeRule.mainClock.advanceTimeByFrame()
-            message.assertCountEquals(1)
-        }
-        composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
+        composeRule.mainClock.advanceTimeBy(shownMs)
+        composeRule.onAllNodesWithText("Nothing to paste").assertCountEquals(1)
+        return setup
     }
 
-    // Released near its end, the step before is gone sooner than the message it was read with has
-    // faded out: the step that comes doesn't show what is left of it.
-    @Test
-    fun aBackGestureReleasedNearItsEnd_leavesNothingOfAReadSnackbar() {
-        val appHost = SnackbarHostState()
-        var setup by mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
-        var postMessage by mutableStateOf(false)
-        composeRule.setContent {
-            HrtTrackerTheme(dynamicColor = false) {
-                if (postMessage) LaunchedEffect(Unit) { appHost.showOnOpenPage(DoneMessageVisuals("Nothing to paste")) }
-                Flow(setup) { setup = setup.copy(isIntroShown = true) }
-            }
-        }
-        composeRule.waitForIdle()
-        setup = setup.copy(isIntroShown = false, isKeyShown = true)
-        composeRule.waitForIdle()
-        composeRule.mainClock.autoAdvance = false
-        postMessage = true
-        Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(2_200)
-        val message = composeRule.onAllNodesWithText("Nothing to paste")
-        val keyPage = composeRule.onAllNodesWithText(context.getString(R.string.settings_backup_key_reveal_title))
-        keyPage.assertCountEquals(1)
-        message.assertCountEquals(1)
+    private val message get() = composeRule.onAllNodesWithText("Nothing to paste")
 
-        val dialog = backGesture(0.5f, 0.99f)
-        composeRule.mainClock.advanceTimeBy(100)
-        composeRule.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
-        Snapshot.sendApplyNotifications()
-        repeat(40) {
-            composeRule.mainClock.advanceTimeByFrame()
-            if (keyPage.fetchSemanticsNodes().isEmpty()) message.assertCountEquals(0)
-        }
-        keyPage.assertCountEquals(0)
+    // Just left of the message's text, on its background.
+    private fun messagePoint() = message.fetchSemanticsNodes().single().boundsInRoot
+        .let { IntOffset(it.left.toInt() - 4, it.center.y.toInt()) }
+
+    private fun colorAt(point: IntOffset): Int {
+        val view = (ShadowDialog.getLatestDialog() as ComponentDialog).window!!.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        composeRule.runOnUiThread { view.draw(Canvas(bitmap)) }
+        return bitmap.getPixel(point.x, point.y)
     }
 
-    // Not read yet as the step changes: it stays, on the step that comes once the one before has gone.
+    private fun assertInPlaceForFrames(frames: Int, point: IntOffset, color: Int) = repeat(frames) {
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals(point, messagePoint())
+        assertEquals(color, colorAt(point))
+    }
+
+    // Not read yet as the step changes: it stays where it is, in full, as the steps change under it.
     @Test
     fun aBackInTheFlow_leavesASnackbarNotReadYet() {
-        val appHost = SnackbarHostState()
-        var setup by mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
-        var postMessage by mutableStateOf(false)
-        composeRule.setContent {
-            HrtTrackerTheme(dynamicColor = false) {
-                if (postMessage) LaunchedEffect(Unit) { appHost.showOnOpenPage(DoneMessageVisuals("Nothing to paste")) }
-                Flow(setup) { setup = setup.copy(isIntroShown = true) }
-            }
-        }
-        composeRule.waitForIdle()
-        setup = setup.copy(isIntroShown = false, isKeyShown = true)
-        composeRule.waitForIdle()
-        composeRule.mainClock.autoAdvance = false
-        postMessage = true
+        val setup = showMessageOnTheKeyPage(shownMs = 1_000)
+        val point = messagePoint()
+        val color = colorAt(point)
+        setup.value = setup.value.copy(isIntroShown = true, isKeyShown = false)
+        Snapshot.sendApplyNotifications()
+        assertInPlaceForFrames(94, point, color)
+        composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
+        composeRule.onAllNodesWithText(context.getString(R.string.settings_backup_key_reveal_title)).assertCountEquals(0)
+        composeRule.mainClock.advanceTimeBy(3_500)
+        message.assertCountEquals(0)
+    }
+
+    // The same through a gesture, held as long as it is: in sight all that time, it has been read by
+    // the release, and goes.
+    @Test
+    fun aBackGestureInTheFlow_leavesASnackbarNotReadYetInSight_andItGoesOnceRead() {
+        showMessageOnTheKeyPage(shownMs = 500)
+        val point = messagePoint()
+        val color = colorAt(point)
+        val dialog = backGesture(0.2f, 0.6f)
+        assertInPlaceForFrames(110, point, color)
+        composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
+
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
         Snapshot.sendApplyNotifications()
         composeRule.mainClock.advanceTimeBy(1_000)
+        message.assertCountEquals(0)
+    }
 
-        setup = setup.copy(isIntroShown = true, isKeyShown = false)
+    // Read, it fades with its step as the gesture is drawn. Released near the end, the step is gone
+    // sooner than the host has faded the message out: nothing of it shows on the step that comes.
+    @Test
+    fun aBackGestureReleasedNearItsEnd_leavesNothingOfAReadSnackbar() {
+        showMessageOnTheKeyPage(shownMs = 2_200)
+        val point = messagePoint()
+        val color = colorAt(point)
+        val dialog = backGesture(0.5f, 0.99f)
+        composeRule.mainClock.advanceTimeBy(100)
+        assertNotEquals(color, colorAt(point))
+
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
         Snapshot.sendApplyNotifications()
-        repeat(94) {
+        val keyPage = composeRule.onAllNodesWithText(context.getString(R.string.settings_backup_key_reveal_title))
+        val colorsAfter = (1..40).mapNotNull {
             composeRule.mainClock.advanceTimeByFrame()
-            assertTrue(composeRule.onAllNodesWithText("Nothing to paste").fetchSemanticsNodes().size <= 1)
+            colorAt(point).takeIf { keyPage.fetchSemanticsNodes().isEmpty() }
         }
-        composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
-        composeRule.onAllNodesWithText("Nothing to paste").assertCountEquals(1)
-        // Closed there, it fades out there.
-        composeRule.onNodeWithContentDescription(context.getString(R.string.stock_snackbar_action_dismiss)).performClick()
-        composeRule.mainClock.advanceTimeByFrame()
-        composeRule.mainClock.advanceTimeByFrame()
-        composeRule.onAllNodesWithText("Nothing to paste").assertCountEquals(1)
-        composeRule.mainClock.advanceTimeBy(500)
-        composeRule.onAllNodesWithText("Nothing to paste").assertCountEquals(0)
+        message.assertCountEquals(0)
+        assertEquals(setOf(colorAt(point)), colorsAfter.toSet())
     }
 
     // A message posted on the flow goes to the flow window's own queue: not behind the app's snackbar

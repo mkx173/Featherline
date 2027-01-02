@@ -9,7 +9,6 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.NavigationBarDefaults
@@ -68,7 +67,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -119,7 +117,7 @@ import com.mkx.hrttracker.ui.catalog.nudge.StockTrackingNudgeViewModel
 import com.mkx.hrttracker.ui.catalog.stock.AdjustStockSheet
 import com.mkx.hrttracker.ui.components.ActionMessageVisuals
 import com.mkx.hrttracker.ui.components.DismissSnackbarOnPageChange
-import com.mkx.hrttracker.ui.components.HrtSnackbar
+import com.mkx.hrttracker.ui.components.HrtSnackbarOverPages
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
 import com.mkx.hrttracker.ui.components.LocalAppMessages
 import com.mkx.hrttracker.ui.components.LocalAppContentStartInset
@@ -138,8 +136,6 @@ import com.mkx.hrttracker.ui.components.StockNudgeVisuals
 import com.mkx.hrttracker.ui.components.UnsavedChangesDialog
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
 import com.mkx.hrttracker.ui.components.consumeTapsClosingMenus
-import com.mkx.hrttracker.ui.components.goesWithPage
-import com.mkx.hrttracker.ui.components.hasBeenInSight
 import com.mkx.hrttracker.ui.components.hazeChrome
 import com.mkx.hrttracker.ui.components.hazeNavigationSuiteColors
 import com.mkx.hrttracker.ui.components.redrawWhilePagesMove
@@ -681,20 +677,7 @@ private fun AnimatedVisibilityScope.RoutedTopChromeHazeProvider(
     content: @Composable () -> Unit,
 ) {
     val routeTopChromeHazeState = rememberChromeHazeState()
-    // The page's own fade, run and sought by its transition.
-    val pageAlpha = transition.animateFloat(
-        transitionSpec = {
-            if (pageFades.isFading) {
-                tween(
-                    durationMillis = sharedAxisXTransitionDurationMillis,
-                    easing = if (targetState == EnterExitState.PostExit) sharedAxisXExitFadeEasing else sharedAxisXEnterFadeEasing,
-                )
-            } else {
-                snap()
-            }
-        },
-        label = "pageAlpha",
-    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+    val pageAlpha = transition.animatePageAlpha { pageFades.isFading }
     DisposableEffect(pageFades, backStackEntry.id) {
         pageFades.alphas[backStackEntry.id] = pageAlpha
         onDispose { pageFades.alphas -= backStackEntry.id }
@@ -2040,7 +2023,7 @@ fun HrtTrackerNavHost(
                 pillBottom = maxOf(topLevelBottomBarHeight, snackbarRestBottom).takeIf { navigationSuiteType.isBottomBar },
                 pillShown = { topLevelPillShown },
                 page = currentBackStackEntry?.id,
-                pageAlpha = { id -> pageFades.alphas[id]?.value ?: 1f },
+                pageAlpha = { id -> pageFades.alphas[id]?.value },
             )
             UnsavedChangesDialog(hazeState = navigationChromeHazeState, state = unsavedChanges)
             optInTarget?.let { projection ->
@@ -2115,16 +2098,14 @@ internal fun BoxScope.NavHostSnackbarHost(
     // Null without the pill (side navigation).
     pillBottom: Dp?,
     pillShown: () -> Float,
-    // The page open now, and how far a page has faded in or out: a snackbar that goes with its
-    // page fades with it.
+    // As HrtSnackbarOverPages'.
     page: String? = null,
-    pageAlpha: (String?) -> Float = { 1f },
+    pageAlpha: (String?) -> Float? = { null },
 ) {
     val navigationLock = LocalNavigationLock.current
     val latestTarget by rememberUpdatedState {
         if (pillBottom == null) restBottom else lerp(restBottom, pillBottom, pillShown())
     }
-    val latestPageAlpha by rememberUpdatedState(pageAlpha)
     // Each snackbar starts where the page puts it and never drops below that: it follows the pill
     // up as Back brings it, and back down only with a predictive back that is cancelled; once the
     // pill is all the way up, that is its new floor. The one leaving, as a page change makes it,
@@ -2167,30 +2148,13 @@ internal fun BoxScope.NavHostSnackbarHost(
         // its own queue, and one under a write that holds the navigation lock, for a moment. One with
         // an action also waits out a keyboard over it; one without runs out there.
         snackbar = { snackbarData ->
-            // Its page: the one it is in sight on. One posted as the page changes takes the new one,
-            // as does one that stays through the change.
-            val ownPage = remember(snackbarData) { arrayOf(page) }
-            if (!snackbarData.goesWithPage) ownPage[0] = page
-            // Whether it fades with its page, settled as that starts to fade, so that it can't jump
-            // partway; null at rest. One in sight that stays doesn't.
-            val fades = remember(snackbarData) { arrayOf<Boolean?>(null) }
-            Box(
-                Modifier.graphicsLayer {
-                    val pageAlpha = latestPageAlpha(ownPage[0])
-                    if (pageAlpha == 1f) {
-                        fades[0] = null
-                    } else if (fades[0] == null) {
-                        fades[0] = snackbarData.goesWithPage || !snackbarData.hasBeenInSight
-                    }
-                    alpha = if (fades[0] == true) pageAlpha else 1f
-                },
-            ) {
-                HrtSnackbar(
-                    snackbarData,
-                    isHeld = navigationLock.isLocked ||
-                        (snackbarData.visuals.actionLabel != null && isUnderKeyboard),
-                )
-            }
+            HrtSnackbarOverPages(
+                snackbarData,
+                page = page,
+                pageAlpha = pageAlpha,
+                isHeld = navigationLock.isLocked ||
+                    (snackbarData.visuals.actionLabel != null && isUnderKeyboard),
+            )
         },
     )
 }

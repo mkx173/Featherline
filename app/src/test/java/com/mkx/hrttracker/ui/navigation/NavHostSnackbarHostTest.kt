@@ -13,7 +13,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -169,9 +168,16 @@ class NavHostSnackbarHostTest {
         assertEquals(0.5f, snackbarAlphaMidFade(actionLabel = null, shownMs = 3_000), 0.02f)
     }
 
-    // How opaque the snackbar is, from a pixel of its background, with its page faded to half.
-    private fun snackbarAlphaMidFade(actionLabel: String?, shownMs: Long): Float {
-        var pageAlpha by mutableFloatStateOf(1f)
+    // Its page is gone sooner than the host has faded it out: nothing of it on the page that comes.
+    @Test
+    fun oneRead_isGoneWithItsPage() {
+        assertEquals(0f, snackbarAlphaMidFade(actionLabel = null, shownMs = 3_000, isPageGone = true), 0.02f)
+    }
+
+    // How opaque the snackbar is, from a pixel of its background, with its page faded to half, or gone.
+    private fun snackbarAlphaMidFade(actionLabel: String?, shownMs: Long, isPageGone: Boolean = false): Float {
+        var pageAlpha by mutableStateOf<Float?>(1f)
+        var page by mutableStateOf("backup")
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             view = LocalView.current
@@ -182,8 +188,8 @@ class NavHostSnackbarHostTest {
                         restBottom = 20.dp,
                         pillBottom = null,
                         pillShown = { 0f },
-                        page = "backup",
-                        pageAlpha = { pageAlpha },
+                        page = page,
+                        pageAlpha = { id -> pageAlpha.takeIf { id == "backup" } },
                     )
                 }
             }
@@ -192,7 +198,8 @@ class NavHostSnackbarHostTest {
             }
         }
         composeRule.mainClock.advanceTimeBy(shownMs)
-        pageAlpha = 0.5f
+        pageAlpha = if (isPageGone) null else 0.5f
+        if (isPageGone) page = "settings"
         Snapshot.sendApplyNotifications()
         composeRule.mainClock.advanceTimeBy(100)
         val text = composeRule.onNodeWithText("Stock is low").fetchSemanticsNode().boundsInRoot

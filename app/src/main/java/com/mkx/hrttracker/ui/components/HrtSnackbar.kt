@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import kotlinx.coroutines.CoroutineStart
@@ -54,6 +56,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
@@ -235,13 +238,54 @@ private val AppMessageTurns = mutableMapOf<SnackbarVisuals, Job>()
 // The ones that stayed as the page they were in sight on was left. Main thread only.
 private val SnackbarsOfPageLeft: MutableSet<SnackbarData> = Collections.newSetFromMap(WeakHashMap())
 
-// How long each message has been in sight, kept with the message and not the composable: one posted
-// as a backup flow changes step is drawn by both, and it goes on from there. Main thread only.
+// How long each message has been in sight, kept with the message and not the composable, for the
+// pages that change under it (goesWithPage). Main thread only.
 private val SnackbarRanMs = WeakHashMap<SnackbarData, MutableLongState>()
 
 private val SnackbarIconSize = 20.dp
 
 private val SnackbarTimeBarHeight = 3.dp
+
+// The page a snackbar is on, and whether it fades with it. Plain fields: it is drawn by them, and
+// drawn again as that page's alpha changes.
+private class SnackbarPage<P>(var page: P) {
+    // Settled as the page starts to fade, so that it can't jump partway; null at rest.
+    var fades: Boolean? = null
+}
+
+/**
+ * [HrtSnackbar] over pages that change under it: one that goes with its page ([goesWithPage]) fades
+ * with it, and any other in sight stays as it is. [page] is the one open now, and [pageAlpha] how far
+ * one has faded in or out, null for one that isn't there.
+ */
+@Composable
+internal fun <P> HrtSnackbarOverPages(
+    snackbarData: SnackbarData,
+    page: P,
+    pageAlpha: (P) -> Float?,
+    isHeld: Boolean,
+) {
+    val latestPage by rememberUpdatedState(page)
+    val latestPageAlpha by rememberUpdatedState(pageAlpha)
+    // Its page: the one it is in sight on. One posted as the page changes takes the new one, as does
+    // one that stays through the change.
+    val own = remember(snackbarData) { SnackbarPage(page) }
+    if (!snackbarData.goesWithPage) own.page = page
+    Box(
+        Modifier.graphicsLayer {
+            // Gone with its page while the host still fades it out: nothing of it on the next one.
+            val ownAlpha = latestPageAlpha(own.page) ?: if (own.page == latestPage) 1f else 0f
+            if (ownAlpha == 1f) {
+                own.fades = null
+            } else if (own.fades == null) {
+                own.fades = snackbarData.goesWithPage || !snackbarData.hasBeenInSight
+            }
+            alpha = if (own.fades == true) ownAlpha else 1f
+        },
+    ) {
+        HrtSnackbar(snackbarData, isHeld = isHeld)
+    }
+}
 
 /** [isHeld]: something is over it, so its time doesn't run: the app's host, under a sheet or a dialog. */
 @Composable
