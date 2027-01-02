@@ -20,7 +20,9 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
+import com.mkx.hrttracker.model.medication.PlannedDose
 import com.mkx.hrttracker.model.medication.cutoffAt
+import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.PlanRevision
@@ -314,9 +316,9 @@ class MedicationGroupRepository @Inject constructor(
                 val savedGroup = existingGroup?.toMedicationGroupModel(
                     database.resolveMedicinesForGroups(listOf(existingGroup)),
                 )
-                val changesFrom = savedGroup?.timeline?.cutoffAt(now.toLocalDateTime(), now) ?: nowLocal
                 val planWithPast = savedGroup?.takeIf { plan -> plan.keepsPast(hasRecords = doseTimes.isNotEmpty()) }
                 val loggedDoseTimes = doseTimes.filterNotNull()
+                val changesFrom = savedGroup?.cutoffOfChange(schedule, medications, loggedDoseTimes, now.toLocalDateTime(), now) ?: nowLocal
                 saveRefusal(
                     isEditing = uuid != null,
                     saved = savedGroup,
@@ -642,6 +644,30 @@ internal fun MedicationGroup.changedBy(
     } else {
         changed.copy(earlierRevisions = plan.earlierRevisions + PlanRevision(this.schedule, this.medications, until = now))
     }
+}
+
+/**
+ * When saving [schedule] and [medications] at [now] takes over from, for [changedBy] and
+ * [saveRefusal]: [cutoffAt], but now itself if from there the change would have a dose that had
+ * come before it was made, as one at 03:00 added at 03:05, from the 02:30 dose due at 03:30 on.
+ */
+internal fun MedicationGroup.cutoffOfChange(
+    schedule: MedicationGroupScheduleInput,
+    medications: List<MedicationGroupMedicationInput>,
+    loggedDoseTimes: List<LocalDateTime>,
+    now: LocalDateTime,
+    clockNow: Instant,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): LocalDateTime {
+    val wallNow = now.orRepeatedHourEnd(clockNow, zoneId)
+    val cutoff = timeline.cutoffAt(now, clockNow, zoneId)
+    if (cutoff == wallNow) return wallNow
+    fun dosesCome(from: LocalDateTime) = changedBy(schedule, medications, loggedDoseTimes, from).timeline
+        .dosesBetween(cutoff, wallNow)
+        .map(PlannedDose::scheduledFor)
+        .filter { doseAt -> doseAt.atZone(zoneId).toInstant().isBefore(now.instantAsOf(clockNow, zoneId)) }
+        .toSet()
+    return if (dosesCome(from = wallNow).containsAll(dosesCome(from = cutoff))) cutoff else wallNow
 }
 
 /**

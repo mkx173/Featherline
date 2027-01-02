@@ -238,6 +238,20 @@ class PlanRevisionsStorageTest {
             save(moved.uuid, mapOf(moved.schedule.timeSlots.first().uuid to at(4), moved.slot(20) to at(20)), count = 1, at = at)
             assertEquals(listOf(at(4) to 1, at(20) to 1), plans.getGroup(moved.uuid)!!.dosesOn(sunday))
 
+            // A time added with it: 02:45 is still to come as well. 03:00 had come before it was added,
+            // and starts tomorrow, also once the plan is changed again.
+            suspend fun nightWith(added: LocalTime): MedicationGroup {
+                val plan = createAtNight()
+                save(plan.uuid, plan.schedule.timeSlots.associate { it.uuid to it.time } + (null to added), count = 2, at = at)
+                return plans.getGroup(plan.uuid)!!
+            }
+            assertEquals(listOf(halfPastTwo to 2, LocalTime.of(2, 45) to 2, at(20) to 2), nightWith(LocalTime.of(2, 45)).dosesOn(sunday))
+            val three = nightWith(at(3))
+            assertEquals(listOf(halfPastTwo to 1, at(20) to 2), three.dosesOn(sunday))
+            assertEquals(listOf(halfPastTwo to 2, at(3) to 2, at(20) to 2), three.dosesOn(sunday.plusDays(1)))
+            save(three.uuid, three.schedule.timeSlots.associate { it.uuid to it.time }, count = 3, at = at.plusMinutes(5))
+            assertEquals(listOf(halfPastTwo to 1, at(20) to 3), plans.getGroup(three.uuid)!!.dosesOn(sunday))
+
             // Logged ahead, it holds both off, as any dose not due yet does; from 03:31 on it is of the past.
             val logged = createAtNight()
             log(logged.uuid, sunday.atTime(halfPastTwo), logged.schedule.timeSlots.first().uuid)

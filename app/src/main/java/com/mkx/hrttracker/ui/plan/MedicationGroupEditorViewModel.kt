@@ -18,6 +18,7 @@ import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.SaveRefusal
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.changedBy
+import com.mkx.hrttracker.data.repository.cutoffOfChange
 import com.mkx.hrttracker.data.repository.keepsPast
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -2025,7 +2026,9 @@ internal fun MedicationGroupEditorUiState.planOnceSaved(
     clockNow: Instant = now.atZone(ZoneId.systemDefault()).toInstant(),
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): MedicationGroup? = savedPlan?.takeIf { hasPast && !isArchived }?.let { plan ->
-    plan.changedBy(toScheduleInput(now), medications.map { it.toInput() }, loggedDoseTimes, plan.timeline.cutoffAt(now, clockNow, zoneId))
+    val schedule = toScheduleInput(now)
+    val items = medications.map { it.toInput() }
+    plan.changedBy(schedule, items, loggedDoseTimes, plan.cutoffOfChange(schedule, items, loggedDoseTimes, now, clockNow, zoneId))
 }
 
 internal fun MedicationGroupMedicationItemUiState.toInput() = MedicationGroupMedicationInput(
