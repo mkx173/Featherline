@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -71,7 +72,7 @@ class MedicineRepositoryTest {
         mockkObject(ToastManager)
         every { ToastManager.showMessageRes(any()) } just Runs
         every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.medicineDao() } returns dao
         coEvery { homeSnapshotRepository.runHomeDataMutation<Medicine>(any()) } coAnswers {
             firstArg<suspend () -> Medicine>().invoke()
@@ -434,6 +435,20 @@ class MedicineRepositoryTest {
         val observed = repository.observeByUuid(uuid).first()
         assertEquals("New", observed?.displayName)
         assertEquals(Instant.ofEpochMilli(500), observed?.updatedAt)
+    }
+
+    @Test
+    fun observeByUuid_afterAFailedRead_readsAgain() = runTest {
+        // It ended on null, and an open medication page no longer followed the medication.
+        val uuid = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000000")
+        var reads = 0
+        every { databaseHolder.databaseFlow } returns MutableStateFlow(database)
+        every { dao.observeByUuid(uuid.toString()) } returns flow {
+            if (++reads == 1) throw IllegalStateException("simulated Room query failure")
+            emit(medicineEntity(uuid = uuid.toString()))
+        }
+
+        assertEquals(uuid, repository.observeByUuid(uuid).first()?.uuid)
     }
 
     @kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1025,18 +1040,19 @@ class MedicineRepositoryTest {
 
     // Companion to the malformed-row test above, guarding the OTHER failure surface:
     // an error from the Room flow ITSELF (not the per-row mapping) — e.g. a corrupt
-    // database or disk I/O fault surfacing the query as an exception. The terminal
-    // `.catch` must degrade that to an empty list. Without it the exception reaches
+    // database or disk I/O fault surfacing the query as an exception. It must degrade
+    // to null ("not usable"), never an empty list, and read again. Without that the exception reaches
     // the Eagerly, app-scoped stateIn collector running in appScope (a SupervisorJob
     // with no CoroutineExceptionHandler) and crashes the process instead of leaving a
     // stale/empty screen.
     @kotlinx.coroutines.ExperimentalCoroutinesApi
     @Test
-    fun observeAllActive_degradesToEmptyWhenRoomFlowErrors() = runTest {
+    fun observeAllActive_readsAgainWhenRoomFlowErrors_andNeverReadsAsEmpty() = runTest {
         every { databaseHolder.databaseFlow } returns MutableStateFlow(database)
+        var reads = 0
         every { dao.observeAllActive() } returns flow {
+            if (++reads == 1) throw IllegalStateException("simulated Room query failure")
             emit(listOf(medicineEntity()))
-            throw IllegalStateException("simulated Room query failure")
         }
 
         val freshRepository = MedicineRepository(
@@ -1053,12 +1069,12 @@ class MedicineRepositoryTest {
             freshRepository.observeAllActiveOrNull().collect { emissions += it }
         }
 
-        advanceUntilIdle()
+        // The failing Room flow must not propagate out of the app-scoped collector (which
+        // would otherwise fail this test with the uncaught IllegalStateException).
+        assertEquals(listOf<List<Medicine>?>(null), emissions)
 
-        // The failing Room flow must surface as an empty list, not propagate out of
-        // the app-scoped collector (which would otherwise fail this test with the
-        // uncaught IllegalStateException).
-        assertEquals(emptyList<Medicine>(), emissions.last())
+        advanceTimeBy(DB_READ_RETRY_DELAY_MS + 1)
+        assertEquals(1, emissions.last()?.size)
     }
 
     @kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1186,7 +1202,7 @@ class MedicineRepositoryTest {
     // observeAllActiveTracked feeds the home screen's stock warnings as an UPSTREAM
     // source of the home combine, so a raw .map(toMedicineModel) malformed-row throw
     // there would bypass the combine's per-emission guard and freeze the home screen.
-    // Deriving it from the guarded activeMedicinesFlow inherits the recovery: a
+    // Sharing the all-active list's per-row mapping inherits the recovery: a
     // transient malformed row degrades one emission and the next valid one recovers.
     @kotlinx.coroutines.ExperimentalCoroutinesApi
     @Test
@@ -1236,7 +1252,7 @@ class MedicineRepositoryTest {
         )
     }
 
-    // observeAllActiveTracked derives from the all-active flow, so per-row mapping must
+    // observeAllActiveTracked maps the same rows as the all-active flow, so per-row mapping must
     // keep a malformed UNTRACKED row from poisoning the valid tracked rows that feed
     // Home's stock warnings. A whole-list map would blank stock warnings here.
     @kotlinx.coroutines.ExperimentalCoroutinesApi

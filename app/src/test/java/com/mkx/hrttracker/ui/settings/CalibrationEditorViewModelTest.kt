@@ -7,6 +7,7 @@ import com.mkx.hrttracker.data.reportscan.BloodReportScanUnsupportedException
 import com.mkx.hrttracker.data.reportscan.BloodReportScanner
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.CalibrationEstimate
+import com.mkx.hrttracker.data.repository.DB_READ_RETRY_DELAY_MS
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.E2State
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
@@ -49,6 +50,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -56,6 +58,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -322,6 +325,22 @@ class CalibrationEditorViewModelTest {
 
         assertNull(viewModel.uiState.value.timeSinceLastEstradiolDoseMillis)
         coVerify(exactly = 0) { medicationLogRepository.getLatestEstradiolEntryOnOrBefore(any()) }
+    }
+
+    @Test
+    fun aPanelThatCannotBeRead_keepsLoading_andIsReadAgain() = runTest {
+        // The database didn't open: this read used to crash the app.
+        val panel = testBloodTestPanel(uuid = UUID.fromString("f791a95e-f0e0-495d-a1ce-0f41150eed2e"))
+        coEvery { repository.getPanel(panel.uuid) } throws IOException("database open failed") andThen panel
+
+        val editor = editorFor(panel)
+        runCurrent()
+        assertTrue(editor.uiState.value.isLoading)
+
+        advanceTimeBy(DB_READ_RETRY_DELAY_MS + 1)
+        assertFalse(editor.uiState.value.isLoading)
+        assertEquals(panel.uuid.toString(), editor.uiState.value.panelUuid)
+        editor.viewModelScope.cancel()
     }
 
     @Test

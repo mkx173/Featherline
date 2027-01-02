@@ -304,7 +304,11 @@ fun MainScreen(
                 highlightEffectsEnabled = highlightEffectsEnabled,
                 highlightFlashReady = highlightFlashReady,
                 onQuickLogDoseClick = onQuickLogDoseClick,
-                onEntryClick = onEntryClick,
+                onEntryClick = { request ->
+                    val patch = request.entryUuids.singleOrNull()
+                        ?.let { uuid -> uiState.patches.firstOrNull { it.record.uuid == uuid } }
+                    onEntryClick(request.copy(patchRemoval = patch?.laterRemoval))
+                },
                 onMedicineDetailClick = onMedicineDetailClick,
                 onDismissTimeZoneChangeNotice = viewModel::dismissTimeZoneChangeNotice,
                 onE2ChartWindowOptionSelected = viewModel::setHomeE2ChartWindowOption,

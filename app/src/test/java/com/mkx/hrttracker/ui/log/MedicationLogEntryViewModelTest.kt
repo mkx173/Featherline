@@ -18,6 +18,7 @@ import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
+import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.scheduleFulfillmentAllowedOffset
 import com.mkx.hrttracker.model.medication.testInstant
@@ -34,6 +35,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -2936,6 +2938,99 @@ class MedicationLogEntryViewModelTest {
         coVerify(exactly = 1) { medicationLogRepository.removePatchNow(patchId, patchNow, null) }
         assertTrue(viewModel.uiState.value.isSaved)
         assertEquals(R.string.patch_removed_snackbar, viewModel.uiState.value.patchMessage)
+    }
+
+    @Test
+    fun patchSheet_onASnapshotOfAPatchAlreadyRemoved_showsItRemoved() = runTest(dispatcher) {
+        // Before the database is open: it read as worn, and "Remove now" moved the removal.
+        every { medicationLogRepository.observeEntries() } returns flowOf(null)
+        val removal = patchEntry.copy(
+            uuid = UUID.fromString("5a7c0000-0000-0000-0000-000000000009"),
+            medicine = null,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            doseInstruction = DoseInstruction.Noop,
+            equivalentE2Mg = null,
+            appliedAt = patchHour(4),
+            patchWearHours = null,
+        )
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        viewModel.observePatch(patchId)
+        viewModel.initialize(
+            entryIds = listOf(patchId.toString()),
+            editSnapshot = MedicationLogEntryEditSnapshot(entries = listOf(patchEntry), patchRemoval = removal),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            PatchStatus.RemovedManually(patchHour(4), removal.uuid),
+            viewModel.patch.value?.facts?.statusAt(patchNow),
+        )
+    }
+
+    @Test
+    fun editSheet_whoseRecordCannotBeRead_failsTheHeldSave_andTheNextSaveReadsAgain() = runTest(dispatcher) {
+        // The database didn't open: this read used to crash the app.
+        coEvery { medicationLogRepository.getEntries(listOf(patchId)) } throws IOException("database open failed")
+        coEvery { medicationLogRepository.removePatchNow(any(), any(), any()) } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        viewModel.initialize(
+            entryIds = listOf(patchId.toString()),
+            editSnapshot = MedicationLogEntryEditSnapshot(entries = listOf(patchEntry)),
+        )
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        assertEquals(SaveEntryResult.FAILURE, viewModel.uiState.value.saveEntryResult)
+        assertFalse(viewModel.uiState.value.isSaving)
+        // Not loaded: what it shows may be a placeholder, so a later action waits for the record too.
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        viewModel.deleteEntry()
+        advanceUntilIdle()
+        assertEquals(DeleteEntryResult.FAILURE, viewModel.uiState.value.deleteEntryResult)
+
+        coEvery { medicationLogRepository.getEntries(listOf(patchId)) } returns listOf(patchEntry)
+        viewModel.removePatchNow()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { medicationLogRepository.removePatchNow(patchId, patchNow, null) }
+        assertTrue(viewModel.uiState.value.isSaved)
+    }
+
+    @Test
+    fun editSheet_openedAgainAfterItsRecordCouldNotBeRead_readsItAgain() = runTest(dispatcher) {
+        // As History opens it, by ID: it stayed on its loading indicator.
+        coEvery { medicationLogRepository.getEntries(listOf(patchId)) } throws
+            IOException("database open failed") andThen listOf(patchEntry)
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        viewModel.initialize(listOf(patchId.toString()))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        viewModel.initialize(listOf(patchId.toString()))
+        // While that read is under way, the same sheet keeps it.
+        viewModel.initialize(listOf(patchId.toString()))
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isLoading)
+        coVerify(exactly = 2) { medicationLogRepository.getEntries(any()) }
     }
 
     @Test

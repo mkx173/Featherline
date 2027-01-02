@@ -101,7 +101,7 @@ class HealthConnectWeightBackupTest {
         }
         val databaseHolder: DatabaseHolder = mockk {
             every { databaseFlow } returns MutableStateFlow(null)
-            every { get() } returns mockk<HrtTrackerDatabase> { every { userProfileDao() } returns dao }
+            coEvery { get() } returns mockk<HrtTrackerDatabase> { every { userProfileDao() } returns dao }
         }
         val home: HomeSnapshotRepository = mockk(relaxed = true)
         coEvery { home.runHomeDataMutation<Any?>(any()) } coAnswers { firstArg<suspend () -> Any?>().invoke() }

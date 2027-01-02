@@ -38,23 +38,30 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -114,7 +121,7 @@ class HomeRepositoryTest {
             medicationKey = MedicationKey.SPIRONOLACTONE,
         )
 
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.homeDao() } returns homeDao
         every { database.medicineDao() } returns medicineDao
         coEvery { medicineDao.getByUuids(any()) } returns medicineEntities()
@@ -194,7 +201,7 @@ class HomeRepositoryTest {
             .toInstant()
             .toEpochMilli()
 
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.homeDao() } returns homeDao
         every { database.medicineDao() } returns medicineDao
         coEvery { medicineDao.getByUuids(any()) } returns emptyList()
@@ -294,7 +301,7 @@ class HomeRepositoryTest {
             }
         }
 
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.homeDao() } returns homeDao
         every { database.medicineDao() } returns medicineDao
         every { medicineDao.observeMedicineChangeVersion() } returns medicineVersion
@@ -461,7 +468,7 @@ class HomeRepositoryTest {
         assertEquals(pkEntry.uuid, inputs.latestEstradiolEntry?.uuid.toString())
         assertEquals(BloodUnitKey.NG_DL, inputs.settings.homeE2DisplayUnit)
 
-        verify(exactly = 0) { databaseHolder.get() }
+        coVerify(exactly = 0) { databaseHolder.get() }
         coVerify(exactly = 0) { databaseHolder.awaitOpen() }
     }
 
@@ -598,7 +605,7 @@ class HomeRepositoryTest {
                 scheduledFor = null,
             )
 
-            every { databaseHolder.get() } returns database
+            coEvery { databaseHolder.get() } returns database
             every { database.homeDao() } returns homeDao
             every { database.medicineDao() } returns medicineDao
             coEvery { medicineDao.getByUuids(any()) } returns medicineEntities()
@@ -641,7 +648,7 @@ class HomeRepositoryTest {
     // differently never changes, so it held the splash screen for good.
     @Test
     fun observeHomeStartupInputs_loadsMedicinesWhoseStoredKeyDiffers() = runTest {
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.homeDao() } returns homeDao
         every { database.medicineDao() } returns medicineDao
         coEvery { medicineDao.getByUuids(any()) } returns
@@ -692,7 +699,7 @@ class HomeRepositoryTest {
             state = MedicineStockState.OUT,
         )
 
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.homeDao() } returns homeDao
         every { database.medicineDao() } returns medicineDao
         coEvery { medicineDao.getByUuids(any()) } returns emptyList()
@@ -745,7 +752,7 @@ class HomeRepositoryTest {
         val settings = SettingsState(homeE2DisplayUnit = BloodUnitKey.PG_ML)
         val hero = heroTrackedDate()
 
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.homeDao() } returns homeDao
         every { database.medicineDao() } returns medicineDao
         coEvery { medicineDao.getByUuids(any()) } returns emptyList()
@@ -790,7 +797,7 @@ class HomeRepositoryTest {
         pinnedDates.emit(listOf(hero))
         var projectionCalls = 0
 
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.homeDao() } returns homeDao
         every { database.medicineDao() } returns medicineDao
         coEvery { medicineDao.getByUuids(any()) } returns emptyList()
@@ -883,7 +890,7 @@ class HomeRepositoryTest {
             val nowInstant = now.atZone(zoneId).toInstant()
             val laterInstant = later.atZone(zoneId).toInstant()
 
-            every { databaseHolder.get() } returns database
+            coEvery { databaseHolder.get() } returns database
             every { database.homeDao() } returns homeDao
             every { database.medicineDao() } returns medicineDao
             coEvery { medicineDao.getByUuids(any()) } returns emptyList()
@@ -1085,7 +1092,7 @@ class HomeRepositoryTest {
         snapshotRecords.tryEmit(null)
         roomSnapshotRecords.tryEmit(null)
 
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.homeDao() } returns homeDao
         every { database.medicineDao() } returns medicineDao
         coEvery { medicineDao.getByUuids(any()) } returns medicineEntities()
@@ -1146,6 +1153,143 @@ class HomeRepositoryTest {
         assertEquals(false, emittedSources.contains(HomeInputSource.SNAPSHOT))
         collectJob.cancel()
     }
+
+    @Test
+    fun observeHomeInputs_whenTheDatabaseDoesNotOpen_keepsTheSnapshot_thenTakesRoomOnceItDoes() = runTest {
+        // It took Home from the cached plans to none, until the app was restarted.
+        stubAnEmptyRoomThatOpensOnTheSecondAttempt()
+        val now = LocalDateTime.of(2026, 5, 6, 10, 15)
+        val zoneId = ZoneId.systemDefault()
+        val snapshot = HomeCacheState(
+            0L,
+            HomeSnapshotRecord(
+                schemaVersion = HOME_SNAPSHOT_SCHEMA_VERSION,
+                generatedAtEpochMillis = now.atZone(zoneId).toInstant().toEpochMilli(),
+                anchorDateEpochDay = now.toLocalDate().toEpochDay(),
+                zoneId = zoneId.id,
+                activeGroups = emptyList(),
+                scheduleEntries = emptyList(),
+                antiandrogenHistoryEntries = emptyList(),
+                homeAnchor = heroTrackedDate(),
+            ),
+            e2Inputs = null,
+        )
+        every { homeSnapshotRepository.currentCache } returns flowOf(snapshot)
+        coEvery { homeSnapshotRepository.currentState() } returns snapshot
+        every { homeSnapshotRepository.scheduleEntriesForHome(any(), any(), any()) } returns emptyList()
+
+        val inputs = homeInputsUntilRoom(now, zoneId)
+
+        assertEquals(listOf(HomeInputSource.SNAPSHOT, HomeInputSource.ROOM), inputs.map(HomeInputs::source))
+        assertEquals(heroTrackedDate(), inputs.first().homeAnchor)
+    }
+
+    @Test
+    fun observeHomeInputs_whenTheDatabaseDoesNotOpen_andThereIsNoSnapshot_opensEmpty() = runTest {
+        // Nothing else would end the splash, or close the app on a lost key.
+        stubAnEmptyRoomThatOpensOnTheSecondAttempt()
+        every { homeSnapshotRepository.currentCache } returns flowOf(null)
+        coEvery { homeSnapshotRepository.currentState() } returns null
+
+        val inputs = homeInputsUntilRoom(LocalDateTime.of(2026, 5, 6, 10, 15), ZoneId.systemDefault())
+
+        // Not as Room's: its empty warnings would clear the acknowledged ones.
+        assertEquals(listOf(HomeInputSource.SNAPSHOT, HomeInputSource.ROOM), inputs.map(HomeInputs::source))
+    }
+
+    @Test
+    fun observeHomeInputs_whenThePinnedDateOrTheStockOrTheMedicationsNeverRead_andThereIsNoSnapshot_opensEmpty() = runTest {
+        // Their repositories read again on their own, Home never heard of it, and the splash stayed.
+        stubAnEmptyRoomThatOpensOnTheSecondAttempt()
+        coEvery { databaseHolder.get() } returns database
+        every { databaseHolder.databaseFlow } returns MutableStateFlow(database)
+        every { homeSnapshotRepository.currentCache } returns flowOf(null)
+        coEvery { homeSnapshotRepository.currentState() } returns null
+        val broken = flow<Nothing> { throw IOException("database disk image is malformed") }
+        every { database.journalDao() } returns mockk {
+            every { observeTrackedDates() } returns flowOf(emptyList())
+            every { observeNotes() } returns flowOf(emptyList())
+            every { observePinnedTrackedDates() } returns broken
+        }
+        every { database.medicationLogDao() } returns mockk {
+            every { observeEntries() } returns flowOf(emptyList())
+            every { observeScheduledEntriesInWindow(any(), any()) } returns broken
+        }
+        val journal = JournalRepository(
+            databaseHolder = databaseHolder,
+            clock = Clock.systemUTC(),
+            homeSnapshotRepository = homeSnapshotRepository,
+            anchorSnapshotStore = mockk(relaxed = true),
+            appScope = backgroundScope,
+            diagnosticsLogger = mockk(relaxed = true),
+        )
+        val log = MedicationLogRepository(
+            databaseHolder = databaseHolder,
+            homeSnapshotRepository = homeSnapshotRepository,
+            stockMutator = mockk(),
+            appScope = backgroundScope,
+        )
+
+        every { medicineDao.observeAllActive() } returns broken
+        val medicines = MedicineRepository(
+            databaseHolder = databaseHolder,
+            homeSnapshotRepository = homeSnapshotRepository,
+            stockMutator = mockk(),
+            appScope = backgroundScope,
+        )
+
+        for ((name, home) in mapOf(
+            "pinned date" to homeRepository(journalRepository = journal),
+            "stock window" to homeRepository(medicationLogRepository = log),
+            "medications" to homeRepository(medicineRepository = medicines),
+        )) {
+            val now = LocalDateTime.of(2026, 5, 6, 10, 15)
+            // Real time: Room is read on Dispatchers.IO.
+            val opened = withContext(Dispatchers.Default) {
+                withTimeoutOrNull(3_000) {
+                    home.observeHomeInputs(now.toLocalDate(), MutableStateFlow(now), ZoneId.systemDefault()).first()
+                }
+            }
+            assertEquals(name, HomeInputSource.SNAPSHOT, opened?.source)
+        }
+    }
+
+    private fun stubAnEmptyRoomThatOpensOnTheSecondAttempt() {
+        val settings = SettingsState()
+        coEvery { databaseHolder.get() } throws IOException("database open failed") andThen database
+        every { database.homeDao() } returns homeDao
+        every { database.medicineDao() } returns medicineDao
+        coEvery { medicineDao.getByUuids(any()) } returns emptyList()
+        every { homeDao.observeActiveGroups() } returns flowOf(emptyList())
+        every { homeDao.observeScheduleEntries(any(), any(), any(), any()) } returns flowOf(emptyList())
+        every { homeDao.observeLatestAntiandrogenEntriesOnOrBefore(any()) } returns flowOf(emptyList())
+        every { homeDao.observeLatestEstradiolEntryOnOrBefore(any()) } returns flowOf(null)
+        every { homeDao.observeLatestTestosteroneEntryOnOrBefore(any()) } returns flowOf(null)
+        every { settingsRepository.settingsState } returns MutableStateFlow(settings)
+        every { settingsRepository.homeE2ChartWindowOptionFlow } returns MutableStateFlow(settings.homeE2ChartWindowOption)
+    }
+
+    private fun homeRepository(
+        medicineRepository: MedicineRepository = this.medicineRepository,
+        journalRepository: JournalRepository = this.journalRepository,
+        medicationLogRepository: MedicationLogRepository = this.medicationLogRepository,
+    ) = HomeRepository(
+        databaseHolder = databaseHolder,
+        settingsRepository = settingsRepository,
+        homeSnapshotRepository = homeSnapshotRepository,
+        medicineStockRepository = medicineStockRepository,
+        medicineRepository = medicineRepository,
+        medicationLogRepository = medicationLogRepository,
+        journalRepository = journalRepository,
+    )
+
+    private suspend fun homeInputsUntilRoom(now: LocalDateTime, zoneId: ZoneId): List<HomeInputs> = homeRepository()
+        .observeHomeInputs(now.toLocalDate(), MutableStateFlow(now), zoneId)
+        .transformWhile { inputs ->
+            emit(inputs)
+            inputs.source != HomeInputSource.ROOM
+        }
+        .toList()
 
     private fun heroTrackedDate(): TrackedDate {
         return TrackedDate(

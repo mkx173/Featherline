@@ -530,11 +530,12 @@ class MainViewModel @Inject constructor(
                 cards.takeIf { it.isNotEmpty() }
                     ?.let { MainMedicationCategorySection(category = category, cards = it) }
             },
-            // Pruned at the build; the card reads the status at the time it shows.
+            // Pruned here; the card reads the status at the time it shows.
             patchCardItems = inputs.patches.shownFrom(clockNow) { patch -> patch }.map { patch ->
                 val group = allGroups.firstOrNull { group -> group.uuid == patch.record.sourceGroupUuid }
                 MainPatchCardItem(patch = patch, groupName = group?.name, groupColorKey = group?.colorKey)
             },
+            patches = inputs.patches,
             todaySection = doseSections.today,
             lastNightSection = doseSections.lastNight,
             comingUpSection = doseSections.comingUp,

@@ -30,8 +30,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.SheetValue
@@ -48,6 +50,8 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.mkx.hrttracker.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Non-text focus anchor for the current editor sheet, used to dismiss the IME.
@@ -113,6 +117,32 @@ internal fun Modifier.ownImePadding(): Modifier = composed {
     val imeBottom = ownImeBottom()
     padding(bottom = with(LocalDensity.current) { imeBottom.toDp() })
         .consumeWindowInsets(WindowInsets(bottom = imeBottom))
+}
+
+/**
+ * A write a sheet waits for: [isSaving], for [HrtSheetScaffold], from the tap until it is over, so
+ * one made before the database is open holds the sheet still until it is. The sheet closes once the
+ * write went through. One that failed leaves it as it was, and whoever wrote says so.
+ */
+@Stable
+internal class SheetSave(private val scope: CoroutineScope, private val close: () -> Unit) {
+    var isSaving by mutableStateOf(false)
+        private set
+
+    /** [write] returns whether it went through. Nothing while one is under way. */
+    fun run(write: suspend () -> Boolean) {
+        if (isSaving) return
+        isSaving = true
+        // Still saving as it closes, so nothing in the closing sheet can be tapped again.
+        scope.launch { if (write()) close() else isSaving = false }
+    }
+}
+
+@Composable
+internal fun rememberSheetSave(close: () -> Unit): SheetSave {
+    val scope = rememberCoroutineScope()
+    val currentClose by rememberUpdatedState(close)
+    return remember(scope) { SheetSave(scope) { currentClose() } }
 }
 
 /**

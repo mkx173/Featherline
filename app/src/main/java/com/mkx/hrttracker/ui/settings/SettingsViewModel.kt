@@ -41,8 +41,11 @@ import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -172,10 +175,9 @@ class SettingsViewModel @Inject constructor(
     val isWeightSyncing: StateFlow<Boolean> = weightSyncCoordinator.isSyncing
     val healthConnectReadingProblem: StateFlow<ReadingProblem?> = weightSyncCoordinator.readingProblem
 
-    fun setWeight(value: Double, unit: WeightUnit) {
-        launchWeightMutation {
-            userProfileRepository.setWeight(value, unit)
-        }
+    /** As [clearWeight], whether it went through. */
+    fun setWeight(value: Double, unit: WeightUnit) = launchWeightMutation {
+        userProfileRepository.setWeight(value, unit)
     }
 
     /** The unit switch with sync on; the sync rewrites it from Health Connect's value. */
@@ -186,10 +188,8 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun clearWeight() {
-        launchWeightMutation {
-            userProfileRepository.clearWeight()
-        }
+    fun clearWeight() = launchWeightMutation {
+        userProfileRepository.clearWeight()
     }
 
     /** Called once READ weight is granted. */
@@ -212,16 +212,18 @@ class SettingsViewModel @Inject constructor(
         healthConnectCapabilityReconciler.requestReconcile("weight_sync_now", sync = true)
     }
 
-    private fun launchWeightMutation(block: suspend () -> Unit) {
-        if (isWeightMutationInProgress.value) return
+    private fun launchWeightMutation(block: suspend () -> Unit): Deferred<Boolean> {
+        if (isWeightMutationInProgress.value) return CompletableDeferred(false)
         isWeightMutationInProgress.value = true
-        viewModelScope.launch {
+        return viewModelScope.async {
             try {
                 block()
+                true
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 weightEvents.tryEmit(WeightMutationEvent.Failure(error))
+                false
             } finally {
                 isWeightMutationInProgress.value = false
             }
@@ -238,27 +240,38 @@ class SettingsViewModel @Inject constructor(
      * The switch as Home shows a logged dose: the updating indicator, and the
      * rows on the state before it, until the new mode's estimate has landed
      * and no sooner than [UPDATING_MIN_HOLD_MILLIS], so the mode and the
-     * calibration status change together as the indicator leaves.
+     * calibration status change together as the indicator leaves. It waits for
+     * the database first, which that estimate is read from, and its result,
+     * whether the mode was switched, is there before the estimate.
      */
-    fun setHrtMode(mode: HrtMode) {
-        val shown = uiState.value
-        if (shown.isUpdating || mode == shown.settingsState.hrtMode) return
-        modeBeforeSwitch.value = HeldMode(shown.settingsState.hrtMode, shown.calibrationAdjusted)
+    fun setHrtMode(mode: HrtMode): Deferred<Boolean> {
+        val switched = CompletableDeferred<Boolean>()
         launchSettingsMutation {
-            val minHold = viewModelScope.launch { delay(UPDATING_MIN_HOLD_MILLIS) }
             try {
-                homeRepository.setHrtMode(mode)
-                // ponytail: a fixed limit, for a run that fails or an estimate nothing
-                // derives; the worker's give-up signal if the limit shows on a device.
-                withTimeoutOrNull(MODE_SWITCH_MAX_HOLD_MILLIS) {
-                    e2EstimateRepository.latestHome.first { estimate -> estimate?.hormone == mode.primaryHormone }
+                homeRepository.awaitDatabase()
+                val shown = uiState.value
+                if (shown.isUpdating || mode == shown.settingsState.hrtMode) return@launchSettingsMutation
+                modeBeforeSwitch.value = HeldMode(shown.settingsState.hrtMode, shown.calibrationAdjusted)
+                val minHold = viewModelScope.launch { delay(UPDATING_MIN_HOLD_MILLIS) }
+                try {
+                    homeRepository.setHrtMode(mode)
+                    switched.complete(true)
+                    // ponytail: a fixed limit, for a run that fails or an estimate nothing
+                    // derives; the worker's give-up signal if the limit shows on a device.
+                    withTimeoutOrNull(MODE_SWITCH_MAX_HOLD_MILLIS) {
+                        e2EstimateRepository.latestHome.first { estimate -> estimate?.hormone == mode.primaryHormone }
+                    }
+                    minHold.join()
+                } finally {
+                    minHold.cancel()
+                    modeBeforeSwitch.value = null
                 }
-                minHold.join()
             } finally {
-                minHold.cancel()
-                modeBeforeSwitch.value = null
+                // Unless it was switched.
+                switched.complete(false)
             }
         }
+        return switched
     }
 
     fun setAdaptiveColorEnabled(enabled: Boolean) {

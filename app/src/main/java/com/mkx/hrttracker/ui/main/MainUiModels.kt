@@ -92,6 +92,8 @@ data class MainUiState(
     val antiandrogenGroupSections: List<MainMedicationCategorySection> = emptyList(),
     /** The Patch card's patches; it reads which are on, and their status, at [now] (see onCardAt). */
     val patchCardItems: List<MainPatchCardItem> = emptyList(),
+    /** Every patch with a dose row, at least: the sheet the row opens shows whether its patch is still on. */
+    val patches: List<PatchFacts> = emptyList(),
     val todaySection: MainTodaySectionUiState = MainTodaySectionUiState(
         date = now.toLocalDate()
     ),
@@ -309,6 +311,8 @@ data class MainQuickLogDoseRequest(
 data class MainEditEntryRequest(
     val entryUuids: Set<UUID>,
     val snapshotEntries: List<MedicationLogEntry> = emptyList(),
+    /** The "Remove patch" record that ends the one patch in [snapshotEntries], if any. */
+    val patchRemoval: MedicationLogEntry? = null,
     val sourceGroupName: String? = null,
     val sourceGroupColorKey: MedicationGroupColorKey? = null,
     val sourceGroupIsArchived: Boolean = false,

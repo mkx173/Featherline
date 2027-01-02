@@ -71,6 +71,7 @@ import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
+import com.mkx.hrttracker.ui.components.rememberSheetSave
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
 import com.mkx.hrttracker.util.dateLabelFormatter
@@ -88,13 +89,15 @@ fun AddDateSheet(
     anchor: AnchorRowUiState?,
     initiallyPinned: Boolean,
     onDismissRequest: () -> Unit,
-    onConfirm: (name: String, icon: String, date: LocalDate, paletteKey: String?, pinned: Boolean) -> Unit,
+    /** As [onDelete], returns whether it went through: the sheet closes on it. */
+    onConfirm: suspend (name: String, icon: String, date: LocalDate, paletteKey: String?, pinned: Boolean) -> Boolean,
     modifier: Modifier = Modifier,
-    onDelete: (() -> Unit)? = null,
+    onDelete: (suspend () -> Boolean)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val closeSheet = { hideBottomSheet(scope, sheetState, onDismissRequest) }
+    val save = rememberSheetSave(closeSheet)
 
     var name by remember(anchor) { mutableStateOf(anchor?.name.orEmpty()) }
     var selectedIcon by remember(anchor) { mutableStateOf(anchor?.icon ?: AnchorIcon.EVENT) }
@@ -102,9 +105,6 @@ fun AddDateSheet(
     var selectedPalette by remember(anchor) { mutableStateOf(anchor?.palette) }
     var pinned by remember(anchor) { mutableStateOf(initiallyPinned) }
     var isDeleteConfirmationVisible by remember { mutableStateOf(false) }
-    // Set on the first Save and read at click time, so a Save that TalkBack or a keyboard
-    // activates again while the sheet hides adds nothing.
-    var isConfirmed by remember { mutableStateOf(false) }
 
     val trimmedName = name.trim()
     // Date always has a value (defaults to today), so name is the only gate.
@@ -120,8 +120,7 @@ fun AddDateSheet(
                     modifier = Modifier.testTag(AddDateDeleteConfirmButtonTestTag),
                     onClick = {
                         isDeleteConfirmationVisible = false
-                        onDelete()
-                        closeSheet()
+                        save.run(onDelete)
                     },
                 ) {
                     Text(
@@ -152,15 +151,15 @@ fun AddDateSheet(
         onDismissRequest = onDismissRequest,
         onCloseClick = closeSheet,
         fillAvailableHeight = false,
-        isSaving = isConfirmed,
+        isSaving = save.isSaving,
         confirmEnabled = canConfirm,
         destructiveButtonText = onDelete?.let { stringResource(R.string.journal_delete_date) },
         onDestructiveAction = onDelete?.let { { isDeleteConfirmationVisible = true } },
         onConfirm = {
-            if (canConfirm && !isConfirmed) {
-                isConfirmed = true
-                onConfirm(trimmedName, selectedIcon.storageKey, selectedDate, selectedPalette?.name, pinned)
-                closeSheet()
+            if (canConfirm) {
+                save.run {
+                    onConfirm(trimmedName, selectedIcon.storageKey, selectedDate, selectedPalette?.name, pinned)
+                }
             }
         },
     ) {

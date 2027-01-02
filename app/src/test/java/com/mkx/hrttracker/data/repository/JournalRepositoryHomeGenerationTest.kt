@@ -79,7 +79,7 @@ class JournalRepositoryHomeGenerationTest {
         )
             .allowMainThreadQueries()
             .build()
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { databaseHolder.databaseFlow } returns MutableStateFlow(database)
         // The process dies before any run lands: none rewrites the snapshot.
         coEvery { databaseHolder.awaitOpen() } coAnswers { awaitCancellation() }

@@ -1185,31 +1185,41 @@ class HomeSnapshotRepositoryTest {
         assertTrue(room.pkReads.all { bounds -> bounds.first == estradiolStart })
     }
 
+    // Without it, the sheet its row opens before the database is ready reads as worn.
+    @Test
+    fun aRemovedPatchWithADoseRow_isInTheSnapshotWithItsRemoval() = runTest {
+        storedSnapshot = null
+        val medicineUuid = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000009")
+        fun at(daysAgo: Long, hour: Int) = now.toLocalDate().minusDays(daysAgo).atTime(hour, 0)
+        val patch = patchOn(UUID(9L, 1L), medicineUuid, at(daysAgo = 0L, hour = 1))
+        val removal = patchOff(UUID(9L, 2L), at(daysAgo = 0L, hour = 2))
+        room = RoomData(
+            patchEntries = listOf(
+                patch,
+                removal,
+                // Removed too, with no row.
+                patchOn(UUID(9L, 3L), medicineUuid, at(daysAgo = 40L, hour = 1)),
+                patchOff(UUID(9L, 4L), at(daysAgo = 39L, hour = 1)),
+            ),
+            medicines = listOf(testosteronePatchMedicine(medicineUuid)),
+        )
+        coEvery { homeDao.getScheduleEntries(any(), any(), any(), any()) } returns listOf(patch, removal)
+
+        repository().rebuildNow()
+
+        assertEquals(
+            listOf(UUID(9L, 1L) to UUID(9L, 2L)),
+            writtenSnapshots.last().patches.map { it.record.uuid to it.laterRemoval?.uuid },
+        )
+    }
+
     @Test
     fun aPatchFromBeforeTheDoseWindow_deliversNothingIntoIt() = runTest {
         hrtModeState.value = HrtMode.MASCULINIZING
         val medicineUuid = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000008")
-        val preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(4000.0))
         // The only dose, 902 days before today's result: outside its 900-day window.
-        val appliedAt = now.toLocalDate().minusDays(902).atTime(8, 0)
-        val patch = medicationLogEntryEntity(UUID(7L, 1L), medicineUuid, appliedAt).copy(
-            category = MedicationCategory.TESTOSTERONE.name,
-            applicationType = MedicationApplicationType.PATCH_ON.name,
-            doseInstructionKind = DoseInstructionKind.WHOLE_UNIT.name,
-            tabletFractionNumerator = null,
-            tabletFractionDenominator = null,
-            equivalentE2Mg = null,
-        )
-        fun removal(daysAgo: Long) = patch.copy(
-            uuid = UUID(7L, 2L).toString(),
-            category = MedicationCategory.ESTRADIOL.name,
-            medicineUuid = null,
-            applicationType = MedicationApplicationType.PATCH_OFF.name,
-            doseInstructionKind = DoseInstructionKind.NOOP.name,
-            appliedAtEpochMillis = now.toLocalDate().minusDays(daysAgo).atTime(8, 0)
-                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-            scheduledForIso = null,
-        )
+        val patch = patchOn(UUID(7L, 1L), medicineUuid, now.toLocalDate().minusDays(902).atTime(8, 0))
+        fun removal(daysAgo: Long) = patchOff(UUID(7L, 2L), now.toLocalDate().minusDays(daysAgo).atTime(8, 0))
         // Never removed, removed just before the window's start, and just after it.
         for (removedDaysAgo in listOf(null, 901L, 899L)) {
             storedInputs = null
@@ -1217,16 +1227,7 @@ class HomeSnapshotRepositoryTest {
                 testosteroneDoses = listOf(patch),
                 patchEntries = listOfNotNull(patch, removedDaysAgo?.let(::removal)),
                 panels = listOf(labPanel(UUID(0L, 1L), now.toLocalDate().atTime(9, 0), 600.0, BloodAnalyteKey.T)),
-                medicines = listOf(
-                    medicineEntity(uuid = medicineUuid, displayName = "TP").copy(
-                        medicationKey = MedicationKey.TESTOSTERONE_PATCH.name,
-                        category = MedicationCategory.TESTOSTERONE.name,
-                        preparationType = "PATCH",
-                        strengthMgPerTablet = null,
-                        patchReleaseRateMcgPerDay = 4000.0,
-                        identityKey = MedicineIdentityKey.catalog(MedicationKey.TESTOSTERONE_PATCH, preparation, "TP"),
-                    ),
-                ),
+                medicines = listOf(testosteronePatchMedicine(medicineUuid)),
             )
             val solved = mutableListOf<PkCalibrationInput>()
             mockkObject(PkCalibrationEngine)
@@ -1918,6 +1919,37 @@ class HomeSnapshotRepositoryTest {
             trackingEnabled = trackingEnabled,
             stockUnitsRemaining = stockUnitsRemaining,
             stockUnitsLastTotal = stockUnitsLastTotal,
+        )
+    }
+
+    private fun patchOn(uuid: UUID, medicineUuid: UUID, appliedAt: LocalDateTime) =
+        medicationLogEntryEntity(uuid, medicineUuid, appliedAt).copy(
+            category = MedicationCategory.TESTOSTERONE.name,
+            applicationType = MedicationApplicationType.PATCH_ON.name,
+            doseInstructionKind = DoseInstructionKind.WHOLE_UNIT.name,
+            tabletFractionNumerator = null,
+            tabletFractionDenominator = null,
+            equivalentE2Mg = null,
+        )
+
+    private fun patchOff(uuid: UUID, appliedAt: LocalDateTime) =
+        patchOn(uuid, medicineUuid = UUID(0L, 0L), appliedAt).copy(
+            category = MedicationCategory.ESTRADIOL.name,
+            medicineUuid = null,
+            applicationType = MedicationApplicationType.PATCH_OFF.name,
+            doseInstructionKind = DoseInstructionKind.NOOP.name,
+            scheduledForIso = null,
+        )
+
+    private fun testosteronePatchMedicine(uuid: UUID): MedicineEntity {
+        val preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(4000.0))
+        return medicineEntity(uuid = uuid, displayName = "TP").copy(
+            medicationKey = MedicationKey.TESTOSTERONE_PATCH.name,
+            category = MedicationCategory.TESTOSTERONE.name,
+            preparationType = "PATCH",
+            strengthMgPerTablet = null,
+            patchReleaseRateMcgPerDay = 4000.0,
+            identityKey = MedicineIdentityKey.catalog(MedicationKey.TESTOSTERONE_PATCH, preparation, "TP"),
         )
     }
 

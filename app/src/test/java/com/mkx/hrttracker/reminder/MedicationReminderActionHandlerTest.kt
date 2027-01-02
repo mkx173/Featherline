@@ -36,6 +36,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -152,6 +153,36 @@ class MedicationReminderActionHandlerTest {
                 }
             )
         }
+    }
+
+    @Test
+    fun logNow_whoseAlarmsCannotBeUpdatedAfterTheSave_isStillLogged() = runTest {
+        // "Unable to save record" used to follow "Logged".
+        val scheduledAt = LocalDateTime.of(2026, 4, 20, 9, 0)
+        val group = medicationGroup(
+            uuid = UUID.fromString("1927d898-8a25-4120-8d28-067b17860e58"),
+            name = "Estradiol",
+            time = LocalTime.of(9, 0),
+            medicationKey = MedicationKey.ESTRADIOL,
+            medicationCount = 1,
+        )
+        val saved = slot<Collection<MedicationLogEntryInput>>()
+        coEvery { groupRepository.getGroup(group.uuid) } returns group
+        coEvery { logRepository.getScheduledGroupEntriesSince(scheduledAt) } returns emptyList()
+        coEvery { logRepository.saveNewEntries(capture(saved)) } coAnswers { saved.captured.toList() }
+        coEvery { reminderScheduler.rescheduleGroup(group.uuid, any()) } throws IOException("disk full")
+
+        // Returns: a caller shows the failure toast when it throws.
+        actionHandler.logNow(listOf(group.toReminderSlot(scheduledAt)), null, "tag", testInstant(scheduledAt))
+
+        assertEquals(1, saved.captured.size)
+        verify(exactly = 1) { notificationManager.showDoseReminderLoggedToast(1) }
+
+        val record = patchRecord()
+        coEvery { logRepository.confirmPatchRemoval(record.uuid, any(), null, true) } returns Unit
+        coEvery { reminderScheduler.reschedulePatchRemovals() } throws IOException("disk full")
+        actionHandler.confirmPatchRemoval(record.uuid, testInstant(scheduledAt))
+        verify(exactly = 1) { notificationManager.showPatchRemovalConfirmedToast() }
     }
 
     @Test

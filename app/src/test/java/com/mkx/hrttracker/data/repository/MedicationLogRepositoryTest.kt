@@ -23,6 +23,8 @@ import io.mockk.slot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -33,6 +35,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -51,7 +54,7 @@ class MedicationLogRepositoryTest {
     @Before
     fun setUp() {
         every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.medicationLogDao() } returns dao
         every { database.medicineDao() } returns medicineDao
         coEvery { homeSnapshotRepository.runHomeDataMutation<Unit>(any()) } coAnswers {
@@ -636,13 +639,26 @@ class MedicationLogRepositoryTest {
         )
     }
 
+    @Test
+    fun observeScheduledEntriesInWindow_aFailedReadThrows_andNeverReadsAsEmpty() = runTest {
+        // An empty list stayed for good: Home warned of stock that wasn't low.
+        val repository = repositoryWithObservedEntries(emptyList(), emptyList(), backgroundScope)
+        every { dao.observeScheduledEntriesInWindow(any(), any()) } returns flow { throw IOException("disk I/O error") }
+
+        val read = runCatching {
+            repository.observeScheduledEntriesInWindow("2026-05-05T00:00", "2026-08-04T23:59:59").first()
+        }
+
+        assertTrue("$read", read.exceptionOrNull() is IOException)
+    }
+
     private fun repositoryWithObservedEntries(
         entries: List<MedicationLogEntryEntity>,
         medicineEntities: List<MedicineEntity>,
         appScope: CoroutineScope,
     ): MedicationLogRepository {
         every { databaseHolder.databaseFlow } returns MutableStateFlow<HrtTrackerDatabase?>(database)
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.medicationLogDao() } returns dao
         every { database.medicineDao() } returns medicineDao
         every { dao.observeEntries() } returns MutableStateFlow(entries)

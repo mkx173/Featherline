@@ -85,8 +85,8 @@ class SettingsReminderSwitchTest {
                     SettingsScreenContent(
                         uiState = SettingsUiState(settingsState = SettingsState(remindersEnabled = remindersEnabled)),
                         hasNotificationAccess = access,
-                        onWeightSave = { _, _ -> },
-                        onWeightClear = {},
+                        onWeightSave = { _, _ -> true },
+                        onWeightClear = { true },
                         reminderSupportState = resolveSettingsReminderSupportState(
                             hasNotificationAccess = access,
                             hasExactAlarmAccess = true,
@@ -292,8 +292,8 @@ class SettingsReminderSwitchTest {
                         isSyncing = false,
                         readingProblem = null,
                         isInProgress = false,
-                        onSave = { _, _ -> },
-                        onClear = {},
+                        onSave = { _, _ -> true },
+                        onClear = { true },
                         onSyncEnable = { enables += true },
                         onSyncDisable = {},
                         onSyncNow = {},

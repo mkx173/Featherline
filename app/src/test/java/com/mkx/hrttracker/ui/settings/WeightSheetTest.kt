@@ -2,6 +2,7 @@ package com.mkx.hrttracker.ui.settings
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -22,7 +23,9 @@ import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityState
 import com.mkx.hrttracker.healthconnect.ReadingProblem
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
+import com.mkx.hrttracker.ui.components.AccessDenial
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -522,5 +525,78 @@ class WeightSheetTest {
         composeRule.onNode(hasSetTextAction()).performImeAction()
 
         assertEquals(65.0 to WeightUnit.KILOGRAMS, saved)
+    }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test
+    fun savedBeforeTheDatabaseIsOpen_holdsTheSheetUntilTheWriteIsOver() {
+        val write = CompletableDeferred<Boolean>()
+        var saves = 0
+        var dismissals = 0
+        composeRule.setContent {
+            WeightSheet(
+                profile = weight(62.0),
+                syncEnabled = false,
+                healthConnect = access,
+                isSyncing = false,
+                readingProblem = null,
+                isInProgress = false,
+                onSave = { _, _ -> saves++; write.await() },
+                onClear = { true },
+                onSyncEnable = {},
+                onSyncDisable = {},
+                onSyncNow = {},
+                onDismissRequest = { dismissals++ },
+                healthConnectDenial = remember { AccessDenial() },
+            )
+        }
+        composeRule.onNodeWithText("62").performTextReplacement("70")
+        repeat(2) { composeRule.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("70").assertExists()
+        composeRule.onNodeWithText("Save").assertIsEnabled()
+        assertEquals(1, saves)
+        assertEquals(0, dismissals)
+
+        write.complete(true)
+        composeRule.waitForIdle()
+        assertEquals(1, dismissals)
+    }
+
+    // A first weight turns Cancel into Clear and adds its date: not in a sheet about to close.
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test
+    fun theSavedWeightArrivingDuringTheSave_changesNothingInTheSheet_untilTheSaveFails() {
+        val write = CompletableDeferred<Boolean>()
+        var profile by mutableStateOf(weight(null))
+        composeRule.setContent {
+            WeightSheet(
+                profile = profile,
+                syncEnabled = false,
+                healthConnect = access,
+                isSyncing = false,
+                readingProblem = null,
+                isInProgress = false,
+                onSave = { _, _ -> write.await() },
+                onClear = { true },
+                onSyncEnable = {},
+                onSyncDisable = {},
+                onSyncNow = {},
+                onDismissRequest = {},
+                healthConnectDenial = remember { AccessDenial() },
+            )
+        }
+        composeRule.onNode(hasSetTextAction()).performTextInput("70")
+        composeRule.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        profile = weight(70.0, Instant.parse("2026-10-14T07:12:00Z"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Cancel").assertExists()
+        composeRule.onNodeWithText("Clear").assertDoesNotExist()
+        composeRule.onNodeWithText("recorded", substring = true).assertDoesNotExist()
+
+        write.complete(false)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Clear").assertExists()
     }
 }

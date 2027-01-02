@@ -62,20 +62,15 @@ class UserProfileRepository @Inject constructor(
                                     null
                                 }
                         }
-                        .filterNotNull()
                         // Per-emission runCatching above recovers from a transform
-                        // failure; this terminal catch separately guards the Room flow
-                        // itself failing (DB corruption / I/O error). Without it a
-                        // recoverable upstream error would reach the Eagerly, app-scoped
-                        // stateIn collector and crash the process — appScope is a
-                        // SupervisorJob with no CoroutineExceptionHandler. Rethrow
-                        // CancellationException and non-Exception Throwables (Errors) so
-                        // only genuine recoverable failures degrade to the default.
-                        .catch { error ->
-                            if (error is CancellationException) throw error
-                            if (error !is Exception) throw error
-                            emit(UserProfile())
-                        }
+                        // failure; this separately guards the Room flow itself failing (a
+                        // failed open, DB corruption, I/O error). Without it a recoverable
+                        // upstream error would reach the Eagerly, app-scoped stateIn
+                        // collector and crash the process — appScope is a SupervisorJob
+                        // with no CoroutineExceptionHandler. It reads again, and its null
+                        // is dropped below too: the weight shown stays.
+                        .retryRecoverableDatabaseError(null)
+                        .filterNotNull()
                 }
             }
             // Seed the flow from the cached Home data so screens that bind the

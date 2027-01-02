@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
+import com.mkx.hrttracker.data.repository.retryDatabaseRead
+import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
 import kotlinx.coroutines.delay
 import android.os.SystemClock
@@ -57,6 +59,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNot
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -823,7 +827,9 @@ class CalibrationEditorViewModel @Inject constructor(
 
     private fun loadPanelForEditing(panelUuid: UUID) {
         viewModelScope.launch {
-            val panel = bloodTestRepository.getPanel(panelUuid)
+            // While it can't be read (the database didn't open), it goes on loading and reads again:
+            // an editor open on no panel would save an empty one over it.
+            val panel = flow { emit(bloodTestRepository.getPanel(panelUuid)) }.retryDatabaseRead().first()
             if (panel == null) {
                 _uiState.update { state ->
                     state.copy(isLoading = false)
@@ -875,8 +881,9 @@ class CalibrationEditorViewModel @Inject constructor(
                 viewModelScope.launch {
                     val elapsedMillis = timeSinceEntryMillis(
                         target = targetCollectedAt,
-                        entry = medicationLogRepository
-                            .getLatestEstradiolEntryOnOrBefore(targetCollectedAt),
+                        entry = entryOrNullOnFailure {
+                            medicationLogRepository.getLatestEstradiolEntryOnOrBefore(targetCollectedAt)
+                        },
                     )
                     updateTimeSinceLastEstradiolDose(
                         targetCollectedAt = targetCollectedAt,
@@ -907,8 +914,9 @@ class CalibrationEditorViewModel @Inject constructor(
                 viewModelScope.launch {
                     val elapsedMillis = timeSinceEntryMillis(
                         target = targetCollectedAt,
-                        entry = medicationLogRepository
-                            .getLatestTestosteroneEntryOnOrBefore(targetCollectedAt),
+                        entry = entryOrNullOnFailure {
+                            medicationLogRepository.getLatestTestosteroneEntryOnOrBefore(targetCollectedAt)
+                        },
                     )
                     updateTimeSinceLastTestosteroneDose(
                         targetCollectedAt = targetCollectedAt,
@@ -917,6 +925,15 @@ class CalibrationEditorViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** With the database not open, the field has no time since the last dose, as with no dose. */
+    private suspend fun entryOrNullOnFailure(read: suspend () -> MedicationLogEntry?): MedicationLogEntry? = try {
+        read()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
     }
 
     private fun updateTimeSinceLastEstradiolDose(

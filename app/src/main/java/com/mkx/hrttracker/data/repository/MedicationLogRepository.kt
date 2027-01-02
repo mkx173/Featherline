@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -111,20 +112,14 @@ class MedicationLogRepository @Inject internal constructor(
                     }
                         .filterNotNull()
                         // Per-emission runCatching above recovers from transform
-                        // failures; this terminal catch separately guards the Room
-                        // flows themselves failing (DB corruption / I/O error). Without
-                        // it a recoverable upstream error would reach the Eagerly,
-                        // app-scoped stateIn collector and crash the process — appScope
-                        // is a SupervisorJob with no CoroutineExceptionHandler.
-                        // Exception transform throws are caught above and never reach
-                        // here, so the transient-restore freeze does not return; rethrow
-                        // CancellationException and non-Exception Throwables (Errors) so
-                        // only genuine recoverable failures degrade to an empty list.
-                        .catch { error ->
-                            if (error is CancellationException) throw error
-                            if (error !is Exception) throw error
+                        // failures; this separately guards the Room flows themselves
+                        // failing (a failed open, DB corruption, I/O error). Without it a
+                        // recoverable upstream error would reach the Eagerly, app-scoped
+                        // stateIn collector and crash the process — appScope is a
+                        // SupervisorJob with no CoroutineExceptionHandler. Null, not an
+                        // empty list, which reads as "no data", and it reads again.
+                        .retryRecoverableDatabaseError(null) { error ->
                             diagnosticsLogger.warning(TAG, "entries_flow_room_error", error)
-                            emit(emptyList())
                         }
                 }
             }
@@ -200,17 +195,11 @@ class MedicationLogRepository @Inject internal constructor(
                             null
                         }
                     }
-                    // Guards the Room flow itself failing (DB corruption / I/O);
-                    // Exception transform throws are caught per-emission above and never
-                    // reach here. Rethrow CancellationException and non-Exception
-                    // Throwables (Errors) so only genuine recoverable failures degrade
-                    // to an empty list.
-                    .catch { error ->
-                        if (error is CancellationException) throw error
-                        if (error !is Exception) throw error
-                        emit(emptyList())
-                    }
-            } ?: flowOf(emptyList())
+                // The Room flow itself failing (a failed open, DB corruption, I/O) throws, so Home
+                // knows of it and reads again. An empty list would count its doses as not taken,
+                // and warn of stock that isn't low.
+                // Null is nothing yet: Home takes over from its snapshot on this flow's first list.
+            } ?: emptyFlow()
         }
     }
 

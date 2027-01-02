@@ -1345,6 +1345,7 @@ fun HrtTrackerNavHost(
                                                 record = item.patch.record,
                                                 groupName = item.groupName,
                                                 groupColorKey = item.groupColorKey,
+                                                removal = item.patch.laterRemoval,
                                             )
                                         }
                                     },
@@ -2310,10 +2311,13 @@ private fun patchSheetRequest(
     record: MedicationLogEntry,
     groupName: String?,
     groupColorKey: MedicationGroupColorKey?,
+    /** The "Remove patch" record that ends it, where the caller can come before Room is read. */
+    removal: MedicationLogEntry? = null,
 ) = MedicationLogEntrySheetRequest(
     entryIds = listOf(record.uuid.toString()),
     editSnapshot = MedicationLogEntryEditSnapshot(
         entries = listOf(record),
+        patchRemoval = removal,
         sourceGroupName = groupName,
         sourceGroupColorKey = groupColorKey,
     ),
@@ -2327,6 +2331,7 @@ private fun MainEditEntryRequest.toMedicationLogEntryEditSnapshot(): MedicationL
 
     return MedicationLogEntryEditSnapshot(
         entries = snapshotEntries,
+        patchRemoval = patchRemoval,
         sourceGroupName = sourceGroupName,
         sourceGroupColorKey = sourceGroupColorKey,
         sourceGroupIsArchived = sourceGroupIsArchived,
@@ -2388,6 +2393,7 @@ private fun saveEditSnapshot(snapshot: MedicationLogEntryEditSnapshot): ArrayLis
         snapshot.sourceGroupPreviousScheduledFor?.toString(),
         snapshot.sourceGroupNextScheduledFor?.toString(),
         snapshot.sourceGroupIsArchived,
+        snapshot.patchRemoval?.let(::saveMedicationLogEntry),
     )
 }
 
@@ -2402,6 +2408,7 @@ private fun restoreEditSnapshot(saved: Any): MedicationLogEntryEditSnapshot {
         sourceGroupPreviousScheduledFor = (list.getOrNull(3) as? String)?.let(LocalDateTime::parse),
         sourceGroupNextScheduledFor = (list.getOrNull(4) as? String)?.let(LocalDateTime::parse),
         sourceGroupIsArchived = (list.getOrNull(5) as? Boolean) ?: false,
+        patchRemoval = list.getOrNull(6)?.let(::restoreMedicationLogEntry),
     )
 }
 

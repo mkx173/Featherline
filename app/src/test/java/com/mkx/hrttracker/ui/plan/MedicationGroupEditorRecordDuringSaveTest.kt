@@ -102,7 +102,7 @@ class MedicationGroupEditorRecordDuringSaveTest {
             .setTransactionExecutor(Runnable::run)
             .build()
         every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
-        every { databaseHolder.get() } returns room
+        coEvery { databaseHolder.get() } returns room
         coEvery { databaseHolder.withTransaction<Unit>(any()) } coAnswers {
             room.withTransaction { firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(room) }
         }

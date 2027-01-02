@@ -10,6 +10,8 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -18,7 +20,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -362,12 +366,39 @@ class JournalRepositoryTest {
                 every { warmUp() } returns Unit
             }
             val snapshotStore = mockk<AnchorSnapshotStore>(relaxed = true)
-            repository(databaseHolder, snapshotStore)
+            // It reads again for as long as its scope lives: an hour of failures, then stopped.
+            val appScope = CoroutineScope(StandardTestDispatcher(testScheduler))
+            repository(databaseHolder, snapshotStore, appScope)
             databaseState.value = database
-            advanceUntilIdle()
+            advanceTimeBy(60 * 60_000L)
 
             coVerify(exactly = 0) { snapshotStore.write(any()) }
             coVerify(exactly = 0) { snapshotStore.clear() }
+            appScope.cancel()
+        }
+
+    // Intent: an empty list from a failed read is "no dates": the Journal dropped its dates until
+    // the next read.
+    @Test
+    fun `dates that cannot be read are read again and never read as none`() =
+        runTest {
+            fun <T> failingOnce(value: T) = flow {
+                if (currentTime == 0L) throw RuntimeException("read failed")
+                emit(value)
+            }
+            val dao = mockk<JournalDao> {
+                every { observeTrackedDates() } returns failingOnce(listOf(trackedDate("live-1")))
+                every { observePinnedTrackedDates() } returns flowOf(emptyList())
+                every { observeNotes() } returns flowOf(emptyList())
+            }
+            val databaseHolder = mockk<DatabaseHolder> {
+                every { databaseFlow } returns MutableStateFlow(mockk<HrtTrackerDatabase> { every { journalDao() } returns dao })
+            }
+            val repository = repository(databaseHolder, mockk(relaxed = true))
+
+            val dates = async { repository.observeTrackedDates().first() }
+
+            assertEquals(listOf("live-1"), dates.await().map { it.id })
         }
 
     // Intent: the broadcast refresh path bounds the (now error-window-waiting) await and must
@@ -379,7 +410,7 @@ class JournalRepositoryTest {
             val databaseState = MutableStateFlow<HrtTrackerDatabase?>(null)
             val databaseHolder = mockk<DatabaseHolder> {
                 every { databaseFlow } returns databaseState
-                every { get() } throws IllegalStateException("cannot open")
+                coEvery { get() } throws IllegalStateException("cannot open")
             }
             val repository = repository(databaseHolder, mockk(relaxed = true))
 
@@ -394,7 +425,7 @@ class JournalRepositoryTest {
             val databaseState = MutableStateFlow<HrtTrackerDatabase?>(null)
             val databaseHolder = mockk<DatabaseHolder> {
                 every { databaseFlow } returns databaseState
-                every { get() } throws IllegalStateException("cannot open")
+                coEvery { get() } throws IllegalStateException("cannot open")
             }
             val snapshotStore = mockk<AnchorSnapshotStore>(relaxed = true) {
                 coEvery { read() } returns listOf(trackedDate("snap-1").toModel())
@@ -472,12 +503,13 @@ class JournalRepositoryTest {
     private fun TestScope.repository(
         databaseHolder: DatabaseHolder,
         snapshotStore: AnchorSnapshotStore,
+        appScope: CoroutineScope = CoroutineScope(StandardTestDispatcher(testScheduler)),
     ) = JournalRepository(
         databaseHolder = databaseHolder,
         clock = Clock.systemUTC(),
         homeSnapshotRepository = mockk(relaxed = true),
         anchorSnapshotStore = snapshotStore,
-        appScope = CoroutineScope(StandardTestDispatcher(testScheduler)),
+        appScope = appScope,
     )
 
     private fun trackedDate(id: String) = TrackedDateEntity(

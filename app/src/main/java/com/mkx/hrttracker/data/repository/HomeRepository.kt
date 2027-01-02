@@ -55,10 +55,12 @@ class HomeRepository @Inject constructor(
         return channelFlow {
             val sourceMutex = Mutex()
             var roomStarted = false
+            var snapshotSent = false
             val snapshotJob = launch {
                 observeHomeSnapshotInputs(nowFlow.value, zoneId).take(1).collect { snapshotInputs ->
                     sourceMutex.withLock {
                         if (!roomStarted) {
+                            snapshotSent = true
                             send(snapshotInputs)
                         }
                     }
@@ -66,6 +68,15 @@ class HomeRepository @Inject constructor(
             }
 
             observeHomeRoomInputs(date, nowFlow, zoneId).collect { roomInputs ->
+                if (roomInputs == null) {
+                    // Room failed, and is read again. Home keeps what it shows; only with no
+                    // snapshot to show does it open empty, as nothing else would end the splash.
+                    val hasSnapshot = homeSnapshotRepository.currentState()?.homeData != null
+                    sourceMutex.withLock {
+                        if (!roomStarted && !snapshotSent && !hasSnapshot) send(emptyHomeInputs(nowFlow.value))
+                    }
+                    return@collect
+                }
                 sourceMutex.withLock {
                     if (!roomStarted) {
                         roomStarted = true
@@ -123,11 +134,12 @@ class HomeRepository @Inject constructor(
             .flowOn(Dispatchers.IO)
     }
 
+    /** Home's data from Room, complete from its first emission; null each time reading it fails. */
     private fun observeHomeRoomInputs(
         date: LocalDate,
         nowFlow: StateFlow<LocalDateTime>,
         zoneId: ZoneId,
-    ): Flow<HomeInputs> {
+    ): Flow<HomeInputs?> {
         val today = date
         val stockWindowStartIso = today.minusDays(1).atStartOfDay().toString()
         val stockWindowEndIso = today
@@ -189,38 +201,36 @@ class HomeRepository @Inject constructor(
                 )
             }
         }
-            .mapNotNull { inputs -> inputs }
-            .catch { throwable ->
-                if (throwable is CancellationException) throw throwable
-                diagnosticsLogger.warning(TAG, "home_room_inputs_failed", throwable)
-                // settingsRepository.settingsState is eager and may still hold
-                // the SEVEN_DAYS placeholder on cold start, so re-read the raw
-                // option flow for the fallback emission. The catch lambda is
-                // a suspend context, so .first() is fine; wrap in try/catch so
-                // a DataStore IO failure here doesn't escalate the emit.
-                val fallbackOption: HomeE2ChartWindowOption = try {
-                    settingsRepository.homeE2ChartWindowOptionFlow.first()
-                } catch (innerThrowable: Throwable) {
-                    if (innerThrowable is CancellationException) throw innerThrowable
-                    HomeE2ChartWindowOption.SEVEN_DAYS
-                }
-                val fallbackSettings = settingsRepository.settingsState.value
-                    .copy(homeE2ChartWindowOption = fallbackOption)
-                emit(
-                    HomeInputs(
-                        activeGroups = emptyList(),
-                        scheduleEntries = emptyList(),
-                        antiandrogenHistoryEntries = emptyList(),
-                        settings = fallbackSettings,
-                        latestEstradiolEntry = null,
-                        source = HomeInputSource.ROOM,
-                        now = nowFlow.value,
-                    )
-                )
-            }
+            .filterNotNull()
             .flowOn(Dispatchers.IO)
+            .retryRecoverableDatabaseError(null) { error ->
+                diagnosticsLogger.warning(TAG, "home_room_inputs_failed", error)
+            }
     }
 
+    private suspend fun emptyHomeInputs(now: LocalDateTime): HomeInputs {
+        // settingsRepository.settingsState is eager and may still hold
+        // the SEVEN_DAYS placeholder on cold start, so re-read the raw
+        // option flow. A DataStore failure there keeps the placeholder.
+        val option = try {
+            settingsRepository.homeE2ChartWindowOptionFlow.first()
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            HomeE2ChartWindowOption.SEVEN_DAYS
+        }
+        return HomeInputs(
+            activeGroups = emptyList(),
+            scheduleEntries = emptyList(),
+            antiandrogenHistoryEntries = emptyList(),
+            settings = settingsRepository.settingsState.value.copy(homeE2ChartWindowOption = option),
+            latestEstradiolEntry = null,
+            // Not Room's: its empty warnings would clear the acknowledged ones.
+            source = HomeInputSource.SNAPSHOT,
+            now = now,
+        )
+    }
+
+    /** Throws when the database can't be opened or read: the caller reads it again. */
     fun observeHomeStartupInputs(now: LocalDateTime, zoneId: ZoneId): Flow<HomeStartupInputs> {
         val today = now.toLocalDate()
         val scheduledStartIso = today.minusDays(1).atStartOfDay().toString()
@@ -366,19 +376,6 @@ class HomeRepository @Inject constructor(
                 }
             )
         }
-            .catch { throwable ->
-                if (throwable is CancellationException) throw throwable
-                diagnosticsLogger.warning(TAG, "home_startup_inputs_failed", throwable)
-                emit(
-                    HomeStartupInputs(
-                        activeGroups = emptyList(),
-                        scheduleEntries = emptyList(),
-                        antiandrogenHistoryEntries = emptyList(),
-                        settings = settingsRepository.settingsState.value,
-                        latestEstradiolEntry = null,
-                    )
-                )
-            }
             .flowOn(Dispatchers.IO)
     }
 
@@ -403,6 +400,11 @@ class HomeRepository @Inject constructor(
         homeSnapshotRepository.runHomeDataMutation {
             settingsRepository.setHrtMode(mode)
         }
+    }
+
+    /** Returns once the database is open; throws if it can't be opened. */
+    suspend fun awaitDatabase() {
+        databaseHolder.get()
     }
 
     private suspend fun <T> suppressInconsistentHomeEmission(

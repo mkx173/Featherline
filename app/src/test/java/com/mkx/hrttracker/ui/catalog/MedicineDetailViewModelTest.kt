@@ -29,6 +29,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -97,6 +98,32 @@ class MedicineDetailViewModelTest {
         advanceUntilIdle()
 
         assertEquals(medicine, viewModel.uiState.value.medicine)
+    }
+
+    @Test
+    fun aLockThatCannotBeRead_leavesThePageUp_andIsReadAgainByTheNextEdit() = runTest {
+        // The database didn't open: this read used to crash the app.
+        val medicine = testMedicine(uuid = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000021"))
+        every { medicineRepository.observeByUuid(medicine.uuid) } returns flowOf(medicine)
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+        coEvery { medicineRepository.isLocked(medicine.uuid) } throws IOException("database open failed") andThen true
+
+        val viewModel = MedicineDetailViewModel(
+            medicineRepository = medicineRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            stockRepository = stockRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            savedStateHandle = SavedStateHandle(
+                mapOf(MedicineDetailViewModel.MEDICINE_ID_ARG to medicine.uuid.toString()),
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(medicine, viewModel.uiState.value.medicine)
+
+        viewModel.openEditSheet()
+        advanceUntilIdle()
+        assertEquals(true, viewModel.uiState.value.isLocked)
     }
 
     // Why this matters: archive must not silently no-op when a live group

@@ -69,7 +69,7 @@ class MedicationGroupRepositoryTest {
     @Before
     fun setUp() {
         every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.medicationGroupDao() } returns medicationGroupDao
         every { database.medicationLogDao() } returns medicationLogDao
         every { database.medicineDao() } returns medicineDao

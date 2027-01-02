@@ -73,7 +73,7 @@ class ExternalImportServiceTest {
             .allowMainThreadQueries()
             .build()
 
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         coEvery {
             databaseHolder.withTransaction<Any?>(any())
         } coAnswers {

@@ -45,7 +45,7 @@ class MedicationLogRepositoryStockTest {
     @Before
     fun setUp() {
         every { databaseHolder.databaseFlow } returns MutableStateFlow(null)
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         every { database.medicineDao() } returns medicineDao
         every { database.medicationLogDao() } returns logDao
         coEvery { homeSnapshotRepository.runHomeDataMutation<Unit>(any()) } coAnswers {

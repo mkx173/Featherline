@@ -147,7 +147,7 @@ class MedicationGroupEditorRecordLockTest {
             every { medicineDao() } returns room.medicineDao()
         }
         every { databaseHolder.databaseFlow } returns databaseFlow
-        every { databaseHolder.get() } returns database
+        coEvery { databaseHolder.get() } returns database
         coEvery { databaseHolder.withTransaction<Unit>(any()) } coAnswers {
             room.withTransaction { firstArg<suspend (HrtTrackerDatabase) -> Unit>().invoke(database) }
         }
