@@ -149,6 +149,42 @@ class NightOwlSheetTest {
         assertEquals(reset.scheduleWeekdays(LocalDateTime.MIN), reset.withNightOwl(false).scheduleWeekdays(LocalDateTime.MIN))
     }
 
+    /** Every day at 00:30 and 22:00 all keep their times. Made every 2 days after the switch they can't, and it asks, once. */
+    @Test
+    fun anEditAfterTheSwitchCanMakeItAsk() {
+        val now = monday.plusDays(15).atTime(12, 0)
+        val form = form(plan(Midnight, listOf("00:30", "22:00"), emptySet(), 2))
+        val flipped = form.copy(dailyIntervalDays = "1").withNightOwl(true)
+        assertFalse(flipped.isNextDoseUnclear(now))
+        val everyTwo = flipped.copy(dailyIntervalDays = "2")
+        assertTrue(everyTwo.isNextDoseUnclear(now))
+        assertEquals(form.withNightOwl(true).nightOwlReadings(now).map { it.nextDose }, everyTwo.nightOwlReadings(now).map { it.nextDose })
+        // Answered, it holds through any other interval.
+        val answered = everyTwo.withNextDose(keepsTime = true)
+        assertFalse(answered.copy(dailyIntervalDays = "1").copy(dailyIntervalDays = "3").isNextDoseUnclear(now))
+        // With 22:00 taken off there is nothing to ask: 00:30 keeps its time.
+        val night = flipped.copy(dailyTimes = flipped.dailyTimes.take(1)).withNextDoseKept().copy(dailyIntervalDays = "2")
+        assertFalse(night.isNextDoseUnclear(now))
+        val asPlanned = form(plan(Midnight, listOf("00:30"), emptySet(), 2)).withNightOwl(true)
+        assertEquals(buildMedicationGroupEditorUpcomingOccurrences(asPlanned, now), buildMedicationGroupEditorUpcomingOccurrences(night, now))
+    }
+
+    /** The clocks go forward at 02:00 on Mar 8: at 03:05 the 02:30 dose is still to come, at 03:30, and is the same either way. */
+    @Test
+    fun aDoseTheClocksSkippedIsNoAnswer() {
+        val zone = ZoneId.of("America/New_York")
+        val sunday = LocalDate.of(2026, 3, 8)
+        val now = sunday.atTime(3, 5)
+        for (since in listOf(sunday.minusDays(14), sunday.minusDays(13))) {
+            val form = form(plan(Midnight, listOf("02:30", "22:00"), emptySet(), 2, since = since)).withNightOwl(true)
+            val readings = form.nightOwlReadings(now, zone, now.atZone(zone).toInstant())
+            assertEquals(2, readings.map { it.nextDose }.toSet().size)
+            assertTrue(readings.none { it.nextDose < now })
+            val (one, other) = readings.map { it.timelineOf(readings.timelineDays(now), now, zone) }
+            assertFalse(one == other)
+        }
+    }
+
     /** A new time after the switch is of the day the form shows: 22:00 to 00:30 is that night. */
     @Test
     fun aTimeChangedAfterTheSwitchStaysOnItsDay() {

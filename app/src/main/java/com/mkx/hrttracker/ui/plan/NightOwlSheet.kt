@@ -63,7 +63,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -72,11 +71,11 @@ import java.time.temporal.ChronoUnit
 /**
  * This with night owl turned on or off, each dose at its time where all can keep it ([withNextDoseKept]).
  * Turned back to what is saved, that is undone: the weekdays it moved go back, and any the user picked
- * since stay as picked.
+ * since stay as picked. Before the plan's records are read it can't tell, and nothing happens.
  */
 internal fun MedicationGroupEditorUiState.withNightOwl(enabled: Boolean): MedicationGroupEditorUiState {
     val boundary = MedicationDayBoundary.fromSwitch(enabled)
-    if (isArchived || boundary == medicationDayBoundary) return this
+    if (isArchived || (isEditing && !areEntriesLoaded) || boundary == medicationDayBoundary) return this
     return copy(
         medicationDayBoundary = boundary,
         countsFrom = emptyMap(),
@@ -100,19 +99,24 @@ private val MedicationGroupEditorUiState.isNightOwlUnsettled: Boolean
 /**
  * This with the shown schedule settled for night owl, turned on or off on a plan with a past, if
  * that takes no question: turning it on or off is no reason for a dose to come at another time. Where
- * all are before 04:00 their days move for it, where none is or there is one every day nothing has to.
- * What is left is every 2 or more days with doses on both sides, which can't all keep their times:
- * there the form asks ([isNextDoseUnclear]).
- *
- * [times] are the doses' as the switch was turned: the form's, or the saved plan's where its first
- * record came only since. A time changed after the switch is of the day the form shows.
+ * all are before 04:00 their days move for it, and where none is nothing has to. With doses on both
+ * sides it stays open: every day they all keep their times, and every 2 or more days they can't, and
+ * the form asks ([isNextDoseUnclear]), also once an edit after the switch makes it so.
  */
-internal fun MedicationGroupEditorUiState.withNextDoseKept(times: List<LocalTime> = scheduleTimesForSave(this)): MedicationGroupEditorUiState = when {
-    !isNightOwlUnsettled -> this
-    times.all(MedicationDayBoundary.FourAm::isPastMidnight) -> withNextDose(keepsTime = true)
-    times.none(MedicationDayBoundary.FourAm::isPastMidnight) || !toScheduleInput(LocalDateTime.MIN).isNextDoseUnclear -> withNextDose(keepsTime = false)
-    else -> this
+internal fun MedicationGroupEditorUiState.withNextDoseKept(): MedicationGroupEditorUiState {
+    if (!isNightOwlUnsettled) return this
+    val (small, others) = scheduleTimesForSave(this).partition(MedicationDayBoundary.FourAm::isPastMidnight)
+    return if (small.isNotEmpty() && others.isNotEmpty()) this else withNextDose(keepsTime = small.isNotEmpty())
 }
+
+/**
+ * This once the plan's first record comes, after night owl was turned on or off: the form stays as it
+ * is. Until then the plan had no dose to keep at its time, and its days were the user's to pick.
+ */
+internal fun MedicationGroupEditorUiState.withNightOwlAsShown(): MedicationGroupEditorUiState =
+    if (!isNightOwlUnsettled) this else {
+        copy(countsFrom = MedicationGroupScheduleType.entries.associateWith { checkNotNull(savedPlan).schedule.since })
+    }
 
 /** Whether the form has to ask when the next dose is, and doesn't save until it is told. */
 internal fun MedicationGroupEditorUiState.isNextDoseUnclear(now: LocalDateTime): Boolean =
@@ -147,7 +151,9 @@ internal fun MedicationGroupEditorUiState.nightOwlReadings(
     zoneId: ZoneId = ZoneId.systemDefault(),
     clockNow: Instant = now.atZone(zoneId).toInstant(),
 ): List<NightOwlReading> {
-    fun MedicationGroup.nextDose() = timeline.dosesAhead(1, now, clockNow, zoneId).firstOrNull()?.scheduledFor
+    // From the change on: a dose the clocks just skipped is still to come, but stays as it was either way.
+    fun MedicationGroup.nextDose() = timeline.dosesAhead(timeline.mostDosesADay + 1, now, clockNow, zoneId)
+        .map { dose -> dose.scheduledFor }.firstOrNull { at -> !at.isBefore(now) }
     val readings = listOf(true, false).map { keepsTime ->
         val plan = withNextDose(keepsTime).planOnceSaved(now) ?: return emptyList()
         NightOwlReading(keepsTime, plan, plan.nextDose() ?: return emptyList())

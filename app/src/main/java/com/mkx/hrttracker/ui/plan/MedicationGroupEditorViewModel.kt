@@ -351,8 +351,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
                             previousState = it,
                             nextState = nextState.withStartsNowOn(timeSnapshot.minute).withSavedStartIfLocked()
-                                // Night owl turned on or off before the plan had a past that the form knew of.
-                                .let { state -> if (it.hasPast) state else state.withNextDoseKept(state.savedPlan?.schedule?.times.orEmpty()) },
+                                .let { state -> if (it.hasPast) state else state.withNightOwlAsShown() },
                         )
                     }
                 }
@@ -598,7 +597,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         localId = localId,
                         time = time,
                     ),
-                )
+                ).withNextDoseKept()
             }
         }
     }
@@ -612,7 +611,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                     dailyTimes = currentState.dailyTimes.filterNot { dailyTime ->
                         dailyTime.localId == localId
                     }
-                )
+                ).withNextDoseKept()
             }
         }
     }

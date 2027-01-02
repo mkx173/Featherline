@@ -209,14 +209,14 @@ class MedicationGroupEditorMedicationDayTest {
     }
 
     @Test
-    fun nightOwlChangesBeforeRecordsLoadAndWithAnyRecord_theStartDoesNot() = runTest {
+    fun nightOwlChangesWithAnyRecordOnceTheyLoad_theStartDoesNot() = runTest {
         every { medicationGroupRepository.getCachedGroup(groupUuid) } returns nightOwlGroup()
         every { medicationLogRepository.observeEntries() } returns flowOf(null)
         val loading = editingViewModel(now = LocalDateTime.of(2026, 10, 29, 12, 0))
         advanceUntilIdle()
         assertTrue(loading.uiState.value.isStartLocked)
         loading.updateDayEndsAtFourAm(false)
-        assertEquals(MedicationDayBoundary.Midnight, loading.uiState.value.medicationDayBoundary)
+        assertEquals(MedicationDayBoundary.FourAm, loading.uiState.value.medicationDayBoundary)
 
         every { medicationLogRepository.observeEntries() } returns
                 flowOf(listOf(planRecord(LocalDateTime.of(2026, 10, 28, 22, 0))))
