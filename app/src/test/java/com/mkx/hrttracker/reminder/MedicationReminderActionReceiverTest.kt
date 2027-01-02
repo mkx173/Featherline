@@ -16,6 +16,7 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -79,16 +80,33 @@ class MedicationReminderActionReceiverTest {
         awaitDatabase = { awaitCancellation() }
 
         logNow()
-        advanceTimeBy(7_000L)
+        advanceTimeBy(4_900L)
         runCurrent()
         verify(exactly = 0) { pendingResult.finish() }
-        advanceTimeBy(1_100L)
+        advanceTimeBy(200L)
         runCurrent()
 
         assertEquals(1, loggedLater)
         verify(exactly = 1) { pendingResult.finish() }
         coVerify(exactly = 0) { actionHandler.logNow(any(), any(), any(), any()) }
         coVerify(exactly = 0) { actionHandler.showSaveFailed() }
+    }
+
+    @Test
+    fun logNow_endsBeforeAndroids10Seconds_howeverLongTheDatabaseTakes() = runTest {
+        // One that opened just inside the wait left the log no time.
+        coEvery { actionHandler.logNow(any(), any(), any(), any()) } coAnswers { delay(4_000L) }
+        coEvery { homeSnapshotRepository.rebuildNow() } coAnswers { awaitCancellation() }
+
+        listOf(0L, 4_900L, 5_100L, 7_900L).forEachIndexed { index, opensAfter ->
+            awaitDatabase = { delay(opensAfter) }
+            logNow()
+            advanceTimeBy(9_600L)
+            runCurrent()
+            verify(exactly = index + 1) { pendingResult.finish() }
+        }
+        coVerify(exactly = 2) { actionHandler.logNow(any(), any(), any(), any()) }
+        assertEquals(2, loggedLater)
     }
 
     @Test

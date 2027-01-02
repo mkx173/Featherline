@@ -52,7 +52,7 @@ class MedicationReminderActionReceiver : BroadcastReceiver() {
             appScope.launch {
                 runCatching {
                     // As Log now: the database may take longer to open than the broadcast lasts.
-                    if (withTimeoutOrNull(-deadline.elapsedNow()) { databaseHolder.get() } == null) {
+                    if (withTimeoutOrNull(DATABASE_WAIT_MS) { databaseHolder.get() } == null) {
                         queueWithinBroadcast(appScope, actionHandler, diagnosticsLogger) {
                             ReminderActionWorker.confirmPatchRemoval(context, recordUuid, removedAt)
                         }
@@ -155,7 +155,7 @@ internal fun handleReminderAction(
                     // Android kills the app when the broadcast isn't done in about 10 s. A slow
                     // database open can take longer, and lost the dose with no message: the log
                     // then goes on as background work.
-                    if (withTimeoutOrNull(-deadline.elapsedNow()) { awaitDatabase() } == null) {
+                    if (withTimeoutOrNull(DATABASE_WAIT_MS) { awaitDatabase() } == null) {
                         diagnosticsLogger.warning(TAG, "reminder_action_receiver_log_later slots=${slots.size}")
                         queueWithinBroadcast(appScope, actionHandler, diagnosticsLogger, logLater)
                         return@runCatching
@@ -210,7 +210,7 @@ internal fun handleReminderAction(
 
 /**
  * Hands the action to background work with [queue], and holds the broadcast until that is stored,
- * for at most [QUEUE_BUDGET_MS] past [HANDLE_BUDGET_MS]: the app can go as soon as it ends. Past
+ * for at most [QUEUE_BUDGET_MS] past [DATABASE_WAIT_MS]: the app can go as soon as it ends. Past
  * that the work may be stored already, so the wait goes on in [appScope] without the broadcast, and
  * only a failure it then learns of is shown. Until the action is done, its reminder stays.
  */
@@ -234,7 +234,9 @@ private const val TAG = "MedicationReminderActionReceiver"
 // Inside the ~10s background-broadcast goAsync allowance, as in
 // WidgetDateReceiver; the log itself is never cut short.
 private const val HANDLE_BUDGET_MS = 8_000L
-private const val QUEUE_BUDGET_MS = 1_500L
+// Well inside that, as the log still has to be written once the database is open.
+private const val DATABASE_WAIT_MS = 5_000L
+private const val QUEUE_BUDGET_MS = 4_500L
 
 const val ACTION_MEDICATION_REMINDER_LOG_NOW =
     "com.mkx.hrttracker.action.MEDICATION_REMINDER_LOG_NOW"
