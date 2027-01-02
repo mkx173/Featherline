@@ -20,13 +20,13 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.model.medication.cutoffAt
-import com.mkx.hrttracker.model.medication.daysMovedBy
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.PlanRevision
 import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.atStoredZone
+import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.medicationDayStart
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
@@ -572,7 +572,23 @@ data class MedicationGroupScheduleInput(
     /** The first moment a slot can fall on; null starts with the whole of [since]. */
     val startAt: LocalDateTime? = null,
     val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
+    /**
+     * For a change that turns night owl on or off: the day its rhythm counts from, by the user's answer
+     * to when the next dose is ([isNextDoseUnclear]). Null, unasked, leaves that as saved.
+     */
+    val countsFrom: LocalDate? = null,
 )
+
+/**
+ * Whether it is open when the next dose is once night owl is turned on or off for this. One before 04:00
+ * is of another day then: it can keep its time, or its day and come a day later or earlier. Only the
+ * user knows which, so nothing here ever moves a day by itself. With a dose every day it comes the same either way.
+ */
+internal val MedicationGroupScheduleInput.isNextDoseUnclear: Boolean
+    get() {
+        val daysAWeek = if (type == MedicationGroupScheduleType.WEEKLY) weeklyDaysOfWeek.size else 7
+        return daysAWeek > 0 && (interval > 1 || daysAWeek < 7) && times.any(MedicationDayBoundary.FourAm::isPastMidnight)
+    }
 
 /**
  * Why saving [schedule] and [medications] over the plan [saved] is refused, or null when it may be.
@@ -600,6 +616,8 @@ internal fun saveRefusal(
     !saved.keepsStart(schedule) -> SaveRefusal.LOCKED
     !saved.isChangedBy(schedule, medications) -> null
     loggedDoseTimes.any { doseAt -> !doseAt.isBefore(now) } -> SaveRefusal.DOSE_LOGGED_AHEAD
+    // The editor asks, so only a plan whose first record it hadn't seen gets here.
+    schedule.dayBoundary != saved.schedule.dayBoundary && schedule.countsFrom == null && schedule.isNextDoseUnclear -> SaveRefusal.LOCKED
     else -> null
 }
 
@@ -631,9 +649,7 @@ internal fun MedicationGroup.changedBy(
 ): MedicationGroup {
     if (!isChangedBy(schedule, medications)) return this
     val plan = copy(earlierRevisions = earlierRevisions.map { earlier -> earlier.copy(until = minOf(earlier.until, now)) })
-    // Put back as it was before the last change, its rhythm is that one's too.
-    val from = plan.earlierRevisions.lastOrNull()?.schedule?.takeIf { before -> before.isKeptBy(schedule) } ?: this.schedule
-    val changed = plan.copy(schedule = from.changedBy(schedule, firstSchedule))
+    val changed = plan.copy(schedule = this.schedule.changedBy(schedule, firstSchedule))
     return if (changed.replacesTheLastChangeOf(plan, loggedDoseTimes, now)) {
         changed
     } else {
@@ -684,7 +700,7 @@ private fun MedicationGroupSchedule.changedBy(
     return copy(
         type = input.type,
         interval = input.interval,
-        since = since.plusDays(daysMovedBy(input.dayBoundary)),
+        since = input.countsFrom ?: since,
         weeklyDaysOfWeek = input.weeklyDaysOfWeek,
         times = slots.map(MedicationGroupScheduleTime::time),
         dayBoundary = input.dayBoundary,

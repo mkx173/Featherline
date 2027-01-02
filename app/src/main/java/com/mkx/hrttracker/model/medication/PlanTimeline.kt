@@ -2,7 +2,6 @@ package com.mkx.hrttracker.model.medication
 
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.dateTimeOn
-import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.medicationDayStart
 import com.mkx.hrttracker.util.timeOfDayOrder
@@ -382,18 +381,6 @@ internal fun MedicationGroupSchedule.draftTimeline(): PlanTimeline =
  */
 internal fun MedicationGroupSchedule.isDosingDay(day: LocalDate): Boolean =
     !day.isBefore(since) && dosingDaysFrom(day).firstOrNull() == day
-
-/**
- * How many days later this schedule's days are called once days end at [ending]: Monday 00:30 is
- * Sunday's night to a night owl, so -1. 0 with a dose outside the small hours, whose days keep their
- * names. The plan editor moves the weekdays by it and a save the first day, and both only ever ask
- * the saved schedule: what else was edited, or in what order, can't make them disagree.
- */
-internal fun MedicationGroupSchedule.daysMovedBy(ending: MedicationDayBoundary): Long = when {
-    ending == dayBoundary || !timeSlots.all { slot -> MedicationDayBoundary.FourAm.isPastMidnight(slot.time) } -> 0
-    ending.endsAtFourAm -> -1
-    else -> 1
-}
 
 /** The days after which the rhythm repeats. */
 private fun MedicationGroupSchedule.daysInARound(): Long =

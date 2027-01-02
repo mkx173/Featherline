@@ -218,18 +218,18 @@ class NightOwlSwitchTest {
         }
     }
 
-    /** A copy starts where the user says; a switched plan's start is locked, so its rhythm must go on by itself. */
+    /** A copy starts where the user says, and so does a switched plan: with the next dose at its time, so are all. */
     @Test
     fun aRhythmOfSmallHoursGoesOnAtTheSameTimes() {
         for (before in MedicationDayBoundary.entries) for (interval in 2..5) for (day in 9L..14L) {
             val now = monday.plusDays(day).atTime(12, 0)
             val plan = plan(before, listOf("00:30", "03:00"), interval = interval)
             fun MedicationGroup.times() = timeline.dosesBetween(monday.atStartOfDay(), monday.plusDays(40).atStartOfDay()).map { it.scheduledFor }.toList()
-            val switched = plan.switchedAt(now)
+            val switched = plan.switchedAt(now, keepsTime = true)
             assertEquals("$before $interval $day", plan.times(), switched.times())
             assertEquals(plan.schedule.startDate to plan.schedule.pickedStartAt, switched.firstSchedule.startDate to switched.firstSchedule.pickedStartAt)
             // And back, it is the plan it was.
-            val back = switched.switchedAt(now.plusHours(2))
+            val back = switched.switchedAt(now.plusHours(2), keepsTime = true)
             assertEquals(plan.schedule, back.schedule)
             assertEquals(plan.times(), back.times())
         }
@@ -268,20 +268,19 @@ class NightOwlSwitchTest {
         )
     }
 
-    /** Every 2 weeks on Monday at 00:30: with the weekday moved to the night it is, Sunday's, the doses stay where they were. */
+    /** Every 2 weeks on Monday at 00:30: at the time it has, or on the Monday, a night later. */
     @Test
-    fun aWeeklyPlansWeeksGoAlongWithItsWeekdays() {
+    fun aWeeklyPlanGoesOnFromTheNextDoseTheUserSaid() {
         val now = monday.plusDays(1).atTime(12, 0)
         fun times(plan: MedicationGroup) = plan.timeline.dosesFrom(now).take(3).map { it.scheduledFor }.toList()
         val plan = plan(Midnight, listOf("00:30"), setOf(DayOfWeek.MONDAY), interval = 2)
         val fortnights = listOf(14L, 28L, 42L).map { monday.plusDays(it).atTime(0, 30) }
         assertEquals(fortnights, times(plan))
-        assertEquals(fortnights, times(plan.switchedAt(now, weekdays = setOf(DayOfWeek.SUNDAY))))
-        // Left on Monday it means Monday's night.
+        assertEquals(fortnights, times(plan.switchedAt(now, keepsTime = true)))
         assertEquals(fortnights.map { it.plusDays(1) }, times(plan.switchedAt(now)))
         // And the other way.
         val nights = plan(FourAm, listOf("00:30"), setOf(DayOfWeek.MONDAY), interval = 2)
-        assertEquals(times(nights), times(nights.switchedAt(now, weekdays = setOf(DayOfWeek.TUESDAY))))
+        assertEquals(times(nights), times(nights.switchedAt(now, keepsTime = true)))
     }
 
     /** Turned on by mistake and off again before a dose: one change, which changes nothing. */
@@ -353,19 +352,26 @@ class NightOwlSwitchTest {
         ),
     )
 
-    /** As the editor saves it with night owl turned the other way and nothing else, [weekdays] aside. */
-    private fun MedicationGroup.switchedAt(now: LocalDateTime, weekdays: Set<DayOfWeek> = schedule.weeklyDaysOfWeek): MedicationGroup = changedBy(
-        schedule = MedicationGroupScheduleInput(
-            type = schedule.type, interval = schedule.interval, since = firstSchedule.since, weeklyDaysOfWeek = weekdays, times = schedule.times,
-            timeSlots = schedule.timeSlots.map { slot -> MedicationGroupScheduleTimeInput(slot.uuid, slot.time) },
-            dayBoundary = schedule.dayBoundary.other,
-        ),
-        medications = listOf(
-            MedicationGroupMedicationInput(tablet.uuid, tablet.medicineUuid, tablet.applicationType, tablet.doseInstruction, tablet.count),
-        ),
-        loggedDoseTimes = emptyList(),
-        now = now,
-    )
+    /**
+     * As the editor saves it with night owl turned the other way and nothing else. Where it asks when the
+     * next dose is, the day stays, or with [keepsTime] the days move for the time to.
+     */
+    private fun MedicationGroup.switchedAt(now: LocalDateTime, keepsTime: Boolean = false): MedicationGroup {
+        val days = if (!keepsTime) 0L else if (schedule.dayBoundary == FourAm) 1L else -1L
+        return changedBy(
+            schedule = MedicationGroupScheduleInput(
+                type = schedule.type, interval = schedule.interval, since = firstSchedule.since,
+                weeklyDaysOfWeek = schedule.weeklyDaysOfWeek.mapTo(mutableSetOf()) { it.plus(days) }, times = schedule.times,
+                timeSlots = schedule.timeSlots.map { slot -> MedicationGroupScheduleTimeInput(slot.uuid, slot.time) },
+                dayBoundary = schedule.dayBoundary.other, countsFrom = schedule.since.plusDays(days),
+            ),
+            medications = listOf(
+                MedicationGroupMedicationInput(tablet.uuid, tablet.medicineUuid, tablet.applicationType, tablet.doseInstruction, tablet.count),
+            ),
+            loggedDoseTimes = emptyList(),
+            now = now,
+        )
+    }
 
     private fun record(plan: UUID, slot: UUID?, at: LocalDateTime) = testMedicationLogEntry(
         uuid = UUID(4, at.atZone(zone).toEpochSecond()), medicine = tablet.medicine, doseInstruction = tablet.doseInstruction, count = tablet.count,

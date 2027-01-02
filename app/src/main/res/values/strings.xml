@@ -1427,6 +1427,11 @@
 
     <string name="settings_medication_day_ends_at_four_am">Night owl mode</string>
     <string name="settings_medication_day_ends_at_four_am_summary">Doses before %1$s count as the previous day.</string>
+    <string name="group_night_owl_next_dose_title">When is the next dose?</string>
+    <string name="group_night_owl_next_dose_at">%1$s, %2$s</string>
+    <string name="group_night_owl_next_dose_planned">%1$s · currently planned</string>
+    <string name="group_night_owl_turn_on">Turn on</string>
+    <string name="group_night_owl_turn_off">Turn off</string>
     <string name="medication_day_past_midnight">After midnight</string>
 
     <!-- Route-isolated E2 calibration (PK) — global prerequisite states -->

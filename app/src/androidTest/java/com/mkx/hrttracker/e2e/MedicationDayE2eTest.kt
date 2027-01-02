@@ -194,6 +194,10 @@ class MedicationDayE2eTest {
 
         // Weekly, and with days that end at midnight, from now on: the same plan, with what it asked for until now.
         compose.onNode(hasText(text(R.string.group_schedule_weekly)) and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        // No dose every day any more, so it asks when the next one is.
+        awaitText(text(R.string.group_night_owl_next_dose_title))
+        compose.onNode(hasText(text(R.string.group_night_owl_turn_off)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        await { compose.onAllNodes(hasText(text(R.string.group_night_owl_next_dose_title))).fetchSemanticsNodes().isEmpty() }
         compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         await { io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.earlierRevisions.size == 1 }
         val changed = io { entryPoint.medicationGroupRepository().getGroups() }.single()

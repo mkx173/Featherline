@@ -849,6 +849,11 @@ class MedicationGroupEditorRecordLockTest {
             val viewModel = editor(groupUuid)
             val start = viewModel.uiState.value.let { listOf(it.sinceDate, it.scheduleStart, it.scheduleStartAt(now), it.effectiveFrom) }
             viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
+            // Nothing is saved until it knows when the next dose is.
+            viewModel.saveGroup()
+            advanceUntilIdle()
+            assertFalse(case, viewModel.uiState.value.isSaved)
+            viewModel.answerNextDose(keepsTime = true)
             advanceUntilIdle()
             assertTrue(case, viewModel.hasUnsavedChanges.value)
             val shown = buildMedicationGroupEditorUpcomingOccurrences(viewModel.uiState.value, now)
@@ -877,68 +882,48 @@ class MedicationGroupEditorRecordLockTest {
         }
     }
 
-    /** Monday 00:30 is Sunday's night to a night owl: the weekdays move on the form, and the doses stay at their times. */
+    /** Monday 00:30 is Sunday's night to a night owl: for the dose to stay at its time the weekdays move, and for it to stay on Monday none does. */
     @Test
-    fun aWeeklyPlansWeekdaysMoveAlongWithNightOwl() = runTest(dispatcher) {
-        for (saved in MedicationDayBoundary.entries) for (interval in 1..3) for (weekdays in listOf(setOf(DayOfWeek.MONDAY), setOf(DayOfWeek.SUNDAY, DayOfWeek.WEDNESDAY), DayOfWeek.entries.toSet())) {
-            val case = "$saved every $interval on $weekdays"
+    fun aWeeklyPlansWeekdaysGoByTheAnswer() = runTest(dispatcher) {
+        for (saved in MedicationDayBoundary.entries) for (interval in 1..3) for (weekdays in listOf(setOf(DayOfWeek.MONDAY), setOf(DayOfWeek.SUNDAY, DayOfWeek.WEDNESDAY), DayOfWeek.entries.toSet())) for (keepsTime in listOf(true, false)) {
+            val case = "$saved every $interval on $weekdays, keeps its time $keepsTime"
             val groupUuid = createDailyPlan(
-                LocalTime.of(0, 30), interval = interval, startAt = medicationDayStart(since, saved), dayBoundary = saved, weeklyOn = weekdays,
+                halfPastMidnight, interval = interval, startAt = medicationDayStart(since, saved), dayBoundary = saved, weeklyOn = weekdays,
             )
             val doses = doses(groupUuid, since, since.plusDays(60))
             val record = logRecord(groupUuid, doses.first())
             val past = pastDays(groupUuid)
             val viewModel = editor(groupUuid)
+            fun flip(nightOwl: Boolean) {
+                viewModel.updateDayEndsAtFourAm(nightOwl)
+                viewModel.answerNextDose(keepsTime)
+            }
+            // On every day of every week there is nothing to ask, and nothing moves.
+            val asks = interval > 1 || weekdays.size < 7
             viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
-            val moved = weekdays.map { it.plus(if (saved.endsAtFourAm) 1 else -1) }.toSet()
-            assertEquals(case, moved, viewModel.uiState.value.scheduleWeekdays(now))
-            // The same again changes nothing, and back it is as it was, with nothing to save.
-            viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
-            assertEquals(case, moved, viewModel.uiState.value.scheduleWeekdays(now))
+            assertEquals(case, asks, viewModel.uiState.value.isNextDoseUnclear(now))
+            flip(!saved.endsAtFourAm)
+            val moved = if (keepsTime) weekdays.map { it.plus(if (saved.endsAtFourAm) 1 else -1) }.toSet() else weekdays
+            assertEquals(case, moved, viewModel.uiState.value.weeklyDaysOfWeek)
+            // Back it is as it was, with nothing to ask or to save.
             viewModel.updateDayEndsAtFourAm(saved.endsAtFourAm)
             advanceUntilIdle()
-            assertEquals(case, weekdays, viewModel.uiState.value.scheduleWeekdays(now))
+            assertEquals(case, weekdays, viewModel.uiState.value.weeklyDaysOfWeek)
+            assertFalse(case, viewModel.uiState.value.isNextDoseUnclear(now))
             assertFalse(case, viewModel.hasUnsavedChanges.value)
 
-            viewModel.updateDayEndsAtFourAm(!saved.endsAtFourAm)
+            flip(!saved.endsAtFourAm)
             val shown = buildMedicationGroupEditorUpcomingOccurrences(viewModel.uiState.value, now)
             viewModel.saveGroup()
             advanceUntilIdle()
             assertTrue(case, viewModel.uiState.value.isSaved)
             assertEquals(case, moved, latest(groupUuid).schedule.weeklyDaysOfWeek)
-            assertEquals(case, doses, doses(groupUuid, since, since.plusDays(60)))
-            assertEquals(case, doses.filter { it > now }.take(shown.size), shown)
+            val after = doses(groupUuid, since, since.plusDays(60))
+            if (keepsTime || !asks) assertEquals(case, doses, after)
+            assertEquals(case, after.filter { it > now }.take(shown.size), shown)
             assertEquals(case, past, pastDays(groupUuid))
             assertRecordOnItsDose(groupUuid, record)
         }
-    }
-
-    @Test
-    fun weekdaysStayWhereNightOwlMovesNoDose_andAreTheUsersToChange() = runTest(dispatcher) {
-        val monday = setOf(DayOfWeek.MONDAY)
-        suspend fun weekdays(time: LocalTime, hasRecord: Boolean = true, edit: (MedicationGroupEditorViewModel) -> Unit): Set<DayOfWeek> {
-            val groupUuid = createDailyPlan(time, weeklyOn = monday)
-            if (hasRecord) logRecord(groupUuid, since.plusDays(1).atTime(time))
-            val viewModel = editor(groupUuid)
-            edit(viewModel)
-            viewModel.saveGroup()
-            advanceUntilIdle()
-            assertTrue(viewModel.uiState.value.isSaved)
-            return latest(groupUuid).schedule.weeklyDaysOfWeek
-        }
-        val sunday = setOf(DayOfWeek.SUNDAY)
-        // From 04:00 on, or with no dose taken yet, as for a new plan.
-        assertEquals(monday, weekdays(LocalTime.of(4, 0)) { it.updateDayEndsAtFourAm(true) })
-        assertEquals(monday, weekdays(LocalTime.of(0, 30), hasRecord = false) { it.updateDayEndsAtFourAm(true) })
-        // Moved to another time as well, in either order: 00:30 to 22:00 is the evening before, and 22:00 to 00:30 that night.
-        assertEquals(sunday, weekdays(LocalTime.of(0, 30)) { it.updateDayEndsAtFourAm(true); it.updateWeeklyTime(LocalTime.of(22, 0)) })
-        assertEquals(sunday, weekdays(LocalTime.of(0, 30)) { it.updateWeeklyTime(LocalTime.of(22, 0)); it.updateDayEndsAtFourAm(true) })
-        assertEquals(monday, weekdays(LocalTime.of(22, 0)) { it.updateWeeklyTime(LocalTime.of(0, 30)); it.updateDayEndsAtFourAm(true) })
-        // Picked after the switch, they are as picked.
-        assertEquals(
-            setOf(DayOfWeek.SUNDAY, DayOfWeek.THURSDAY),
-            weekdays(LocalTime.of(0, 30)) { it.updateDayEndsAtFourAm(true); it.toggleWeeklyDayOfWeek(DayOfWeek.THURSDAY) },
-        )
     }
 
     @Test
@@ -1106,100 +1091,98 @@ class MedicationGroupEditorRecordLockTest {
         assertFalse(restored.hasUnsavedChanges.value)
     }
 
-    /** Night owl turned on and off again minutes later, with another edit: the plan is as with that edit alone. */
+    /** It asks by the form as it is, whatever came first: an edit after the switch, or its records, can open the question too. */
     @Test
-    fun aSwitchUndoneWithAnotherEditLeavesTheRhythm() = runTest(dispatcher) {
-        val at = now.plusDays(2)
-        suspend fun check(edit: (MedicationGroupEditorViewModel) -> Unit, plan: suspend () -> UUID) {
-            val direct = plan().also { id -> save(id, at.plusMinutes(5), edit) }
-            val undone = plan().also { id ->
-                save(id, at) { it.updateDayEndsAtFourAm(true) }
-                save(id, at.plusMinutes(5)) { it.updateDayEndsAtFourAm(false); edit(it) }
-            }
-            assertEquals(1, latest(undone).earlierRevisions.size)
-            assertEquals(next(direct, at), next(undone, at))
-        }
-        check({ it.addDailyTime(LocalTime.of(22, 0)) }) {
-            createDailyPlan(halfPastMidnight, interval = 2).also { logRecord(it, since.atTime(halfPastMidnight)) }
-        }
-        // Every 2 weeks from a Monday, on Sundays: the last day of the plan's week.
-        val monday = since.plusDays(1)
-        check({ it.toggleWeeklyDayOfWeek(DayOfWeek.WEDNESDAY) }) {
-            createDailyPlan(halfPastMidnight, interval = 2, firstDay = monday, savedAt = monday.atStartOfDay(), weeklyOn = setOf(DayOfWeek.SUNDAY))
-                .also { logRecord(it, monday.plusDays(6).atTime(halfPastMidnight)) }
-        }
-    }
-
-    @Test
-    fun everyTwoWeeksChosenWithNightOwlOrADayLaterIsTheSame() = runTest(dispatcher) {
-        val monday = since.plusDays(1)
-        val noon = monday.plusDays(1).atTime(12, 0)
-        suspend fun plan() = createDailyPlan(halfPastMidnight, firstDay = monday, savedAt = monday.atStartOfDay(), weeklyOn = setOf(DayOfWeek.MONDAY))
-            .also { logRecord(it, monday.atTime(halfPastMidnight)) }
-        val together = plan().also { id -> save(id, noon) { it.updateDayEndsAtFourAm(true); it.updateWeeklyIntervalWeeks("2") } }
-        val apart = plan().also { id ->
-            save(id, noon) { it.updateDayEndsAtFourAm(true) }
-            save(id, noon.plusDays(1)) { it.updateWeeklyIntervalWeeks("2") }
-        }
-        assertEquals(monday.plusDays(14).atTime(halfPastMidnight), next(together, noon).first())
-        assertEquals(next(together, noon), next(apart, noon))
-    }
-
-    /** What the weekdays move by is the saved plan's and the switch's alone: not what else was edited, or when. */
-    @Test
-    fun weekdaysFollowNightOwlWhateverElseIsEditedAndInWhatOrder() = runTest(dispatcher) {
+    fun theNextDoseIsAskedWheneverItTurnsUnclear() = runTest(dispatcher) {
         val sunday = setOf(DayOfWeek.SUNDAY)
-        val monday = setOf(DayOfWeek.MONDAY)
-        val evening = LocalTime.of(22, 0)
-        suspend fun check(expected: Set<DayOfWeek>, nightOwl: Boolean = false, hasRecord: Boolean = true, edit: suspend (UUID, MedicationGroupEditorViewModel) -> Unit) {
-            entries.value = emptyList()
-            // Monday at 00:30 by the clock, either way, from that Monday on.
-            val firstDay = if (nightOwl) since else since.plusDays(1)
-            val boundary = MedicationDayBoundary.fromSwitch(nightOwl)
-            val groupUuid = createDailyPlan(
-                halfPastMidnight, firstDay = firstDay, startAt = medicationDayStart(firstDay, boundary), dayBoundary = boundary, weeklyOn = setOf(firstDay.dayOfWeek),
-            )
-            if (hasRecord) logRecord(groupUuid, since.plusDays(1).atTime(halfPastMidnight))
-            save(groupUuid, now) { edit(groupUuid, it) }
-            assertEquals(expected, latest(groupUuid).schedule.weeklyDaysOfWeek)
-        }
-        // On and off again, around a new time, a reset of the weekdays, or the first record.
-        check(monday) { _, it -> it.updateWeeklyTime(evening); it.updateDayEndsAtFourAm(true); it.updateDayEndsAtFourAm(false) }
-        check(monday) { _, it -> it.updateDayEndsAtFourAm(true); it.resetWeeklyDaysOfWeekToDefault(); it.updateDayEndsAtFourAm(false) }
-        check(monday, hasRecord = false) { id, it ->
-            it.updateDayEndsAtFourAm(true)
-            logRecord(id, since.plusDays(1).atTime(halfPastMidnight))
-            it.updateDayEndsAtFourAm(false)
-        }
-        // Turned on while the form shows Daily.
-        check(sunday) { _, it ->
-            it.updateScheduleType(MedicationGroupScheduleType.DAILY)
-            it.updateDayEndsAtFourAm(true)
-            it.updateScheduleType(MedicationGroupScheduleType.WEEKLY)
-        }
-        // Turned off with a new time, in either order.
-        check(monday, nightOwl = true) { _, it -> it.updateDayEndsAtFourAm(false); it.updateWeeklyTime(evening) }
-        check(monday, nightOwl = true) { _, it -> it.updateWeeklyTime(evening); it.updateDayEndsAtFourAm(false) }
-    }
-
-    @Test
-    fun nightOwlTurnedBeforeTheRecordsLoadMovesTheWeekdaysOnceTheyHave() = runTest(dispatcher) {
-        for (hasRecord in listOf(false, true)) {
-            entries.value = emptyList()
-            val groupUuid = createDailyPlan(halfPastMidnight, weeklyOn = setOf(DayOfWeek.MONDAY))
-            if (hasRecord) logRecord(groupUuid, since.plusDays(1).atTime(halfPastMidnight))
-            val loaded = entries.value
-            entries.value = null
+        suspend fun check(time: LocalTime, weeklyOn: Set<DayOfWeek> = emptySet(), interval: Int = 1, edit: suspend (MedicationGroupEditorViewModel) -> Unit) {
+            val groupUuid = createDailyPlan(time, weeklyOn = weeklyOn, interval = interval)
+            logRecord(groupUuid, now.toLocalDate().atTime(time).let { if (it > now || interval > 1) since.atTime(time) else it })
             val viewModel = editor(groupUuid)
             viewModel.updateDayEndsAtFourAm(true)
-            entries.value = loaded
+            edit(viewModel)
+            assertTrue(viewModel.uiState.value.isNextDoseUnclear(now))
+            viewModel.saveGroup()
             advanceUntilIdle()
-            assertEquals(setOf(if (hasRecord) DayOfWeek.SUNDAY else DayOfWeek.MONDAY), viewModel.uiState.value.scheduleWeekdays(now))
+            assertFalse(viewModel.uiState.value.isSaved)
+            // Turned off again there is nothing to ask.
             viewModel.updateDayEndsAtFourAm(false)
-            advanceUntilIdle()
-            assertEquals(setOf(DayOfWeek.MONDAY), viewModel.uiState.value.scheduleWeekdays(now))
-            assertFalse(viewModel.hasUnsavedChanges.value)
+            assertFalse(viewModel.uiState.value.isNextDoseUnclear(now))
         }
+        check(halfPastMidnight, sunday) { }
+        check(halfPastMidnight) { it.updateDailyIntervalDays("2") }
+        check(halfPastMidnight) { it.updateScheduleType(MedicationGroupScheduleType.WEEKLY) }
+        check(LocalTime.of(22, 0), interval = 2) { it.updateDailyTime(it.uiState.value.dailyTimes.single().localId, halfPastMidnight) }
+
+        // Turned on while the form shows Daily, which has a dose every day: asked once Weekly is back.
+        val groupUuid = createDailyPlan(halfPastMidnight, weeklyOn = sunday)
+        logRecord(groupUuid, now.toLocalDate().atTime(halfPastMidnight))
+        save(groupUuid, now) {
+            it.updateScheduleType(MedicationGroupScheduleType.DAILY)
+            it.updateDayEndsAtFourAm(true)
+            assertFalse(it.uiState.value.isNextDoseUnclear(now))
+            it.updateScheduleType(MedicationGroupScheduleType.WEEKLY)
+            it.answerNextDose(keepsTime = true)
+        }
+        assertEquals(now.toLocalDate().plusDays(7).atTime(halfPastMidnight), next(groupUuid, now).first())
+    }
+
+    /** A Sunday 00:30 dose taken, night owl turned on and saved before the form has the records: refused, and asked once it does. */
+    @Test
+    fun aSwitchSavedBeforeTheRecordsLoadIsRefusedAndThenAsked() = runTest(dispatcher) {
+        val groupUuid = createDailyPlan(halfPastMidnight, weeklyOn = setOf(DayOfWeek.SUNDAY))
+        logRecord(groupUuid, now.toLocalDate().atTime(halfPastMidnight))
+        entries.value = null
+        val viewModel = editor(groupUuid)
+        viewModel.updateDayEndsAtFourAm(true)
+        viewModel.saveGroup()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isSaved)
+        assertEquals(1, revisions(groupUuid))
+
+        observeRecords()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isNextDoseUnclear(now))
+        viewModel.answerNextDose(keepsTime = true)
+        viewModel.saveGroup()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isSaved)
+        assertEquals(now.toLocalDate().plusDays(7).atTime(halfPastMidnight), next(groupUuid, now).first())
+    }
+
+    /** 08:00 taken, Daily to Weekly and back, then moved to 13:00: it is the slot that had its dose today. */
+    @Test
+    fun aScheduleChangedAndChangedBackKeepsItsSlot() = runTest(dispatcher) {
+        val today = now.toLocalDate()
+        val groupUuid = createDailyPlan(LocalTime.of(8, 0))
+        logRecord(groupUuid, today.atTime(8, 0))
+        save(groupUuid, now) { it.updateScheduleType(MedicationGroupScheduleType.WEEKLY) }
+        save(groupUuid, now.plusMinutes(1)) { it.updateScheduleType(MedicationGroupScheduleType.DAILY) }
+        save(groupUuid, now.plusMinutes(2)) { it.updateDailyTime(it.uiState.value.dailyTimes.single().localId, LocalTime.of(13, 0)) }
+        assertEquals(listOf(today.atTime(8, 0), today.plusDays(1).atTime(13, 0)), doses(groupUuid, today, today.plusDays(1)))
+    }
+
+    /** Night owl and another time, then both undone minutes later, with every 3 days or that after: the same, as the answer says it. */
+    @Test
+    fun theAnswerHoldsInOneSaveOrTwo() = runTest(dispatcher) {
+        suspend fun plan() = createDailyPlan(halfPastMidnight, interval = 2).also { logRecord(it, since.atTime(halfPastMidnight)) }
+        fun MedicationGroupEditorViewModel.time(time: LocalTime) = updateDailyTime(uiState.value.dailyTimes.single().localId, time)
+        fun MedicationGroupEditorViewModel.answerAsSuggested(at: LocalDateTime) =
+            answerNextDose(uiState.value.nightOwlReadings(at).single(NightOwlReading::isSuggested).keepsTime)
+        val later = now.plusMinutes(5)
+        suspend fun switched() = plan().also { id ->
+            save(id, now) { it.updateDayEndsAtFourAm(true); it.answerAsSuggested(now); it.time(LocalTime.of(22, 0)) }
+        }
+        val one = switched().also { id ->
+            save(id, later) { it.updateDayEndsAtFourAm(false); it.time(halfPastMidnight); it.answerAsSuggested(later); it.updateDailyIntervalDays("3") }
+        }
+        val two = switched().also { id ->
+            save(id, later) { it.updateDayEndsAtFourAm(false); it.time(halfPastMidnight); it.answerAsSuggested(later) }
+            // As it suggests, it is the plan it was.
+            assertEquals(next(plan(), later), next(id, later))
+            save(id, later.plusMinutes(1)) { it.updateDailyIntervalDays("3") }
+        }
+        assertEquals(next(two, later), next(one, later))
     }
 
     private val halfPastMidnight = LocalTime.of(0, 30)

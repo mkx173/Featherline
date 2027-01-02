@@ -356,6 +356,7 @@ fun MedicationGroupEditorScreen(
         onGroupColorChange = viewModel::updateGroupColor,
         onScheduleTypeChange = viewModel::updateScheduleType,
         onDayEndsAtFourAmChange = viewModel::updateDayEndsAtFourAm,
+        onNextDoseAnswer = viewModel::answerNextDose,
         onSinceDateChange = viewModel::updateSinceDate,
         onStartTimeChange = viewModel::updateStartTime,
         onResetStartToNow = viewModel::resetStartToNow,
@@ -480,6 +481,7 @@ private fun MedicationGroupEditorScreenContent(
     onGroupColorChange: (MedicationGroupColorKey) -> Unit,
     onScheduleTypeChange: (MedicationGroupScheduleType) -> Unit,
     onDayEndsAtFourAmChange: (Boolean) -> Unit,
+    onNextDoseAnswer: (keepsTime: Boolean) -> Unit = {},
     onSinceDateChange: (LocalDate) -> Unit,
     onStartTimeChange: (LocalTime) -> Unit,
     onResetStartToNow: () -> Unit,
@@ -806,6 +808,21 @@ private fun MedicationGroupEditorScreenContent(
             Toast.LENGTH_SHORT,
         ).show()
         onDuplicateArchivedGroupResultConsumed()
+    }
+
+    val isNextDoseUnclear = uiState.isNextDoseUnclear(resolvedOccurrenceReferenceTime)
+    if (isNextDoseUnclear) {
+        NightOwlSheet(
+            readings = remember(uiState, resolvedOccurrenceReferenceTime) {
+                uiState.nightOwlReadings(resolvedOccurrenceReferenceTime)
+            },
+            now = resolvedOccurrenceReferenceTime,
+            turnsOn = uiState.medicationDayBoundary.endsAtFourAm,
+            dateFormatter = dateFormatter,
+            timeFormatter = timeFormatter,
+            onAnswer = onNextDoseAnswer,
+            onCancel = { onDayEndsAtFourAmChange(!uiState.medicationDayBoundary.endsAtFourAm) },
+        )
     }
 
     pendingSinceDate?.let { initialSinceDate ->
@@ -1598,7 +1615,8 @@ private fun MedicationGroupEditorScreenContent(
                             )
                         }
                         // Disabled, not hidden, once the plan is archived.
-                        val dayEndsAtFourAm = uiState.medicationDayBoundary.endsAtFourAm
+                        // Turned only once the sheet has its answer.
+                        val dayEndsAtFourAm = uiState.medicationDayBoundary.endsAtFourAm != isNextDoseUnclear
                         val dayBoundaryEnabled = !areFieldsRenderedLocked
                         val dayEndingItem: @Composable (Int, Int) -> Unit = { index, count ->
                             PreferenceSegmentedListItem(
