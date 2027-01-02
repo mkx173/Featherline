@@ -185,6 +185,56 @@ class NightOwlSheetTest {
         }
     }
 
+    /** Something changed, night owl turned on or off, and that changed back: as if it had never been changed. */
+    @Test
+    fun anythingChangedAndChangedBackAroundTheSwitchLeavesNoTrace() {
+        var compared = 0
+        fun MedicationGroupEditorUiState.times(vararg times: String) = copy(
+            dailyTimes = times.mapIndexed { index, time -> MedicationGroupScheduleTimeUiState(localId = dailyTimes.getOrNull(index)?.localId ?: "new", time = LocalTime.parse(time)) },
+            weeklyTime = LocalTime.parse(times.first()),
+        ).withNextDoseKept()
+        fun MedicationGroupEditorUiState.type(type: MedicationGroupScheduleType) = editorStateWithUpdatedScheduleType(this, type).withNextDoseKept()
+        for (ending in MedicationDayBoundary.entries) for (times in TIMES) for (weekdays in WEEKDAYS) for (interval in 1..3) {
+            if (weekdays.isNotEmpty() && times.size > 1) continue
+            val now = monday.plusDays(15).atTime(12, 0)
+            val form = form(plan(ending, times, weekdays, interval))
+            val saved = times.toTypedArray()
+            val other = if (form.scheduleType == MedicationGroupScheduleType.DAILY) MedicationGroupScheduleType.WEEKLY else MedicationGroupScheduleType.DAILY
+            // All of what a save has but the slots' IDs: a time taken off and added again is a new one.
+            fun MedicationGroupEditorUiState.saves() = toScheduleInput(now).copy(timeSlots = emptyList())
+            val straight = form.withNightOwl(!ending.endsAtFourAm)
+            val changes = mapOf<String, (MedicationGroupEditorUiState) -> MedicationGroupEditorUiState>(
+                "04:30" to { it.times("04:30", *saved.drop(1).toTypedArray()) }, "02:00" to { it.times("02:00", *saved.drop(1).toTypedArray()) },
+                "one time" to { it.times(saved.first()) }, "a time more" to { it.times(*saved, "01:15") }, "an evening more" to { it.times(*saved, "21:00") },
+                "every day" to { it.copy(dailyIntervalDays = "1").withNextDoseKept() }, "every 5" to { it.copy(dailyIntervalDays = "5").withNextDoseKept() },
+                "the other type" to { it.type(other) },
+            )
+            for ((name, change) in changes) {
+                val back = change(form).withNightOwl(!ending.endsAtFourAm).type(form.scheduleType)
+                    .copy(dailyIntervalDays = form.dailyIntervalDays).times(*saved)
+                val case = "$ending $times $weekdays every $interval, $name"
+                assertEquals(case, straight.isNextDoseUnclear(now), back.isNextDoseUnclear(now))
+                assertEquals(case, straight.saves(), back.saves())
+                // Turned back too there is nothing left of it.
+                assertEquals(case, form.saves(), back.withNightOwl(ending.endsAtFourAm).saves())
+                compared++
+            }
+        }
+        assertTrue("$compared", compared > 300)
+    }
+
+    /** An answer stands, also when the schedule is changed and changed back after it. */
+    @Test
+    fun anAnswerIsAskedForOnce() {
+        val now = monday.plusDays(15).atTime(12, 0)
+        for (keepsTime in listOf(true, false)) {
+            val answered = form(plan(Midnight, listOf("00:30", "22:00"), emptySet(), 2)).withNightOwl(true).withNextDose(keepsTime).copy(isNextDoseAnswered = true)
+            val back = answered.copy(dailyIntervalDays = "3").withNextDoseKept().copy(dailyIntervalDays = "2").withNextDoseKept()
+            assertEquals(answered, back)
+            assertFalse(back.isNextDoseUnclear(now))
+        }
+    }
+
     /** A new time after the switch is of the day the form shows: 22:00 to 00:30 is that night. */
     @Test
     fun aTimeChangedAfterTheSwitchStaysOnItsDay() {

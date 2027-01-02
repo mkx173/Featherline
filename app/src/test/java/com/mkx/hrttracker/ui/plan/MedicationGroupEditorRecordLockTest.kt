@@ -1101,6 +1101,24 @@ class MedicationGroupEditorRecordLockTest {
         }
     }
 
+    /** 00:30 changed to 04:30, night owl turned on, and 00:30 put back: it asks as it would have, and the answer stands. */
+    @Test
+    fun aTimePutBackAfterTheSwitchIsAskedAbout() = runTest(dispatcher) {
+        val groupUuid = createDailyPlan(halfPastMidnight, LocalTime.of(22, 0), interval = 2)
+        logRecord(groupUuid, since.atTime(halfPastMidnight))
+        val viewModel = editor(groupUuid)
+        val slot = viewModel.uiState.value.dailyTimes.single { it.time == halfPastMidnight }.localId
+        viewModel.updateDailyTime(slot, LocalTime.of(4, 30))
+        viewModel.updateDayEndsAtFourAm(true)
+        assertFalse(viewModel.uiState.value.isNextDoseUnclear(now))
+        viewModel.updateDailyTime(slot, halfPastMidnight)
+        assertTrue(viewModel.uiState.value.isNextDoseUnclear(now))
+        viewModel.answerNextDose(keepsTime = true)
+        viewModel.updateDailyIntervalDays("3")
+        viewModel.updateDailyIntervalDays("2")
+        assertFalse(viewModel.uiState.value.isNextDoseUnclear(now))
+    }
+
     /** Until the form has the plan's records it can't tell whether a dose has to keep its time. */
     @Test
     fun nightOwlWaitsForTheRecords() = runTest(dispatcher) {

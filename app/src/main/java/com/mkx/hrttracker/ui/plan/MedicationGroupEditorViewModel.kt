@@ -439,7 +439,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
             if (it.isArchived) {
                 it
             } else {
-                it.copy(weeklyTime = time.withSecond(0).withNano(0))
+                it.copy(weeklyTime = time.withSecond(0).withNano(0)).withNextDoseKept()
             }
         }
     }
@@ -456,7 +456,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
 
     /** The answer to when the next dose is ([isNextDoseUnclear]): at the time that one has now, or on its day. */
     fun answerNextDose(keepsTime: Boolean) {
-        _uiState.update { if (it.isNextDoseUnclear(currentMinute.value)) it.withNextDose(keepsTime) else it }
+        _uiState.update { if (it.isNextDoseUnclear(currentMinute.value)) it.withNextDose(keepsTime).copy(isNextDoseAnswered = true) else it }
     }
 
     // A calendar date and time: 11:00 picked at 00:30 is 11:00 that day, night owl or not.
@@ -519,7 +519,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
             if (it.isArchived) {
                 it
             } else {
-                it.copy(dailyIntervalDays = parseScheduleInterval(intervalDays).toString())
+                it.copy(dailyIntervalDays = parseScheduleInterval(intervalDays).toString()).withNextDoseKept()
             }
         }
     }
@@ -581,7 +581,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
             } else {
                 it.copy(
                     dailyTimes = appendDailyTime(it.dailyTimes, time)
-                )
+                ).withNextDoseKept()
             }
         }
     }
@@ -2367,6 +2367,8 @@ data class MedicationGroupEditorUiState(
     val medicationDayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
     /** The day each schedule of a plan with a past counts from once night owl is turned on or off ([withNextDoseKept]). */
     val countsFrom: Map<MedicationGroupScheduleType, LocalDate> = emptyMap(),
+    /** Whether the user said when the next dose is, or the form had night owl before the plan's first record: that stands. */
+    val isNextDoseAnswered: Boolean = false,
     /** The weekdays that moved with it, as it left them: turned back, they and no others go back. */
     val movedWeekdays: Set<DayOfWeek> = emptySet(),
     val weeklyIntervalWeeks: String = "1",

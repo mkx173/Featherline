@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.repository.isKeptBy
 import com.mkx.hrttracker.data.repository.isNextDoseUnclear
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
@@ -76,13 +77,16 @@ import java.time.temporal.ChronoUnit
 internal fun MedicationGroupEditorUiState.withNightOwl(enabled: Boolean): MedicationGroupEditorUiState {
     val boundary = MedicationDayBoundary.fromSwitch(enabled)
     if (isArchived || (isEditing && !areEntriesLoaded) || boundary == medicationDayBoundary) return this
-    return copy(
-        medicationDayBoundary = boundary,
-        countsFrom = emptyMap(),
-        weeklyDaysOfWeek = weeklyDaysOfWeek.mapTo(mutableSetOf()) { day -> if (day in movedWeekdays) day.plus(boundary.daysADoseMoves) else day },
-        movedWeekdays = emptySet(),
-    ).withNextDoseKept()
+    return withWeekdaysMovedBack()
+        .copy(medicationDayBoundary = boundary, countsFrom = emptyMap(), isNextDoseAnswered = false)
+        .withNextDoseKept()
 }
+
+/** This with the weekdays that moved for night owl where they were, and any the user picked since as picked. */
+private fun MedicationGroupEditorUiState.withWeekdaysMovedBack(): MedicationGroupEditorUiState = copy(
+    weeklyDaysOfWeek = weeklyDaysOfWeek.mapTo(mutableSetOf()) { day -> if (day in movedWeekdays) day.minus(medicationDayBoundary.daysADoseMoves) else day },
+    movedWeekdays = emptySet(),
+)
 
 /** How many days later a dose before 04:00 is, its time kept, once days end at this. */
 private val MedicationDayBoundary.daysADoseMoves: Long get() = if (endsAtFourAm) -1 else 1
@@ -102,11 +106,29 @@ private val MedicationGroupEditorUiState.isNightOwlUnsettled: Boolean
  * all are before 04:00 their days move for it, and where none is nothing has to. With doses on both
  * sides it stays open: every day they all keep their times, and every 2 or more days they can't, and
  * the form asks ([isNextDoseUnclear]), also once an edit after the switch makes it so.
+ *
+ * It is settled once, and a time the user changes after it stays on its day: night owl turned on, 22:00
+ * to 00:30 is that night. But a schedule put back as saved is settled as if just switched, unless the user
+ * answered: its doses are the plan's own again, whatever it was while it was settled.
  */
 internal fun MedicationGroupEditorUiState.withNextDoseKept(): MedicationGroupEditorUiState {
-    if (!isNightOwlUnsettled) return this
-    val (small, others) = scheduleTimesForSave(this).partition(MedicationDayBoundary.FourAm::isPastMidnight)
-    return if (small.isNotEmpty() && others.isNotEmpty()) this else withNextDose(keepsTime = small.isNotEmpty())
+    val open = putBackAsSaved() ?: this
+    if (!open.isNightOwlUnsettled) return this
+    val (small, others) = scheduleTimesForSave(open).partition(MedicationDayBoundary.FourAm::isPastMidnight)
+    return if (small.isNotEmpty() && others.isNotEmpty()) open else open.withNextDose(keepsTime = small.isNotEmpty())
+}
+
+/** This with the shown schedule not settled, if that is the saved one again but for night owl; else null. */
+private fun MedicationGroupEditorUiState.putBackAsSaved(): MedicationGroupEditorUiState? {
+    val saved = savedPlan?.schedule?.takeIf { !isNextDoseAnswered } ?: return null
+    val open = when {
+        scheduleType == MedicationGroupScheduleType.DAILY || movedWeekdays.isEmpty() -> this
+        // Weekdays picked since are the user's.
+        weeklyDaysOfWeek != movedWeekdays -> return null
+        else -> withWeekdaysMovedBack()
+    }
+    return open.copy(countsFrom = countsFrom - scheduleType)
+        .takeIf { saved.isKeptBy(it.toScheduleInput(LocalDateTime.MIN).copy(dayBoundary = saved.dayBoundary)) }
 }
 
 /**
@@ -115,7 +137,10 @@ internal fun MedicationGroupEditorUiState.withNextDoseKept(): MedicationGroupEdi
  */
 internal fun MedicationGroupEditorUiState.withNightOwlAsShown(): MedicationGroupEditorUiState =
     if (!isNightOwlUnsettled) this else {
-        copy(countsFrom = MedicationGroupScheduleType.entries.associateWith { checkNotNull(savedPlan).schedule.since })
+        copy(
+            countsFrom = MedicationGroupScheduleType.entries.associateWith { checkNotNull(savedPlan).schedule.since },
+            isNextDoseAnswered = true,
+        )
     }
 
 /** Whether the form has to ask when the next dose is, and doesn't save until it is told. */
