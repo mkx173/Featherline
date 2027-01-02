@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 // The medium widget's bottom card must never claim "nothing more today" while a missed
 // dose is still loggable: a past-grace slot stays selected (for an out-of-window log)
@@ -119,6 +120,17 @@ class HrtWidgetActiveRowSelectionTest {
         val selected = selectMediumActiveScheduledGroup(listOf(missedLastNight, dueNow))
 
         assertEquals(listOf(dueNow), selected)
+    }
+
+    @Test
+    fun theNextDoseIsTheFirstToCome_onTheNightTheClocksGoForward() {
+        // New York skips 02:00 to 03:00 on March 8, so a 02:30 dose is due at 03:30.
+        val night = LocalDateTime.of(2026, 3, 8, 0, 0)
+        val skipped = row(WidgetDoseStatus.UPCOMING, night.withHour(2).withMinute(30))
+        val three = row(WidgetDoseStatus.UPCOMING, night.withHour(3))
+
+        assertEquals(listOf(three), selectMediumActiveScheduledGroup(listOf(skipped, three), ZoneId.of("America/New_York")))
+        assertEquals(listOf(skipped), selectMediumActiveScheduledGroup(listOf(skipped, three), ZoneId.of("Asia/Tokyo")))
     }
 
     @Test

@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening a record to edit it no longer shows Delete growing in next to Save as the sheet slides up, such as after logging a dose. The buttons of a removed patch no longer move as its sheet opens either.
 - On Samsung phones, the time picker opened from a sheet, such as when logging a dose, is no longer as wide as the screen.
 - In the first hour after the clocks go forward, archiving a plan or changing its doses applies to a dose from the skipped hour that is still to come: at 03:05, a 02:30 dose is due at 03:30. It used to stay, and showed as missed later.
+- On the night the clocks go forward, the medium home-screen widget names the dose that really comes next. A 02:30 dose, due at 03:30 that night, came before a 03:00 one.
 
 ## [1.5.1] - 2026-12-29
 

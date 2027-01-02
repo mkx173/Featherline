@@ -565,9 +565,11 @@ internal fun selectActiveScheduledGroup(
 // consistent with the large widget's last-night section.
 internal fun selectMediumActiveScheduledGroup(
     doseRows: List<WidgetDoseRow>,
+    zoneId: ZoneId = ZoneId.systemDefault(),
 ): List<WidgetDoseRow>? = selectActiveScheduledGroup(
     groupRowsByScheduledGroupSlot(doseRows.filterNot { it.isManualRecord })
-        .sortedBy { it.first().scheduledAt }
+        // Between instants: on the night the clocks go forward, a 02:30 dose comes after a 03:00 one.
+        .sortedBy { it.first().scheduledAt.atZone(zoneId).toInstant() }
 )
 
 // ── State definition ──────────────────────────────────────────────────────────
