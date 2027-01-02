@@ -870,11 +870,7 @@ fun HrtTrackerNavHost(
                 // Root the destination under the tab the user is on now, read at the
                 // tap: pages swipe without navigating, so the one the snackbar
                 // appeared over may be gone.
-                navController.navigate(
-                    postLogStockWarningDestination(warning, latestSelectedBottomScreen.route),
-                ) {
-                    launchSingleTop = true
-                }
+                navController.openPostLogStockWarning(warning, latestSelectedBottomScreen.route)
             }
         }
     }
@@ -2266,6 +2262,22 @@ internal fun canOpenOverlaySheetFrom(
     isCurrentDestination: Boolean,
 ): Boolean =
     isCurrentDestination && originState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+
+/**
+ * Opens what [warning] is about, unless it is the page open now. Another medication's page or the
+ * medication picker gets it on top: launchSingleTop would give that page the new arguments and keep
+ * its ViewModel, and so its medication.
+ */
+internal fun NavController.openPostLogStockWarning(warning: PostLogStockWarning, topLevelParentRoute: String) {
+    val entry = currentBackStackEntry
+    val isOpen = when (warning) {
+        is PostLogStockWarning.Single -> entry?.destination?.route == Screen.MedicineDetail.route &&
+            entry.arguments?.getString(MedicineDetailViewModel.MEDICINE_ID_ARG) == warning.medicine.uuid.toString()
+        is PostLogStockWarning.Many -> entry?.destination?.route == Screen.Medicines.route &&
+            entry.arguments?.getString(SLOT_RESULT_KEY_ARG) == null
+    }
+    if (!isOpen) navigate(postLogStockWarningDestination(warning, topLevelParentRoute))
+}
 
 private fun topLevelParentArgs(defaultValue: String) = listOf(
     navArgument(TOP_LEVEL_PARENT_ARG) {
