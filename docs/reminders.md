@@ -465,12 +465,11 @@ at app start only.
     the valid dose's on-time window ignores a gap dose it silences: its
     previous dose skips one whose moment is at or after its own, still
     picked on the wall clock (by instant, 03:05 logged at 03:08 would be
-    outside). A gap dose that rings bounds its neighbours as before. A
-    change to the plan, or its archive, made while a gap dose that rings
-    is still to come takes over from that dose's time (`cutoffAt`), so at
-    03:05 it takes the 02:30 dose along. A change that adds a time come
-    since, such as 03:00, doesn't (`cutoffOfChange`): that one would have
-    been missed before it was added;
+    outside). A gap dose that rings bounds its neighbours as before. Archiving
+    the plan while a gap dose that rings is still to come takes that dose
+    along (`cutoffAt`): at 03:05, the 02:30 one. A change to the plan
+    doesn't. It goes by the clock alone, so the dose stays as it was and
+    rings at 03:30, also when the change moves it or takes it off;
   - a dose in the hour first armed on its second pass, as for a plan
     created then, keeps its first-pass instant, so the part of its
     repeats still to come rings in the second pass, early on the clock

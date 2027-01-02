@@ -8,7 +8,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** The wall time a save hides the past up to, a "Now" start means and a change takes over from, around a clock change. */
+/** The wall time a save hides the past up to, a "Now" start means and an archive ends a plan at, around a clock change. */
 class RepeatedHourEndTest {
     private val newYork = ZoneId.of("America/New_York")
     // Nov 7, 2027: 02:00 EDT goes back to 01:00 EST.
@@ -36,7 +36,7 @@ class RepeatedHourEndTest {
 
     /** Mar 14, 2027 goes from 02:00 EST to 03:00 EDT, so a dose in between is due an hour later. */
     @Test
-    fun afterASkippedHour_aChangeTakesOverFromItsFirstDoseStillToCome() {
+    fun afterASkippedHour_anArchiveEndsThePlanAtItsFirstDoseStillToCome() {
         fun cutoff(now: String, vararg doses: String): String {
             val at = LocalDate.of(2027, 3, 14).atTime(LocalTime.parse(now))
             val schedule = MedicationGroupSchedule(
@@ -62,7 +62,7 @@ class RepeatedHourEndTest {
     }
 
     @Test
-    fun onARepeatedHour_aChangeTakesOverFromItsEnd() {
+    fun onARepeatedHour_anArchiveEndsThePlanAtItsEnd() {
         val timeline = MedicationGroupSchedule(
             type = MedicationGroupScheduleType.DAILY,
             interval = 1,

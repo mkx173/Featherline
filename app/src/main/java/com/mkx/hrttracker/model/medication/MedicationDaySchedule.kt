@@ -226,11 +226,11 @@ internal fun LocalDateTime.orRepeatedHourEnd(clockNow: Instant, zoneId: ZoneId =
 }
 
 /**
- * The wall-clock time a change to this plan, or its archive, made at [now] takes over from: from it
- * on, the doses are still ahead. [orRepeatedHourEnd], but just after the clocks went forward the
- * time of the first dose in the skipped hour that is still to come: at 03:05 a 02:30 dose is, at
- * 03:30. Not if a later dose has come since: no wall time has that one behind it and the 02:30 one
- * ahead, and it silences the 02:30 one, which never rings (docs/reminders.md).
+ * The wall-clock time this plan ends at when it is archived at [now]: the doses from it on are still
+ * ahead. [orRepeatedHourEnd], but just after the clocks went forward the time of the first dose in
+ * the skipped hour that is still to come: at 03:05 a 02:30 dose is, at 03:30. Not if a later dose
+ * has come since: no wall time has that one behind it and the 02:30 one ahead, and it silences the
+ * 02:30 one, which never rings (docs/reminders.md).
  */
 internal fun PlanTimeline.cutoffAt(
     now: LocalDateTime,

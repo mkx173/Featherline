@@ -18,7 +18,6 @@ import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.SaveRefusal
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.changedBy
-import com.mkx.hrttracker.data.repository.cutoffOfChange
 import com.mkx.hrttracker.data.repository.keepsPast
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -2021,15 +2020,9 @@ private fun MedicationGroupSchedule.loadedStart(): ScheduleStart =
     pickedStartAt?.let { startAt -> ScheduleStart.Loaded(startAt, since) } ?: ScheduleStart.WholeDay
 
 /** The plan as saving this draft at [now] leaves it, for one with a past; null for any other. */
-internal fun MedicationGroupEditorUiState.planOnceSaved(
-    now: LocalDateTime,
-    clockNow: Instant = now.atZone(ZoneId.systemDefault()).toInstant(),
-    zoneId: ZoneId = ZoneId.systemDefault(),
-): MedicationGroup? = savedPlan?.takeIf { hasPast && !isArchived }?.let { plan ->
-    val schedule = toScheduleInput(now)
-    val items = medications.map { it.toInput() }
-    plan.changedBy(schedule, items, loggedDoseTimes, plan.cutoffOfChange(schedule, items, loggedDoseTimes, now, clockNow, zoneId))
-}
+internal fun MedicationGroupEditorUiState.planOnceSaved(now: LocalDateTime): MedicationGroup? =
+    savedPlan?.takeIf { hasPast && !isArchived }
+        ?.changedBy(toScheduleInput(now), medications.map { it.toInput() }, loggedDoseTimes, now)
 
 internal fun MedicationGroupMedicationItemUiState.toInput() = MedicationGroupMedicationInput(
     uuid = persistedMedicationId?.let(UUID::fromString),
