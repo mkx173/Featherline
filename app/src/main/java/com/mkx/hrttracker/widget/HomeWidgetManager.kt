@@ -112,17 +112,7 @@ class HomeWidgetManager @Inject constructor(
         // Rebuild only the widget snapshot when widget-facing settings change.
         appScope.launch {
             settingsRepository.settingsState
-                .map { settings ->
-                    listOf(
-                        settings.hideMedicationDetails,
-                        settings.adaptiveColorEnabled,
-                        settings.homeE2DisplayUnit,
-                        settings.homeTDisplayUnit,
-                        settings.hrtMode,
-                        settings.appLanguageOption,
-                        settings.showArchivedGroupRecords,
-                    )
-                }
+                .map { settings -> settings.widgetSettings() }
                 .distinctUntilChanged()
                 .drop(1)
                 // Terminal guard: keep an upstream failure off the handler-less appScope

@@ -301,6 +301,7 @@ class WidgetSnapshotRepositoryTest {
         homeSnapshotRepository = homeSnapshotRepository,
         widgetSnapshotRepository = repository,
         e2EstimateRepository = mockk(relaxed = true),
+        settingsKey = widgetSettingsKey(SettingsState(), uses24HourFormat = true),
         rerender = {},
     )
 

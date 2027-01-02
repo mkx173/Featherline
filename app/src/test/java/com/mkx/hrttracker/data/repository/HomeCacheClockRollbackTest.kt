@@ -26,6 +26,7 @@ import com.mkx.hrttracker.widget.WidgetSnapshotRecord
 import com.mkx.hrttracker.widget.WidgetSnapshotRepository
 import com.mkx.hrttracker.widget.WidgetSnapshotStore
 import com.mkx.hrttracker.widget.handleWidgetDailyRefresh
+import com.mkx.hrttracker.widget.widgetSettingsKey
 import com.mkx.hrttracker.widget.pushHrtWidgets
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
@@ -328,6 +329,7 @@ class HomeCacheClockRollbackTest {
                 homeSnapshotRepository = repository,
                 widgetSnapshotRepository = rolled.widgets,
                 e2EstimateRepository = mockk(relaxed = true),
+                settingsKey = widgetSettingsKey(SettingsState(), uses24HourFormat = true),
                 rerender = {},
             )
             settle()
@@ -521,6 +523,7 @@ class HomeCacheClockRollbackTest {
             homeSnapshotRepository = repository,
             widgetSnapshotRepository = widgets,
             e2EstimateRepository = mockk(relaxed = true),
+            settingsKey = widgetSettingsKey(SettingsState(), uses24HourFormat = true),
             rerender = {},
         )
         settle()
@@ -544,6 +547,7 @@ class HomeCacheClockRollbackTest {
             homeSnapshotRepository = repository,
             widgetSnapshotRepository = widgets,
             e2EstimateRepository = mockk(relaxed = true),
+            settingsKey = widgetSettingsKey(SettingsState(), uses24HourFormat = true),
             rerender = { rerenders += 1 },
         )
         settle()

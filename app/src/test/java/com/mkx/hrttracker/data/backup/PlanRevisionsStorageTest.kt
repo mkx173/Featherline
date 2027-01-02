@@ -9,6 +9,7 @@ import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.MedicationGroupMedicationInput
+import com.mkx.hrttracker.data.repository.CurrentOrFuturePlannedSlotsBlockArchiveException
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationGroupSaveRefusedException
 import com.mkx.hrttracker.data.repository.SaveRefusal
@@ -33,7 +34,9 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.timeline
+import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
+import com.mkx.hrttracker.reminder.nextReminderAlert
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
 import io.mockk.coEvery
 import io.mockk.every
@@ -42,6 +45,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.TimeZone
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -208,6 +212,47 @@ class PlanRevisionsStorageTest {
                 assertEquals(SaveRefusal.LOCKED, (failure as? MedicationGroupSaveRefusedException)?.refusal)
             }
             assertEquals(archived, plans.getGroup(plan.uuid))
+        }
+    }
+
+    /** On the night New York skips 02:00 to 03:00, a 02:30 dose is due at 03:30: at 03:05 it is still to come. */
+    @Test
+    fun justAfterTheClocksGoForward_anArchiveTakesTheSkippedHoursDoseAlong_andAChangeLeavesIt() = runBlocking {
+        val savedZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        try {
+            val sunday = LocalDate.of(2027, 3, 14)
+            val halfPastTwo = LocalTime.of(2, 30)
+            suspend fun createAtNight(): MedicationGroup {
+                val plan = create()
+                log(plan.uuid, since.atTime(8, 0), plan.slot(8))
+                save(plan.uuid, mapOf(plan.slot(8) to halfPastTwo, plan.slot(20) to at(20)), count = 1)
+                return plans.getGroup(plan.uuid)!!
+            }
+            val at = sunday.atTime(3, 5)
+
+            val archived = createAtNight()
+            plans.archiveGroup(archived.uuid, now = instant(at))
+            assertEquals(emptyList<Any>(), plans.getGroup(archived.uuid)!!.dosesOn(sunday))
+            assertEquals(listOf(halfPastTwo to 1, at(20) to 1), plans.getGroup(archived.uuid)!!.dosesOn(sunday.minusDays(1)))
+
+            // Logged ahead, it holds the archive off, as any dose not due yet does; from 03:31 on it is of the past.
+            val logged = createAtNight()
+            log(logged.uuid, sunday.atTime(halfPastTwo), logged.schedule.timeSlots.first().uuid)
+            assertTrue(runCatching { plans.archiveGroup(logged.uuid, now = instant(at)) }.exceptionOrNull() is CurrentOrFuturePlannedSlotsBlockArchiveException)
+            plans.archiveGroup(logged.uuid, now = instant(sunday.atTime(3, 31)))
+            assertEquals(listOf(halfPastTwo to 1), plans.getGroup(logged.uuid)!!.dosesOn(sunday))
+
+            // A change goes by the clock alone: one time can't tell the 02:30 dose, moved or taken
+            // off, from a time added at 03:00.
+            val moved = createAtNight()
+            save(moved.uuid, mapOf(moved.schedule.timeSlots.first().uuid to at(4), moved.slot(20) to at(20)), count = 2, at = at)
+            assertEquals(listOf(halfPastTwo to 1, at(20) to 2), plans.getGroup(moved.uuid)!!.dosesOn(sunday))
+            // It rings at 03:30.
+            val alert = plans.getGroup(moved.uuid)!!.nextReminderAlert(instant(at), emptyList(), ReminderRepeats(count = 0), null, ZoneId.systemDefault())
+            assertEquals(sunday.atTime(halfPastTwo) to instant(sunday.atTime(3, 30)), alert?.let { it.doseAt to it.alertAt })
+        } finally {
+            TimeZone.setDefault(savedZone)
         }
     }
 

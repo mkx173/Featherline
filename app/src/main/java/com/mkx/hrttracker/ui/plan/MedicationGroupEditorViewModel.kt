@@ -44,7 +44,9 @@ import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.inferredOrSelectedPreparationType
 import com.mkx.hrttracker.ui.medication.medicationCountValidationErrorRes
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
+import com.mkx.hrttracker.model.medication.cutoffAt
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
+import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.shared.toNfc
 import com.mkx.hrttracker.ui.medication.parseMedicationCountText
 import com.mkx.hrttracker.ui.medication.requiresCustomName
@@ -301,21 +303,22 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 // The saved plan's ending, as the repository archives with, not an
                 // unsaved toggle.
                 _uiState
-                    .map { it.editingGroupId to it.originalMedicationDayBoundary }
+                    .map { Triple(it.editingGroupId, it.originalMedicationDayBoundary, it.savedPlan) }
                     .distinctUntilChanged(),
                 appTimeSource.currentSnapshot,
                 // Re-run when a save ends, so a record logged during a refused save locks the
                 // form at once instead of at the next minute tick. Not when a delete of the
                 // records ends: that sets the counts itself, and the last list may predate it.
                 _uiState.map { it.isSaving }.distinctUntilChanged(),
-            ) { entriesOrNull, (currentEditingGroupId, boundary), timeSnapshot, _ ->
+            ) { entriesOrNull, (currentEditingGroupId, boundary, savedPlan), timeSnapshot, _ ->
+                val now = appTimeSource.now()
                 Triple(
                     entryCountsForGroup(
                         entries = entriesOrNull.orEmpty(),
                         groupId = currentEditingGroupId,
-                        // As the repository's archive cutoff: a repeated hour's first-pass
-                        // doses are behind it on the second pass.
-                        currentMinute = timeSnapshot.minute.orRepeatedHourEnd(appTimeSource.now(), timeSnapshot.zone),
+                        // As the repository's archive cutoff.
+                        currentMinute = savedPlan?.timeline?.cutoffAt(timeSnapshot.minute, now, timeSnapshot.zone)
+                            ?: timeSnapshot.minute.orRepeatedHourEnd(now, timeSnapshot.zone),
                         boundary = boundary,
                         zoneId = timeSnapshot.zone,
                         areEntriesLoaded = entriesOrNull != null,

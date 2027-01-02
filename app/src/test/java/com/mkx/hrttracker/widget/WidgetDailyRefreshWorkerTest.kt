@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.widget
 
+import android.content.Context
+import androidx.work.ListenableWorker
 import com.mkx.hrttracker.data.repository.E2Derivation
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.E2InputsRecord
@@ -11,13 +13,27 @@ import com.mkx.hrttracker.data.repository.HomeEstimateKey
 import com.mkx.hrttracker.data.repository.HomeSnapshotRecord
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.e2Inputs
+import com.mkx.hrttracker.data.repository.Digest
+import com.mkx.hrttracker.data.repository.E2FitRecord
+import com.mkx.hrttracker.data.repository.FitOutcome
+import com.mkx.hrttracker.model.medication.MedicationGroup
+import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
+import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
+import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
+import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.pk.PkCalibrationLab
+import com.mkx.hrttracker.model.pk.PkCalibrationLabIgnoreReason
+import com.mkx.hrttracker.model.settings.AppLanguageOption
+import com.mkx.hrttracker.model.settings.SettingsState
+import dagger.hilt.android.EntryPointAccessors
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.confirmVerified
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
@@ -35,6 +51,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -42,6 +59,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.TimeZone
+import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WidgetDailyRefreshWorkerTest {
@@ -194,6 +212,131 @@ class WidgetDailyRefreshWorkerTest {
     }
 
     @Test
+    fun aRecordBuiltFromOtherSettings_isRewritten_asAfterAWriteThatThrewOnceTheyChanged() = runTest {
+        coEvery { widgetSnapshotRepository.writeWidgetSnapshot(any()) } returns true
+        // The clock's format and "Show archived records" too, which the record shows only in its rows.
+        val settings = SettingsState()
+        val others = listOf(
+            widgetSettingsKey(settings.copy(appLanguageOption = AppLanguageOption.entries.first { it != settings.appLanguageOption }), true),
+            widgetSettingsKey(settings.copy(showArchivedGroupRecords = !settings.showArchivedGroupRecords), true),
+            widgetSettingsKey(settings, false),
+            // A record from before the key.
+            null,
+        )
+
+        for (key in others) refresh(widget().copy(settingsKey = key))
+        coVerify(exactly = others.size) { widgetSnapshotRepository.writeWidgetSnapshot(state) }
+        assertEquals(0, rerenders)
+        refresh(widget())
+        assertEquals(1, rerenders)
+    }
+
+    @Test
+    fun anArchivedPlansDose_isRewrittenOnceMissed_afterFlyingWest() = runTest {
+        coEvery { widgetSnapshotRepository.writeWidgetSnapshot(any()) } returns true
+        // Archived at 20:00 in Tokyo, with a 14:00 dose nobody took; then, the same day, the morning
+        // in New York. The record has no row for it until 14:00 has passed there.
+        fun archived(cutoff: LocalDateTime) = MedicationGroup(
+            uuid = UUID(0, 1),
+            name = "Archived",
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = today.minusDays(3),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(java.time.LocalTime.of(14, 0)),
+            ),
+            medications = listOf(testMedicationGroupMedication(medicine = testMedicine())),
+            archivedAt = cutoff.atZone(zoneId).toInstant(),
+            archivedAtLocal = cutoff,
+            createdAt = Instant.EPOCH,
+            updatedAt = Instant.EPOCH,
+        )
+        fun handOut(cutoff: LocalDateTime) = state.copy(homeData = state.homeData?.copy(archivedGroups = listOf(archived(cutoff))))
+            .also { coEvery { homeSnapshotRepository.currentState() } returns it }
+        val built = widget(builtAt = today.atTime(13, 45))
+
+        val west = handOut(today.atTime(20, 0))
+        refresh(built, at = today.atTime(14, 0))
+        assertEquals(1, rerenders)
+        refresh(built, at = today.atTime(14, 15))
+        coVerify(exactly = 1) { widgetSnapshotRepository.writeWidgetSnapshot(west) }
+        // Once it is in the record, and for a plan archived before the dose, there is nothing to add.
+        refresh(widget(builtAt = today.atTime(14, 15)), at = today.atTime(14, 30))
+        handOut(today.atTime(13, 50))
+        refresh(built, at = today.atTime(14, 15))
+        coVerify(exactly = 1) { widgetSnapshotRepository.writeWidgetSnapshot(any()) }
+        assertEquals(3, rerenders)
+    }
+
+    @Test
+    fun aLabDatedAheadOfTheLastRun_getsARunOnceItIsDue() = runTest {
+        val lab = UUID(0, 2)
+        val dueAt = now.atZone(zoneId).toInstant()
+        val inputs = checkNotNull(state.e2Inputs).copy(
+            labs = listOf(mockk<PkCalibrationLab> {
+                every { resultId } returns lab
+                every { collectedAtEpochMillis } returns dueAt.toEpochMilli()
+            }),
+            fit = E2FitRecord(
+                fitId = Digest("lab"),
+                epoch = 0,
+                outcome = FitOutcome.Solved(
+                    result = mockk { every { ignoredLabs } returns mapOf(lab to PkCalibrationLabIgnoreReason.FUTURE) },
+                    originEpochMillis = 0L,
+                ),
+            ),
+        )
+        coEvery { homeSnapshotRepository.currentState() } returns state.copy(e2Inputs = inputs)
+        coEvery { widgetSnapshotRepository.writeWidgetSnapshot(any()) } returns true
+
+        refresh(widget(builtAt = now.minusMinutes(1)), at = now.minusMinutes(1))
+        coVerify(exactly = 0) { homeSnapshotRepository.rebuildNow() }
+        assertEquals(1, rerenders)
+        // Re-rendered too, and stale rows rewritten: the run can fail and publish nothing.
+        refresh(widget())
+        coVerify(exactly = 1) { homeSnapshotRepository.rebuildNow() }
+        assertEquals(2, rerenders)
+        refresh(widget(source = null))
+        coVerify(exactly = 1) { widgetSnapshotRepository.writeWidgetSnapshot(any()) }
+        coVerify(exactly = 2) { homeSnapshotRepository.rebuildNow() }
+        assertEquals(2, rerenders)
+
+        // Whatever throws on the way: the rewrite, or the render.
+        coEvery { widgetSnapshotRepository.writeWidgetSnapshot(any()) } throws IllegalStateException("disk full")
+        refresh(widget(source = null))
+        coVerify(exactly = 3) { homeSnapshotRepository.rebuildNow() }
+        assertEquals(3, rerenders)
+        assertTrue(runCatching { refresh(widget(), rerender = { error("render") }) }.isFailure)
+        coVerify(exactly = 4) { homeSnapshotRepository.rebuildNow() }
+    }
+
+    @Test
+    fun aFailedSettingsRead_stillReRendersAndWarms() = runTest {
+        mockkStatic(EntryPointAccessors::class)
+        mockkStatic("com.mkx.hrttracker.widget.HrtWidgetKt")
+        coEvery { updateAllHrtWidgets(any()) } returns Unit
+        val context: Context = mockk(relaxed = true)
+        // Fresh whatever the real clock, which doWork reads, says.
+        val record = widget(builtAt = LocalDateTime.now())
+            .copy(anchorDateEpochDay = Long.MAX_VALUE, fourAmAnchorDateEpochDay = Long.MAX_VALUE)
+        every { EntryPointAccessors.fromApplication(any(), WidgetEntryPoint::class.java) } returns mockk {
+            every { widgetSnapshotStore() } returns mockk { coEvery { readSnapshot() } returns record }
+            every { homeSnapshotRepository() } returns homeSnapshotRepository
+            every { widgetSnapshotRepository() } returns widgetSnapshotRepository
+            every { e2EstimateRepository() } returns e2EstimateRepository
+            every { settingsRepository() } returns mockk { coEvery { getCurrentSettings() } throws IOException("read failed") }
+            every { diagnosticsLogger() } returns mockk(relaxed = true)
+        }
+
+        assertEquals(ListenableWorker.Result.success(), WidgetDailyRefreshWorker(context, mockk(relaxed = true)).doWork())
+
+        coVerify(exactly = 1) { updateAllHrtWidgets(any()) }
+        coVerify(exactly = 0) { widgetSnapshotRepository.writeWidgetSnapshot(any()) }
+        coVerify(exactly = 1) { e2EstimateRepository.warmHome() }
+    }
+
+    @Test
     fun aRewriteThatThrows_stillReRendersAndWarms() = runTest {
         coEvery { widgetSnapshotRepository.writeWidgetSnapshot(any()) } throws IllegalStateException("disk full")
 
@@ -291,14 +434,20 @@ class WidgetDailyRefreshWorkerTest {
             refresh(fresh)
         }
         coVerify(exactly = 3) { homeSnapshotRepository.rebuildNow() }
-        assertEquals(0, rerenders)
+        // Each re-rendered too: the run can fail again.
+        assertEquals(3, rerenders)
 
         // A run pending or going: its publish rewrites the widget, so this only re-renders.
         rebuilding.value = true
         coEvery { homeSnapshotRepository.currentState() } returns null
         refresh(fresh)
         coVerify(exactly = 3) { homeSnapshotRepository.rebuildNow() }
-        assertEquals(1, rerenders)
+        assertEquals(4, rerenders)
+
+        // And a render that throws doesn't keep the run from being asked for.
+        rebuilding.value = false
+        assertTrue(runCatching { refresh(fresh, rerender = { error("render") }) }.isFailure)
+        coVerify(exactly = 4) { homeSnapshotRepository.rebuildNow() }
     }
 
     @Test
@@ -405,15 +554,19 @@ class WidgetDailyRefreshWorkerTest {
         at: LocalDateTime = now,
         e2EstimateRepository: E2EstimateRepository = this.e2EstimateRepository,
         clockNow: Instant = at.atZone(ZoneId.systemDefault()).toInstant(),
+        rerender: suspend () -> Unit = { rerenders++ },
     ) = handleWidgetDailyRefresh(
         now = at,
         snapshot = snapshot,
         homeSnapshotRepository = homeSnapshotRepository,
         widgetSnapshotRepository = widgetSnapshotRepository,
         e2EstimateRepository = e2EstimateRepository,
-        rerender = { rerenders++ },
+        settingsKey = settingsKey,
+        rerender = rerender,
         clockNow = clockNow,
     )
+
+    private val settingsKey = widgetSettingsKey(SettingsState(), uses24HourFormat = true)
 
     private val clock = MutableClock(now.atZone(zoneId).toInstant())
     private var stored: HomeE2EstimateRecord? = null
@@ -467,6 +620,7 @@ class WidgetDailyRefreshWorkerTest {
         doseRows = rows,
         pkProjection = null,
         sourceGeneratedAtEpochMillis = source,
+        settingsKey = settingsKey,
     )
 
     private fun row(status: WidgetDoseStatus, scheduledAt: LocalDateTime) = WidgetDoseRow(

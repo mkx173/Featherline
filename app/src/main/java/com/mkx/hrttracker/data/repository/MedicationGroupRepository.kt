@@ -20,6 +20,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
+import com.mkx.hrttracker.model.medication.cutoffAt
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.PlanRevision
@@ -190,20 +191,23 @@ class MedicationGroupRepository @Inject constructor(
     ): LocalDateTime {
         val nowEpochMillis = now.toEpochMilli()
         val systemZone = ZoneId.systemDefault()
-        // On a repeated hour's second pass, that hour's end: the doses of its first pass are
-        // behind the cutoff, so a logged one doesn't block the archive and a missed one stays.
-        val nowLocal = now.toLocalDateTime(systemZone).orRepeatedHourEnd(now, systemZone)
+        val nowLocal = now.toLocalDateTime(systemZone)
         val groupRow = database.medicationGroupDao().getGroup(uuid.toString())
             ?: throw MedicationGroupNotFoundException(uuid)
         // Archived is final: archiving again would move its cutoff.
         if (groupRow.group.archivedAtEpochMillis != null) {
             throw MedicationGroupAlreadyArchivedException(uuid)
         }
+        // On a repeated hour's second pass, that hour's end: the doses of its first pass are
+        // behind the cutoff, so a logged one doesn't block the archive and a missed one stays.
+        // After a skipped hour, its first dose still to come, which goes with the plan.
+        val cutoffNow = groupRow.toMedicationGroupModel(database.resolveMedicinesForGroups(listOf(groupRow)))
+            .timeline.cutoffAt(nowLocal, now, systemZone)
         // The cutoff, the latest date and the record floor follow the plan's own day ending.
         val boundary = MedicationDayBoundary.fromSwitch(groupRow.group.dayEndsAtFourAm)
         val archiveCutoffLocal = archivedThroughDate
             ?.let { date -> medicationDayStart(date.plusDays(1), boundary) }
-            ?: nowLocal
+            ?: cutoffNow
         val archiveCutoffEpochMillis = if (archivedThroughDate != null) {
             archiveCutoffLocal.atZone(systemZone).toInstant().toEpochMilli()
         } else {
@@ -212,7 +216,7 @@ class MedicationGroupRepository @Inject constructor(
         val currentOrFuturePlannedSlotCount = database.medicationLogDao()
             .getCurrentOrFuturePlannedSlotCountForGroup(
                 groupUuid = uuid.toString(),
-                onOrAfterScheduledForIso = nowLocal.toString(),
+                onOrAfterScheduledForIso = cutoffNow.toString(),
             )
         if (currentOrFuturePlannedSlotCount > 0) {
             throw CurrentOrFuturePlannedSlotsBlockArchiveException(uuid)
@@ -619,6 +623,9 @@ internal fun MedicationGroup.isChangedBy(
  * This plan, one with a past, once [schedule] and [medications] are saved at [now]: when it has
  * doses. What they ask for from then on is still the saved plan's here, as only the save reads the
  * medicines. For the editor's preview.
+ *
+ * [now] is a wall time, so just after the clocks go forward a dose in the skipped hour stays as it
+ * was though it is still to come, as one at 02:30, due at 03:30, does at 03:05 (docs/reminders.md).
  *
  * A change dated after [now] was made with the clock ahead of it. It is over too: this one would
  * otherwise wait for that date.
