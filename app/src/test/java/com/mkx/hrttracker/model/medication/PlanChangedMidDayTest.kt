@@ -88,68 +88,22 @@ class PlanChangedMidDayTest {
         assertEquals(listOf("08:00" to NEW), plan.dosesOn(today.plusDays(1)))
     }
 
-    /** In the small hours it was last night's dose, so moved to later in the day, tonight has one too. */
+    /** Without night owl mode, a passed dose before 04:00 was already today's, so moving it later starts tomorrow. */
     @Test
-    fun lastNightsDoseMovedToTonightIsDueTonight() {
-        fun moved(to: String) = edit(evening to to, before = listOf(evening to "00:15"))
-        assertToday(moved("23:30"), "00:15" to OLD, "23:30" to NEW)
-        assertToday(moved("13:00"), "00:15" to OLD, "13:00" to NEW)
-        // Within the small hours, or to a time that has passed, the next is tomorrow's.
-        for (time in listOf("00:45", "10:00")) {
-            assertToday(moved(time), "00:15" to OLD)
-            assertEquals(listOf(time to NEW), moved(time).dosesOn(today.plusDays(1)))
+    fun aMidnightPlansDoseBeforeFourAmMovedLaterStartsTomorrow() {
+        for (time in listOf("00:45", "10:00", "13:00", "23:30")) {
+            val plan = edit(evening to time, before = listOf(evening to "00:15"))
+            assertToday(plan, "00:15" to OLD)
+            assertEquals(listOf(time to NEW), plan.dosesOn(today.plusDays(1)))
         }
+        val moved = edit(evening to "23:30", before = listOf(evening to "00:15"))
+        val taken = record(today.atTime(0, 15), evening, tablets(OLD))
+        assertEquals(
+            today.plusDays(1).atTime(23, 30),
+            moved.nextReminderAlert(testInstant(noon), listOf(taken), ReminderRepeats(count = 0), null, zone)?.doseAt,
+        )
         // The other way, tonight's dose moves to this morning.
         assertToday(edit(evening to "00:15", before = listOf(evening to "23:30")), "00:15" to NEW)
-
-        // Two doses of one slot on one date: each record is its own dose's, whichever is logged.
-        val plan = moved("23:30")
-        val (lastNight, tonight) = today.atTime(0, 15) to today.atTime(23, 30)
-        fun missing(at: LocalDateTime, records: List<MedicationLogEntry>) = testDoseStatus(plan, at, records, evening).missing.values.toList()
-        val first = record(lastNight, evening, tablets(OLD))
-        val second = record(tonight, evening, tablets(NEW))
-        assertEquals(emptyList<Int>() to listOf(NEW), missing(lastNight, listOf(first)) to missing(tonight, listOf(first)))
-        assertEquals(listOf(OLD) to emptyList<Int>(), missing(lastNight, listOf(second)) to missing(tonight, listOf(second)))
-        assertEquals(tonight, plan.nextReminderAlert(testInstant(noon), listOf(first), ReminderRepeats(count = 0), null, zone)?.doseAt)
-        // Last night's, missed, is reminded of until tonight's comes.
-        val reminder = MedicationReminderSlot(plan.uuid, lastNight, evening)
-        assertEquals(listOf(false, true), listOf(tonight.minusMinutes(1), tonight).map { now -> plan.doseLifetimeEnded(reminder, now) })
-
-        // Moved again at 15:00: tonight's dose only.
-        val again = plan.copy(
-            schedule = schedule(listOf(evening to "22:00")), earlierRevisions = plan.earlierRevisions + PlanRevision(plan.schedule, plan.medications, today.atTime(15, 0)),
-        )
-        assertToday(again, "00:15" to OLD, "22:00" to NEW)
-    }
-
-    /** Only of a plan that doses every day: any other's 00:15 was that day's own dose, and a second would be one too many. */
-    @Test
-    fun anotherRhythmsDoseAfterMidnightMovedToTonightWaitsForItsNextDay() {
-        val weekday = today.dayOfWeek
-        fun MedicationGroupSchedule.weekly(vararg days: DayOfWeek) = copy(type = MedicationGroupScheduleType.WEEKLY, weeklyDaysOfWeek = days.toSet())
-        val daily = { schedule: MedicationGroupSchedule -> schedule }
-        val weekly = { schedule: MedicationGroupSchedule -> schedule.weekly(weekday) }
-        val everySevenDays = { schedule: MedicationGroupSchedule -> schedule.copy(interval = 7, since = today.minusDays(7)) }
-        val everyOtherDay = { schedule: MedicationGroupSchedule -> schedule.copy(interval = 2, since = today.minusDays(8)) }
-        val weekdays = { schedule: MedicationGroupSchedule -> schedule.weekly(*DayOfWeek.entries.take(5).toTypedArray()) }
-        val allWeek = { schedule: MedicationGroupSchedule -> schedule.weekly(*DayOfWeek.entries.toTypedArray()) }
-        fun moved(before: (MedicationGroupSchedule) -> MedicationGroupSchedule, after: (MedicationGroupSchedule) -> MedicationGroupSchedule) =
-            edit(evening to "20:00", before = listOf(evening to "00:15")).let { plan ->
-                val earlier = plan.earlierRevisions.single()
-                plan.copy(schedule = after(plan.schedule), earlierRevisions = listOf(earlier.copy(schedule = before(earlier.schedule))))
-            }
-        for ((rhythm, nextIn) in listOf(weekly to 7L, everySevenDays to 7L, everyOtherDay to 2L, weekdays to 1L)) {
-            val plan = moved(rhythm, rhythm)
-            assertEquals(listOf("00:15" to OLD), plan.dosesOn(today))
-            val next = today.plusDays(nextIn).atTime(20, 0)
-            val taken = record(today.atTime(0, 15), evening, tablets(OLD))
-            assertEquals(next, plan.nextReminderAlert(testInstant(noon), listOf(taken), ReminderRepeats(count = 0), null, zone)?.doseAt)
-        }
-        // From or to another rhythm, as well.
-        assertEquals(listOf("00:15" to OLD), moved(weekly, daily).dosesOn(today))
-        assertEquals(listOf("00:15" to OLD), moved(daily, weekly).dosesOn(today))
-        // Every weekday is every day.
-        assertEquals(listOf("00:15" to OLD, "20:00" to NEW), moved(allWeek, daily).dosesOn(today))
     }
 
     @Test

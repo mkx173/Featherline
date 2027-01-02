@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.plan
 
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -1975,6 +1976,18 @@ internal val MedicationGroupEditorUiState.effectiveFrom: LocalDateTime?
 /** Whether the plan has doses a change leaves as they are (saveGroup): it has records, or was changed before. */
 internal val MedicationGroupEditorUiState.hasPast: Boolean
     get() = savedPlan?.keepsPast(hasRecords = relatedEntryCount > 0) ?: (relatedEntryCount > 0)
+
+/**
+ * What the locked start says of why, for a plan with a past: its records, or the change that gave it
+ * one, which stays when its records are deleted. Null for an archived plan, which is locked as a whole.
+ */
+@get:StringRes
+internal val MedicationGroupEditorUiState.startLockReasonRes: Int?
+    get() = when {
+        isArchived || !hasPast -> null
+        relatedEntryCount > 0 -> R.string.group_locked_banner
+        else -> R.string.group_locked_changed_before
+    }
 
 /**
  * Whether the start and the day ending stay as saved. What day each dose is of follows from them,

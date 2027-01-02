@@ -107,6 +107,7 @@ internal fun HrtStateSheet(
         // Buttons that go keep their row while it fades out.
         var shownButtons by remember { mutableStateOf(buttons) }
         if (buttons != null) shownButtons = buttons
+        val isOpen = sheetState.currentValue == SheetValue.Expanded
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -128,7 +129,7 @@ internal fun HrtStateSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (sheetState.currentValue == SheetValue.Expanded) {
+                        if (isOpen) {
                             Modifier.animateContentSize(SheetHeightSpec, alignment = Alignment.TopCenter)
                         } else {
                             Modifier
@@ -146,7 +147,7 @@ internal fun HrtStateSheet(
                 // Going, the row is still seen as it fades, and takes no tap: its sheet has moved on.
                 Column(modifier = if (buttons == null) Modifier.takesNoInput() else Modifier) {
                     Spacer(modifier = Modifier.height(SheetButtonsGap))
-                    shownButtons?.let { HrtSheetButtons(content = it) }
+                    shownButtons?.let { HrtSheetButtons(isSheetOpen = isOpen, content = it) }
                 }
             }
         }

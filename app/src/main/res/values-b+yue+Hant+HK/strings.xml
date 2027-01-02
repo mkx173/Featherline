@@ -121,7 +121,6 @@
     <string name="plan_entry_label_manual">手動</string>
     <string name="manual_record_label">手動記錄</string>
     <string name="plan_group_upcoming_title">就快到</string>
-    <string name="plan_group_upcoming_format">%1$s · %2$s</string>
     <string name="plan_group_upcoming_today">今日</string>
     <string name="plan_group_upcoming_tomorrow">聽日</string>
     <string name="plan_group_upcoming_tonight">今晚</string>
@@ -422,9 +421,9 @@
     <string name="group_schedule_repeat_every">重複間隔</string>
     <string name="decrease_schedule_interval">減少計劃間隔</string>
     <string name="increase_schedule_interval">增加計劃間隔</string>
-    <string name="group_schedule_since">開始日期</string>
+    <string name="group_schedule_since">日期</string>
     <string name="group_start_title">開始</string>
-    <string name="group_schedule_start_time">開始時間</string>
+    <string name="group_schedule_start_time">時間</string>
     <string name="group_schedule_effective_from">生效時間</string>
     <string name="group_schedule_start_now">而家</string>
     <string name="group_schedule_start_reset_to_now">重設</string>
@@ -484,6 +483,8 @@
     </plurals>
     <string name="archive_create_active_copy">封存後建立副本</string>
     <string name="duplicate_medication_group">複製為新群組</string>
+    <string name="group_locked_banner">呢個群組已有相關嘅記錄</string>
+    <string name="group_locked_changed_before">呢個群組之前更改過</string>
     <string name="add">新增</string>
     <string name="group_schedule_reset_days_to_start">重設</string>
     <string name="add_medication_to_group">新增藥物</string>

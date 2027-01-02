@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
 internal fun ReportScanButton(onClick: () -> Unit) {
     TopAppBarButton(onClick = onClick) {
         Icon(
-            imageVector = ImageVector.vectorResource(R.drawable.ic_add_a_photo),
+            imageVector = ImageVector.vectorResource(R.drawable.ic_scan),
             contentDescription = stringResource(R.string.calibration_scan_report),
         )
     }
@@ -127,7 +127,7 @@ internal fun ReportScanSheet(
         onDismiss = onClose,
         icon = ImageVector.vectorResource(
             when {
-                isSource || isReading -> R.drawable.ic_add_a_photo
+                isSource || isReading -> R.drawable.ic_scan
                 result is CalibrationScanResult.Filled -> R.drawable.ic_check
                 else -> R.drawable.ic_error
             }
@@ -163,7 +163,7 @@ internal fun ReportScanSheet(
                 isSource -> button { modifier ->
                     HrtActionButton(
                         text = stringResource(R.string.calibration_scan_scan), onClick = onScan,
-                        enabled = canChoose, icon = ImageVector.vectorResource(R.drawable.ic_scan),
+                        enabled = canChoose,
                         modifier = modifier,
                     )
                 }

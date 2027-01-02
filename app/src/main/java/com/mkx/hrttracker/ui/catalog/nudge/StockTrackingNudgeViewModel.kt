@@ -18,10 +18,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
@@ -62,6 +65,20 @@ class StockTrackingNudgeViewModel @Inject constructor(
 
     private val _optInAddedEvents = Channel<StockNudgeAddedConfirmation>(Channel.BUFFERED)
     val optInAddedEvents: Flow<StockNudgeAddedConfirmation> = _optInAddedEvents.receiveAsFlow()
+
+    init {
+        // Tracked meanwhile on its own page, archived or deleted: nothing left to offer, and
+        // enabling it again would count its stock twice.
+        viewModelScope.launch {
+            _pendingNudge.collectLatest { nudged ->
+                if (nudged == null) return@collectLatest
+                medicineRepository.observeByUuid(nudged.uuid)
+                    .filter { medicine -> medicine == null || medicine.stock.trackingEnabled || medicine.isArchived }
+                    .take(1)
+                    .collect { _pendingNudge.compareAndSet(nudged, null) }
+            }
+        }
+    }
 
     private var optInMutationJob: Job? = null
     private val _optInSaving = MutableStateFlow(false)

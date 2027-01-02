@@ -1,15 +1,21 @@
 package com.mkx.hrttracker.ui.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -261,6 +267,22 @@ internal fun sharedAxisXExitTransition(
         layoutDirection = layoutDirection,
     )
 }
+
+/** A page's own fade on the shared axis, run and sought by its transition. Not [isFading], it is there or not. */
+@Composable
+internal fun Transition<EnterExitState>.animatePageAlpha(isFading: () -> Boolean = { true }): State<Float> = animateFloat(
+    transitionSpec = {
+        if (isFading()) {
+            tween(
+                durationMillis = sharedAxisXTransitionDurationMillis,
+                easing = if (targetState == EnterExitState.PostExit) sharedAxisXExitFadeEasing else sharedAxisXEnterFadeEasing,
+            )
+        } else {
+            snap()
+        }
+    },
+    label = "pageAlpha",
+) { state -> if (state == EnterExitState.Visible) 1f else 0f }
 
 private val NavBackStackEntry.topLevelParentRoute: String?
     get() = arguments?.getString(TOP_LEVEL_PARENT_ARG)

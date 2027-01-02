@@ -9,7 +9,6 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.NavigationBarDefaults
@@ -33,7 +32,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarData
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -69,7 +67,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -118,8 +115,9 @@ import com.mkx.hrttracker.ui.catalog.MedicinesScreen
 import com.mkx.hrttracker.ui.catalog.medicineManagerLaunchMode
 import com.mkx.hrttracker.ui.catalog.nudge.StockTrackingNudgeViewModel
 import com.mkx.hrttracker.ui.catalog.stock.AdjustStockSheet
+import com.mkx.hrttracker.ui.components.ActionMessageVisuals
 import com.mkx.hrttracker.ui.components.DismissSnackbarOnPageChange
-import com.mkx.hrttracker.ui.components.HrtSnackbar
+import com.mkx.hrttracker.ui.components.HrtSnackbarOverPages
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
 import com.mkx.hrttracker.ui.components.LocalAppMessages
 import com.mkx.hrttracker.ui.components.LocalAppContentStartInset
@@ -138,11 +136,11 @@ import com.mkx.hrttracker.ui.components.StockNudgeVisuals
 import com.mkx.hrttracker.ui.components.UnsavedChangesDialog
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
 import com.mkx.hrttracker.ui.components.consumeTapsClosingMenus
-import com.mkx.hrttracker.ui.components.hasBeenInSight
 import com.mkx.hrttracker.ui.components.hazeChrome
 import com.mkx.hrttracker.ui.components.hazeNavigationSuiteColors
 import com.mkx.hrttracker.ui.components.redrawWhilePagesMove
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
+import com.mkx.hrttracker.ui.components.showInTurn
 import com.mkx.hrttracker.ui.components.showOnOpenPage
 import com.mkx.hrttracker.ui.components.springToPage
 import com.mkx.hrttracker.ui.components.stockInventoryCountText
@@ -679,20 +677,7 @@ private fun AnimatedVisibilityScope.RoutedTopChromeHazeProvider(
     content: @Composable () -> Unit,
 ) {
     val routeTopChromeHazeState = rememberChromeHazeState()
-    // The page's own fade, run and sought by its transition.
-    val pageAlpha = transition.animateFloat(
-        transitionSpec = {
-            if (pageFades.isFading) {
-                tween(
-                    durationMillis = sharedAxisXTransitionDurationMillis,
-                    easing = if (targetState == EnterExitState.PostExit) sharedAxisXExitFadeEasing else sharedAxisXEnterFadeEasing,
-                )
-            } else {
-                snap()
-            }
-        },
-        label = "pageAlpha",
-    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+    val pageAlpha = transition.animatePageAlpha { pageFades.isFading }
     DisposableEffect(pageFades, backStackEntry.id) {
         pageFades.alphas[backStackEntry.id] = pageAlpha
         onDispose { pageFades.alphas -= backStackEntry.id }
@@ -857,23 +842,12 @@ fun HrtTrackerNavHost(
         val message = postLogStockWarningSnackbarMessage(warning, snackbarContext)
         val actionLabel = snackbarContext.getString(R.string.stock_snackbar_action_view)
         snackbarScope.launch {
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = actionLabel,
-                withDismissAction = true,
-                // HrtSnackbar owns the 5s countdown/dismissal; keep the host
-                // from auto-dismissing on its own timer.
-                duration = SnackbarDuration.Indefinite,
-            )
+            val result = snackbarHostState.showInTurn(ActionMessageVisuals(message, actionLabel))
             if (result == SnackbarResult.ActionPerformed) {
                 // Root the destination under the tab the user is on now, read at the
                 // tap: pages swipe without navigating, so the one the snackbar
                 // appeared over may be gone.
-                navController.navigate(
-                    postLogStockWarningDestination(warning, latestSelectedBottomScreen.route),
-                ) {
-                    launchSingleTop = true
-                }
+                navController.openPostLogStockWarning(warning, latestSelectedBottomScreen.route)
             }
         }
     }
@@ -917,7 +891,7 @@ fun HrtTrackerNavHost(
 
         @Suppress("LocalContextGetResourceValueCall")
         val nudgeActionLabel = snackbarContext.getString(R.string.stock_nudge_action_enable)
-        val result = snackbarHostState.showSnackbar(
+        val result = snackbarHostState.showInTurn(
             StockNudgeVisuals(
                 message = nudgeMessage,
                 actionLabel = nudgeActionLabel,
@@ -2018,6 +1992,7 @@ fun HrtTrackerNavHost(
                             openedFromArchivedGroupsPage = openedFromArchivedGroupsPage,
                             viewModel = groupEditorViewModel,
                             onErrorMessage = showErrorMessage,
+                            onInfoMessage = showInfoMessage,
                             // The screen still asks the host to "open the picker"
                             // with a slot localId; the host now navigates to the
                             // manager with a slotResultKey so the manager hosts the
@@ -2041,15 +2016,15 @@ fun HrtTrackerNavHost(
             // page, with no pill, at the bottom, clear of the gesture inset; in between with the
             // pill as Back brings it back (NavHostSnackbarHost).
             val snackbarRestBottom = LocalAppContentBottomInset.current
-            // A tab, or a sub page opened or left.
-            DismissSnackbarOnPageChange(snackbarHostState, page = currentBackStackEntry?.id to currentRoute)
+            // A sub page opened or left. Not a tab: the four are one entry.
+            DismissSnackbarOnPageChange(snackbarHostState, page = currentBackStackEntry?.id)
             NavHostSnackbarHost(
                 snackbarHostState = snackbarHostState,
                 restBottom = snackbarRestBottom,
                 pillBottom = maxOf(topLevelBottomBarHeight, snackbarRestBottom).takeIf { navigationSuiteType.isBottomBar },
                 pillShown = { topLevelPillShown },
                 page = currentBackStackEntry?.id,
-                pageAlpha = { id -> pageFades.alphas[id]?.value ?: 1f },
+                pageAlpha = { id -> pageFades.alphas[id]?.value },
             )
             UnsavedChangesDialog(hazeState = navigationChromeHazeState, state = unsavedChanges)
             optInTarget?.let { projection ->
@@ -2124,15 +2099,14 @@ internal fun BoxScope.NavHostSnackbarHost(
     // Null without the pill (side navigation).
     pillBottom: Dp?,
     pillShown: () -> Float,
-    // The page open now, and how far a page has faded in or out: a snackbar fades with its own.
+    // As HrtSnackbarOverPages'.
     page: String? = null,
-    pageAlpha: (String?) -> Float = { 1f },
+    pageAlpha: (String?) -> Float? = { null },
 ) {
     val navigationLock = LocalNavigationLock.current
     val latestTarget by rememberUpdatedState {
         if (pillBottom == null) restBottom else lerp(restBottom, pillBottom, pillShown())
     }
-    val latestPageAlpha by rememberUpdatedState(pageAlpha)
     // Each snackbar starts where the page puts it and never drops below that: it follows the pill
     // up as Back brings it, and back down only with a predictive back that is cancelled; once the
     // pill is all the way up, that is its new floor. The one leaving, as a page change makes it,
@@ -2175,16 +2149,13 @@ internal fun BoxScope.NavHostSnackbarHost(
         // its own queue, and one under a write that holds the navigation lock, for a moment. One with
         // an action also waits out a keyboard over it; one without runs out there.
         snackbar = { snackbarData ->
-            // Its page: the one it is in sight on. One posted as the page changes takes the new one.
-            val ownPage = remember(snackbarData) { arrayOf(page) }
-            if (!snackbarData.hasBeenInSight) ownPage[0] = page
-            Box(Modifier.graphicsLayer { alpha = latestPageAlpha(ownPage[0]) }) {
-                HrtSnackbar(
-                    snackbarData,
-                    isHeld = navigationLock.isLocked ||
-                        (snackbarData.visuals.actionLabel != null && isUnderKeyboard),
-                )
-            }
+            HrtSnackbarOverPages(
+                snackbarData,
+                page = page,
+                pageAlpha = pageAlpha,
+                isHeld = navigationLock.isLocked ||
+                    (snackbarData.visuals.actionLabel != null && isUnderKeyboard),
+            )
         },
     )
 }
@@ -2250,6 +2221,22 @@ internal fun canOpenOverlaySheetFrom(
     isCurrentDestination: Boolean,
 ): Boolean =
     isCurrentDestination && originState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+
+/**
+ * Opens what [warning] is about, unless it is the page open now. Another medication's page or the
+ * medication picker gets it on top: launchSingleTop would give that page the new arguments and keep
+ * its ViewModel, and so its medication.
+ */
+internal fun NavController.openPostLogStockWarning(warning: PostLogStockWarning, topLevelParentRoute: String) {
+    val entry = currentBackStackEntry
+    val isOpen = when (warning) {
+        is PostLogStockWarning.Single -> entry?.destination?.route == Screen.MedicineDetail.route &&
+            entry.arguments?.getString(MedicineDetailViewModel.MEDICINE_ID_ARG) == warning.medicine.uuid.toString()
+        is PostLogStockWarning.Many -> entry?.destination?.route == Screen.Medicines.route &&
+            entry.arguments?.getString(SLOT_RESULT_KEY_ARG) == null
+    }
+    if (!isOpen) navigate(postLogStockWarningDestination(warning, topLevelParentRoute))
+}
 
 private fun topLevelParentArgs(defaultValue: String) = listOf(
     navArgument(TOP_LEVEL_PARENT_ARG) {

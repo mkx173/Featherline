@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Importing a file again replaces a result you added to an imported blood test when the file has a result of the same analyte for it. Before, the file’s result was skipped. Other results you added stay, and move along when the test’s time was changed in the other tracker.
 - Importing from HRT Recorder skips injections of plain estradiol, rather than of an ester such as estradiol valerate. The app has no such medication, and its estimate counted those doses as nothing.
 - On Home, the cards of antiandrogens, SERMs, and GnRH agonists show the amount of the next dose, next to the time it is due. They used to show the amount last logged.
+- A message at the bottom of the screen stays when you switch tabs. When you open or leave another page, it stays if it has a button, such as View, or has been on screen for less than two seconds. Any page change used to close it, sometimes before it could be read. A new message replaces the one showing rather than waiting for it; one with a button gives way only to an error, after you leave its page.
 
 ### Fixed
 
@@ -30,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Importing a file again after the phone’s time zone changed no longer counts every record as updated.
 - A medication or custom analyte whose name looks the same as an existing one is recognized as the same, also when its accents, kana marks, or Hangul are encoded differently, as in some pasted text. If you already have two such entries, one of them gets “(1)” after its name.
 - Adding an archived custom analyte again with its unit in another case, such as ng/dl for ng/dL, no longer makes later backups impossible to restore. Backups that already have this problem can now be restored.
+- Opening a record to edit it no longer shows Delete growing in next to Save as the sheet slides up, such as after logging a dose. The buttons of a removed patch no longer move as its sheet opens either.
+- On Samsung phones, the time picker opened from a sheet, such as when logging a dose, is no longer as wide as the screen.
 
 ## [1.5.1] - 2026-12-29
 

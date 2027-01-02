@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +20,7 @@ import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
@@ -35,9 +37,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -48,6 +56,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
@@ -58,6 +67,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.WeakHashMap
 
@@ -65,6 +75,9 @@ private const val SNACKBAR_DURATION_MS = 5_000
 
 // One with an action (Undo) waits as long as M3's long snackbar, so the action can be reached.
 private const val SNACKBAR_WITH_ACTION_DURATION_MS = 10_000
+
+// In sight this long, a message has been read, and a page change may take it.
+private const val SNACKBAR_READ_MS = 2_000L
 
 /** A message for something done (Backup saved): a check leads it. */
 class DoneMessageVisuals(override val message: String) : SnackbarVisuals {
@@ -76,6 +89,12 @@ class DoneMessageVisuals(override val message: String) : SnackbarVisuals {
 /** A message for something that failed (Unable to save backup): the error icon leads it. */
 class ErrorMessageVisuals(override val message: String) : SnackbarVisuals {
     override val actionLabel: String? = null
+    override val withDismissAction: Boolean = true
+    override val duration: SnackbarDuration = SnackbarDuration.Indefinite
+}
+
+/** A message with an action (View, on one for low stock), and no icon. */
+class ActionMessageVisuals(override val message: String, override val actionLabel: String) : SnackbarVisuals {
     override val withDismissAction: Boolean = true
     override val duration: SnackbarDuration = SnackbarDuration.Indefinite
 }
@@ -113,15 +132,15 @@ fun rememberPageSnackbarHostState(isOpen: Boolean): SnackbarHostState {
  */
 suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean {
     val pageHost = PageSnackbarHosts.lastOrNull()
+    // It answers the last tap: one in sight makes way, or each tap of a chip that finds nothing
+    // (Paste) or of the plan editor's lock would queue five more seconds of the same.
+    (pageHost ?: this).makeWayFor(visuals)
     if (pageHost == null) {
-        showSnackbar(visuals)
+        // The same one still waits to be seen, as behind one with an action: once is enough.
+        if (AppMessageTurns.keys.any { it !== visualsInSight && it.message == visuals.message }) return true
+        showInTurn(visuals)
         return true
     }
-    // It answers the last tap: one in sight makes way, or each tap of a chip that finds nothing
-    // (Paste) would queue five more seconds of the same.
-    pageHost.currentSnackbarData
-        ?.takeIf { it.visuals.actionLabel == null && PageMessagesSeen[it.visuals] == true }
-        ?.dismiss()
     var hadItsTurn = true
     PageMessagesSeen[visuals] = false
     try {
@@ -144,31 +163,129 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
 }
 
 /**
- * Dismisses the snackbar in sight as [page] changes: it was about the page left. One posted as the
- * page changes hasn't been in sight, so it is the new page's and stays.
+ * [SnackbarHostState.showSnackbar] for the app's queue: the one in sight makes way for it
+ * ([makesWayFor]), and an error goes ahead of any other not seen yet: those come after it, none lost.
+ * All of the app's go through here, or an error would wait out the ones that don't.
+ */
+suspend fun SnackbarHostState.showInTurn(visuals: SnackbarVisuals): SnackbarResult = coroutineScope {
+    makeWayFor(visuals)
+    try {
+        var turn: Deferred<SnackbarResult>
+        do {
+            // Undispatched: in the host's queue at once, so the ones an error moves back queue up after it.
+            turn = async(start = CoroutineStart.UNDISPATCHED) { showSnackbar(visuals) }
+            AppMessageTurns[visuals] = turn
+            if (visuals is ErrorMessageVisuals) {
+                val inSight = visualsInSight
+                AppMessageTurns.forEach { (other, itsTurn) ->
+                    if (other !is ErrorMessageVisuals && other !== inSight) itsTurn.cancel()
+                }
+            }
+            turn.join()
+        } while (turn.isCancelled)
+        turn.await()
+    } finally {
+        AppMessageTurns -= visuals
+    }
+}
+
+/**
+ * Dismisses the snackbar in sight as [page] changes, if it [goesWithPage]: it was about the page
+ * left. Any other stays, with the time it has left, though one with an action no longer holds up an
+ * error ([makesWayFor]).
  */
 @Composable
 fun DismissSnackbarOnPageChange(hostState: SnackbarHostState, page: Any?) {
     LaunchedEffect(page) {
-        hostState.currentSnackbarData?.takeIf { it.hasBeenInSight }?.dismiss()
+        val data = hostState.currentSnackbarData ?: return@LaunchedEffect
+        if (data.goesWithPage) data.dismiss() else if (data.hasBeenInSight) SnackbarsOfPageLeft += data
     }
 }
 
+/**
+ * Whether a page change takes it: in sight long enough to have been read. Not one with an action,
+ * which stays in reach, nor one posted as the page changes, which is the new page's.
+ */
+internal val SnackbarData.goesWithPage: Boolean
+    get() = visuals.actionLabel == null && ranMsUnobserved >= SNACKBAR_READ_MS
+
 /** Whether it has been in sight, on any page. */
 internal val SnackbarData.hasBeenInSight: Boolean
-    get() = Snapshot.withoutReadObservation { (SnackbarRanMs[this]?.longValue ?: 0L) > 0L }
+    get() = ranMsUnobserved > 0L
+
+/** Whether it goes as [next] is posted, rather than [next] waiting: one with an action only for an error, off its own page. */
+private fun SnackbarData.makesWayFor(next: SnackbarVisuals): Boolean = hasBeenInSight &&
+    (visuals.actionLabel == null || next is ErrorMessageVisuals && this in SnackbarsOfPageLeft)
+
+private fun SnackbarHostState.makeWayFor(next: SnackbarVisuals) {
+    currentSnackbarData?.takeIf { it.makesWayFor(next) }?.dismiss()
+}
+
+private val SnackbarHostState.visualsInSight: SnackbarVisuals?
+    get() = currentSnackbarData?.takeIf { it.hasBeenInSight }?.visuals
+
+private val SnackbarData.ranMsUnobserved: Long
+    get() = Snapshot.withoutReadObservation { SnackbarRanMs[this]?.longValue ?: 0L }
 
 // The messages showOnOpenPage has on a page's queue, and whether each has been seen: HrtSnackbar's
 // timer ran for it, with nothing over it. Main thread only.
 private val PageMessagesSeen = IdentityHashMap<SnackbarVisuals, Boolean>()
 
-// How long each message has been in sight, kept with the message and not the composable: one posted
-// as a backup flow changes step is drawn by both, and it goes on from there. Main thread only.
+// What showInTurn has on the app's queue, the one in sight and those waiting, in order. Canceling a
+// turn sends its message to the end. Main thread only.
+private val AppMessageTurns = mutableMapOf<SnackbarVisuals, Job>()
+
+// The ones that stayed as the page they were in sight on was left. Main thread only.
+private val SnackbarsOfPageLeft: MutableSet<SnackbarData> = Collections.newSetFromMap(WeakHashMap())
+
+// How long each message has been in sight, kept with the message and not the composable, for the
+// pages that change under it (goesWithPage). Main thread only.
 private val SnackbarRanMs = WeakHashMap<SnackbarData, MutableLongState>()
 
 private val SnackbarIconSize = 20.dp
 
 private val SnackbarTimeBarHeight = 3.dp
+
+// The page a snackbar is on, and whether it fades with it. Plain fields: it is drawn by them, and
+// drawn again as that page's alpha changes.
+private class SnackbarPage<P>(var page: P) {
+    // Settled as the page starts to fade, so that it can't jump partway; null at rest.
+    var fades: Boolean? = null
+}
+
+/**
+ * [HrtSnackbar] over pages that change under it: one that goes with its page ([goesWithPage]) fades
+ * with it, and any other in sight stays as it is. [page] is the one open now, and [pageAlpha] how far
+ * one has faded in or out, null for one that isn't there.
+ */
+@Composable
+internal fun <P> HrtSnackbarOverPages(
+    snackbarData: SnackbarData,
+    page: P,
+    pageAlpha: (P) -> Float?,
+    isHeld: Boolean,
+) {
+    val latestPage by rememberUpdatedState(page)
+    val latestPageAlpha by rememberUpdatedState(pageAlpha)
+    // Its page: the one it is in sight on. One posted as the page changes takes the new one, as does
+    // one that stays through the change.
+    val own = remember(snackbarData) { SnackbarPage(page) }
+    if (!snackbarData.goesWithPage) own.page = page
+    Box(
+        Modifier.graphicsLayer {
+            // Gone with its page while the host still fades it out: nothing of it on the next one.
+            val ownAlpha = latestPageAlpha(own.page) ?: if (own.page == latestPage) 1f else 0f
+            if (ownAlpha == 1f) {
+                own.fades = null
+            } else if (own.fades == null) {
+                own.fades = snackbarData.goesWithPage || !snackbarData.hasBeenInSight
+            }
+            alpha = if (own.fades == true) ownAlpha else 1f
+        },
+    ) {
+        HrtSnackbar(snackbarData, isHeld = isHeld)
+    }
+}
 
 /** [isHeld]: something is over it, so its time doesn't run: the app's host, under a sheet or a dialog. */
 @Composable
@@ -213,8 +330,14 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
         // TalkBack on Android 8 and 9 asks that one with controls stay until it is dismissed.
         if (timeout == Long.MAX_VALUE) {
             timeLeft.value = null
-            // No time runs for it, but it has been in sight (hasBeenInSight).
+            // No time runs out for it, but it has been in sight (hasBeenInSight), then read
+            // (goesWithPage).
             ranMs.longValue = maxOf(ranMs.longValue, 1L)
+            // Read in one stretch on screen: a delay runs on in the background.
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                delay(SNACKBAR_READ_MS)
+                ranMs.longValue = maxOf(ranMs.longValue, SNACKBAR_READ_MS)
+            }
             return@LaunchedEffect
         }
         // Counted in frame times, not an animation, which "Remove animations" would end at once.

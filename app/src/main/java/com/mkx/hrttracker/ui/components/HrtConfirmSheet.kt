@@ -16,9 +16,7 @@ import android.view.Window
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -215,10 +213,12 @@ internal class HrtSheetButtonsScope {
  * A sheet's bottom buttons in an M3 standard (not connected) button group, as the patch sheet's:
  * equal shares of the row. One button alone fills the row. A button that comes grows from
  * nothing and fades in, one that goes shrinks and fades out and takes no tap meanwhile, and
- * the others ease to their new widths, as WeightSheet's Clear does. The first buttons are just there.
+ * the others ease to their new widths, as WeightSheet's Clear does. The first buttons are just there,
+ * and so are the ones of a sheet not yet [isSheetOpen]: what it shows may load as it slides up, with
+ * the last one's state (a new record's Save alone) still there for its first frame.
  */
 @Composable
-internal fun HrtSheetButtons(content: HrtSheetButtonsScope.() -> Unit) {
+internal fun HrtSheetButtons(isSheetOpen: Boolean, content: HrtSheetButtonsScope.() -> Unit) {
     val current = HrtSheetButtonsScope().apply(content).buttons
     val currentKeys = current.map { it.first }
     // Not state: the weights' frames recompose this, and a gone button leaves once its own is 0.
@@ -230,7 +230,7 @@ internal fun HrtSheetButtons(content: HrtSheetButtonsScope.() -> Unit) {
     // The buttons now, with each going one kept after the one it followed.
     val keys = currentKeys.toMutableList()
     shownKeys.forEachIndexed { index, key ->
-        if (key !in currentKeys && weights[key]?.let { it.value > 0f || it.isRunning } == true) {
+        if (isSheetOpen && key !in currentKeys && weights[key]?.let { it.value > 0f || it.isRunning } == true) {
             val before = shownKeys.subList(0, index).lastOrNull { it in keys }
             keys.add(if (before == null) 0 else keys.indexOf(before) + 1, key)
         }
@@ -240,7 +240,7 @@ internal fun HrtSheetButtons(content: HrtSheetButtonsScope.() -> Unit) {
     (weights.keys - keys.toSet()).forEach { weights.remove(it); contents.remove(it) }
     keys.forEach { key ->
         key(key) {
-            val weight = weights.getOrPut(key) { Animatable(if (isFirst) 1f else 0f) }
+            val weight = weights.getOrPut(key) { Animatable(if (isFirst || !isSheetOpen) 1f else 0f) }
             val target = if (key in currentKeys) 1f else 0f
             LaunchedEffect(target) { weight.animateTo(target, SheetButtonWeightSpec) }
         }
@@ -316,20 +316,12 @@ internal fun HrtActionButton(
     destructive: Boolean = false,
     // Another action is at work: the button keeps its look and its tap does nothing.
     blocked: Boolean = false,
-    // Before the label, at Material's button icon size.
-    icon: ImageVector? = null,
 ) {
     // Its own work: the disabled look until it ends, held a moment so that quick work
     // doesn't make it flicker.
     val isWorking = rememberShownAtLeast(isInProgress)
     val guardedClick = { if (!isWorking && !blocked) onClick() }
-    val label: @Composable RowScope.() -> Unit = {
-        if (icon != null) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-        }
-        Text(text = text)
-    }
+    val label: @Composable RowScope.() -> Unit = { Text(text = text) }
     if (tonal) {
         FilledTonalButton(
             onClick = guardedClick,

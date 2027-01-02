@@ -206,6 +206,10 @@ class MedicationDayE2eTest {
         awaitText("Editor dose")
         openPlanEditor("Editor plan")
         awaitText(text(R.string.group_schedule_start_time).uppercase())
+        await {
+            compose.onAllNodes(hasContentDescription(text(R.string.group_locked_banner)))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText(text(R.string.group_schedule_effective_from).uppercase()).assertDoesNotExist()
 
         // Archived, it is the only one there.
@@ -235,8 +239,8 @@ class MedicationDayE2eTest {
     }
 
     @Test
-    fun lastNightsDoseMovedToTonightShowsBothOnHome() {
-        // 06:00 now: 00:15 was taken, and is then moved to 23:30.
+    fun aMidnightPlansDoseBeforeFourAmMovedLaterDoesNotAddASecondToday() {
+        // 06:00 now: 00:15 was taken on a midnight plan, and is then moved to 23:30.
         val medicine = medicine("Bedtime dose")
         val plan = group(medicine, listOf(LocalTime.of(0, 15)), name = "Bedtime plan")
         val today = day.plusDays(1)
@@ -258,7 +262,7 @@ class MedicationDayE2eTest {
         }
         scenario!!.close()
         launch()
-        assertTodayCount(done = 1, total = 2)
+        assertTodayCount(done = 1, total = 1)
     }
 
     @Test

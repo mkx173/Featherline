@@ -305,7 +305,7 @@ internal fun HrtSheetScaffold(
                         // / delete. The sheet dismissal lock keeps the buttons in view
                         // until ROOM finishes.
                         // The confirm alone is a group of one, as wide as the row.
-                        HrtSheetButtons {
+                        HrtSheetButtons(isSheetOpen = sheetState.currentValue == SheetValue.Expanded) {
                             // Keyed: the destructive one comes and goes before the confirm.
                             if (destructiveButtonText != null && onDestructiveAction != null) {
                                 button(key = "destructive") { modifier ->

@@ -128,7 +128,7 @@ private fun ResultPreview() = StateSheetPreview(
 @Preview(name = "Scan · model needed", showBackground = true, widthDp = 390)
 @Composable
 private fun ScanPreview() = StateSheetPreview(
-    icon = R.drawable.ic_add_a_photo,
+    icon = R.drawable.ic_scan,
     title = "Scan a report",
     buttons = { previewButton("Scan") },
 ) {

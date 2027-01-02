@@ -199,7 +199,7 @@ class HrtStateSheetButtonsTest {
         var closes = 0
         composeRule.setContent {
             HrtTrackerTheme(dynamicColor = false) {
-                HrtSheetButtons {
+                HrtSheetButtons(isSheetOpen = true) {
                     button { modifier ->
                         HrtActionButton(text = "Retry", onClick = { hasClose = false }, modifier = modifier)
                     }
@@ -228,5 +228,53 @@ class HrtStateSheetButtonsTest {
         composeRule.waitForIdle()
 
         assertEquals(0, closes)
+    }
+
+    // Opened with what its view model still held from the last one, a new record with Save alone;
+    // the record to edit comes a frame later, and Delete with it.
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test
+    fun aButtonThatComesAsTheSheetOpens_isJustThere_andOneThatComesLaterGrows() {
+        var canDelete by mutableStateOf(false)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                HrtSheetScaffold(
+                    title = "Edit record",
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    confirmButtonText = "Save",
+                    onDismissRequest = {},
+                    onCloseClick = null,
+                    fillAvailableHeight = false,
+                    isSaving = false,
+                    destructiveButtonText = if (canDelete) "Delete" else null,
+                    onDestructiveAction = if (canDelete) ({}) else null,
+                ) {}
+            }
+        }
+        fun width(text: String) = composeRule.onNodeWithText(text).fetchSemanticsNode().size.width
+        fun setCanDelete(value: Boolean) {
+            canDelete = value
+            Snapshot.sendApplyNotifications()
+            repeat(3) { composeRule.mainClock.advanceTimeByFrame() }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        val alone = width("Save")
+
+        setCanDelete(true)
+        val half = width("Save")
+        assertEquals(half, width("Delete"))
+        assertTrue("$half of $alone", half < alone / 2)
+
+        setCanDelete(false)
+        assertEquals(alone, width("Save"))
+        composeRule.onNodeWithText("Delete").assertDoesNotExist()
+
+        // Open: it grows in.
+        composeRule.mainClock.advanceTimeBy(2_000)
+        setCanDelete(true)
+        assertTrue(width("Save") in (half + 1) until alone)
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(half, width("Save"))
     }
 }

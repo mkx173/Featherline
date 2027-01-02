@@ -18,6 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -216,6 +217,31 @@ class StockTrackingNudgeViewModelTest {
         mutationCanFinish.complete(Unit)
         advanceUntilIdle()
         assertEquals(false, viewModel.optInSaving.value)
+    }
+
+    // Tracking turned on from the medication's own page while the offer is still up.
+    @Test
+    fun nudgeGoesOnceItsMedicineIsTracked() = runTest {
+        val medicineId = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000006")
+        val medicine = testMedicine(uuid = medicineId)
+        val stored = MutableStateFlow<Medicine?>(medicine)
+        every { medicineRepository.observeByUuid(medicineId) } returns stored
+
+        val viewModel = createViewModel()
+        viewModel.onNewMedicineCreated(medicineId)
+        advanceUntilIdle()
+        assertEquals(medicine, viewModel.pendingNudge.value)
+
+        stored.value = testMedicine(uuid = medicineId, displayName = "Renamed")
+        advanceUntilIdle()
+        assertEquals(medicine, viewModel.pendingNudge.value)
+
+        stored.value = testMedicine(
+            uuid = medicineId,
+            stock = MedicineStock(trackingEnabled = true, unitsRemaining = 10.0),
+        )
+        advanceUntilIdle()
+        assertNull(viewModel.pendingNudge.value)
     }
 
     private fun createViewModel(): StockTrackingNudgeViewModel {
