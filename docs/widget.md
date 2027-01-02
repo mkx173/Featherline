@@ -468,7 +468,9 @@ graph TD
   before the write until something else asks. And it does when a blood
   test dated ahead of the last run is due (`hasDueLab`): Home's own
   observation asks for that run only while Home is in view. The render
-  comes first because the run can fail and publish nothing. Otherwise, with fresh rows it just calls
+  comes first because the run can fail and publish nothing, and a render
+  or a rewrite that throws doesn't keep the run from being asked for.
+  Otherwise, with fresh rows it just calls
   `updateAllHrtWidgets` to re-render against the existing snapshot, and so
   does a rewrite that throws, after logging it.
   Either way it ends with `E2EstimateRepository.warmHome()`, which

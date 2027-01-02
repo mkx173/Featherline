@@ -128,29 +128,30 @@ internal suspend fun handleWidgetDailyRefresh(
         }
         // Home's observation asks for it too, but only while Home is in view.
         val labDue = state?.e2Inputs?.hasDueLab(clockNow.toEpochMilli()) == true
-        if (
-            snapshot == null || anchorDateStale || builtInTheFuture || doseStatusStale || archivedDoseMissed ||
+        val isStale = snapshot == null || anchorDateStale || builtInTheFuture || doseStatusStale || archivedDoseMissed ||
             notFromState || notFromSettings
-        ) {
-            val written = try {
-                state?.let { widgetSnapshotRepository.writeWidgetSnapshot(it) } == true
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (throwable: Throwable) {
-                // Every run would throw the same way: keep drawing the record, and try again next run.
-                diagnosticsLogger.warning(TAG, "widget_daily_refresh_write_failed", throwable)
+        var needsRun = labDue || gaveUp
+        try {
+            if (!isStale) {
+                // Before the run, which can fail and publish nothing: the level still follows the clock.
                 rerender()
-                return
+            } else {
+                try {
+                    // A state a newer publish superseded isn't written either: the observer writes
+                    // that one, and the run is only redundant.
+                    if (state?.let { widgetSnapshotRepository.writeWidgetSnapshot(it) } != true) needsRun = true
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (throwable: Throwable) {
+                    // Every run would throw the same way: keep drawing the record, and try again next run.
+                    diagnosticsLogger.warning(TAG, "widget_daily_refresh_write_failed", throwable)
+                    rerender()
+                }
             }
-            // HomeWidgetManager's cache observer rewrites the widget from the run's publish.
-            // Waited for, so the job, and the process with it, outlive the run. A state a
-            // newer publish superseded isn't written either: the observer writes that one,
-            // and the run is only redundant.
-            if (!written || labDue) homeSnapshotRepository.rebuildNow()
-        } else {
-            // First, as the run can fail and publish nothing: the level still follows the clock.
-            rerender()
-            if (labDue || gaveUp) homeSnapshotRepository.rebuildNow()
+        } finally {
+            // Even when drawing throws. HomeWidgetManager's cache observer rewrites the widget from
+            // the run's publish. Waited for, so the job, and the process with it, outlive the run.
+            if (needsRun) homeSnapshotRepository.rebuildNow()
         }
     } finally {
         // Even when the widget write throws. A slot can pass without a reminder

@@ -301,6 +301,14 @@ class WidgetDailyRefreshWorkerTest {
         coVerify(exactly = 1) { widgetSnapshotRepository.writeWidgetSnapshot(any()) }
         coVerify(exactly = 2) { homeSnapshotRepository.rebuildNow() }
         assertEquals(2, rerenders)
+
+        // Whatever throws on the way: the rewrite, or the render.
+        coEvery { widgetSnapshotRepository.writeWidgetSnapshot(any()) } throws IllegalStateException("disk full")
+        refresh(widget(source = null))
+        coVerify(exactly = 3) { homeSnapshotRepository.rebuildNow() }
+        assertEquals(3, rerenders)
+        assertTrue(runCatching { refresh(widget(), rerender = { error("render") }) }.isFailure)
+        coVerify(exactly = 4) { homeSnapshotRepository.rebuildNow() }
     }
 
     @Test
@@ -435,6 +443,11 @@ class WidgetDailyRefreshWorkerTest {
         refresh(fresh)
         coVerify(exactly = 3) { homeSnapshotRepository.rebuildNow() }
         assertEquals(4, rerenders)
+
+        // And a render that throws doesn't keep the run from being asked for.
+        rebuilding.value = false
+        assertTrue(runCatching { refresh(fresh, rerender = { error("render") }) }.isFailure)
+        coVerify(exactly = 4) { homeSnapshotRepository.rebuildNow() }
     }
 
     @Test
@@ -541,6 +554,7 @@ class WidgetDailyRefreshWorkerTest {
         at: LocalDateTime = now,
         e2EstimateRepository: E2EstimateRepository = this.e2EstimateRepository,
         clockNow: Instant = at.atZone(ZoneId.systemDefault()).toInstant(),
+        rerender: suspend () -> Unit = { rerenders++ },
     ) = handleWidgetDailyRefresh(
         now = at,
         snapshot = snapshot,
@@ -548,7 +562,7 @@ class WidgetDailyRefreshWorkerTest {
         widgetSnapshotRepository = widgetSnapshotRepository,
         e2EstimateRepository = e2EstimateRepository,
         settingsKey = settingsKey,
-        rerender = { rerenders++ },
+        rerender = rerender,
         clockNow = clockNow,
     )
 
