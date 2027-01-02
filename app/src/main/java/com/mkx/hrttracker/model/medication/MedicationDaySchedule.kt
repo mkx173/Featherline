@@ -244,4 +244,26 @@ internal fun PlanTimeline.cutoffAt(
         .firstOrNull()?.scheduledFor ?: wallNow
 }
 
+/**
+ * The next [count] doses still to come at [now], read at [clockNow], in the order they come. Between
+ * instants: one the clocks skipped comes after its wall time, and one on a repeated hour's first
+ * pass has passed on its second.
+ */
+internal fun PlanTimeline.dosesAhead(
+    count: Int,
+    now: LocalDateTime,
+    clockNow: Instant,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): List<PlannedDose> {
+    val moment = now.instantAsOf(clockNow, zoneId)
+    fun PlannedDose.instant() = scheduledFor.atZone(zoneId).toInstant()
+    return dosesFrom(now.minusDays(1))
+        .filterNot { dose -> dose.instant().isBefore(moment) }
+        // By instant, not wall time: at most a day's times are out of place across a spring-forward gap.
+        .take(count + mostDosesADay)
+        .sortedBy { dose -> dose.instant() }
+        .take(count)
+        .toList()
+}
+
 private val planDueSoonGracePeriod: Duration = Duration.ofHours(1)

@@ -162,6 +162,30 @@ class MedicationDayE2eTest {
         }
     }
 
+    /** Every 2 days at 00:30: tonight's dose, as the sheet suggests, is the one Preview lists and the plan keeps. */
+    @Test
+    fun theNextDoseAnsweredIsTheOneThePreviewShowsAndTheSaveKeeps() {
+        val medicine = medicine("Editor dose")
+        // It is the next morning, at 06:00.
+        val tonight = day.plusDays(2).atTime(0, 30)
+        val plan = group(medicine, listOf(tonight.toLocalTime()), interval = 2, name = "Every other night", since = day)
+        log(medicine, day.atTime(0, 30), plan, day.atTime(0, 30))
+        openPlanEditor("Every other night")
+        awaitText(text(R.string.settings_medication_day_ends_at_four_am))
+        await { compose.onAllNodes(hasContentDescription(text(R.string.group_locked_banner))).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText(text(R.string.settings_medication_day_ends_at_four_am)) and hasClickAction()).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        awaitText(text(R.string.group_night_owl_next_dose_title))
+        compose.onNode(hasText(text(R.string.group_night_owl_turn_on)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        await { compose.onAllNodes(hasText(text(R.string.group_night_owl_next_dose_title))).fetchSemanticsNodes().isEmpty() }
+        await { compose.onAllNodes(hasText(text(R.string.plan_group_upcoming_tonight))).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, compose.onAllNodes(hasText(text(R.string.plan_group_upcoming_tomorrow_night))).fetchSemanticsNodes().size)
+
+        compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        await { io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }.earlierRevisions.size == 1 }
+        val saved = io { entryPoint.medicationGroupRepository().getGroup(plan.uuid)!! }
+        assertEquals(listOf(tonight, tonight.plusDays(2)), saved.timeline.dosesFrom(day.plusDays(1).atTime(6, 0)).take(2).map { it.scheduledFor }.toList())
+    }
+
     @Test
     fun planEditorTurnsNightOwlOnSurvivesRelaunchAndOffFromNowOnOnceThePlanHasRecords() {
         val medicine = medicine("Editor dose")

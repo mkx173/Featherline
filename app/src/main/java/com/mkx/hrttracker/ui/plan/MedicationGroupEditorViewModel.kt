@@ -1896,6 +1896,7 @@ internal fun editorStateWithResetWeeklyDaysOfWeek(
     return uiState.copy(
         weeklyDaysOfWeek = setOf(uiState.sinceDate.dayOfWeek),
         hasUserCustomizedWeeklyDays = false,
+        movedWeekdays = emptySet(),
     )
 }
 
@@ -2365,6 +2366,8 @@ data class MedicationGroupEditorUiState(
     val medicationDayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
     /** The day a plan with a past counts from once night owl is turned on or off, by the user's answer; null unanswered. */
     val countsFrom: LocalDate? = null,
+    /** The weekdays that answer moved, as it left them: turned back, they and no others go back. */
+    val movedWeekdays: Set<DayOfWeek> = emptySet(),
     val weeklyIntervalWeeks: String = "1",
     val weeklyDaysOfWeek: Set<DayOfWeek> = setOf(LocalDate.now().dayOfWeek),
     val hasUserCustomizedWeeklyDays: Boolean = false,

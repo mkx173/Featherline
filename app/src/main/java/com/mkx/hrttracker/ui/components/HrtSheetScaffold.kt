@@ -290,7 +290,16 @@ internal fun HrtSheetScaffold(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            title?.let { Text(text = it, style = MaterialTheme.typography.titleLarge) }
+                            // A long one wraps, and leaves Cancel its place.
+                            title?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp),
+                                )
+                            }
                             if (onCloseClick != null) {
                                 HrtFilledTonalButton(
                                     text = stringResource(R.string.cancel),

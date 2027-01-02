@@ -48,30 +48,42 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.repository.isNextDoseUnclear
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
+import com.mkx.hrttracker.model.medication.dosesAhead
+import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.timeline
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.rememberAppLocale
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 
 /**
- * This with night owl turned on or off. Turned back to what is saved, a plan's days go back to the
- * ones they were before the answer ([withNextDose]).
+ * This with night owl turned on or off. Turned back to what is saved, the answer ([withNextDose]) is
+ * undone: the weekdays it moved go back, and any the user picked stay as picked.
  */
 internal fun MedicationGroupEditorUiState.withNightOwl(enabled: Boolean): MedicationGroupEditorUiState {
     val boundary = MedicationDayBoundary.fromSwitch(enabled)
     if (isArchived || boundary == medicationDayBoundary) return this
-    val moved = countsFrom?.let { from -> ChronoUnit.DAYS.between(savedPlan?.schedule?.since ?: from, from) } ?: 0
-    return withWeekdaysMoved(-moved).copy(medicationDayBoundary = boundary, countsFrom = null)
+    return copy(
+        medicationDayBoundary = boundary,
+        countsFrom = null,
+        weeklyDaysOfWeek = weeklyDaysOfWeek.mapTo(mutableSetOf()) { day -> if (day in movedWeekdays) day.plus(boundary.daysADoseMoves) else day },
+        movedWeekdays = emptySet(),
+    )
 }
+
+/** How many days later a dose before 04:00 is, its time kept, once days end at this. */
+private val MedicationDayBoundary.daysADoseMoves: Long get() = if (endsAtFourAm) -1 else 1
 
 /**
  * Whether the form has to ask when the next dose is: night owl is not as saved on a plan with a past,
@@ -91,70 +103,93 @@ internal fun MedicationGroupEditorUiState.isNextDoseUnclear(now: LocalDateTime):
 internal fun MedicationGroupEditorUiState.withNextDose(keepsTime: Boolean): MedicationGroupEditorUiState {
     val since = checkNotNull(savedPlan).schedule.since
     if (!keepsTime) return copy(countsFrom = since)
-    val days = if (medicationDayBoundary.endsAtFourAm) -1L else 1L
-    val withOwnWeekdays = if (scheduleType != MedicationGroupScheduleType.WEEKLY) this else {
-        copy(weeklyDaysOfWeek = scheduleWeekdays(LocalDateTime.MIN), hasUserCustomizedWeeklyDays = true)
-    }
-    return withOwnWeekdays.withWeekdaysMoved(days).copy(countsFrom = since.plusDays(days))
+    val days = medicationDayBoundary.daysADoseMoves
+    val answered = copy(countsFrom = since.plusDays(days))
+    // Weekdays the user hasn't touched follow the start, and there is nothing to move unless the form shows them.
+    if (!hasUserCustomizedWeeklyDays && scheduleType != MedicationGroupScheduleType.WEEKLY) return answered
+    val moved = scheduleWeekdays(LocalDateTime.MIN).mapTo(mutableSetOf()) { day -> day.plus(days) }
+    return answered.copy(weeklyDaysOfWeek = moved, hasUserCustomizedWeeklyDays = true, movedWeekdays = moved)
 }
 
-/** Weekdays the user hasn't touched follow the start instead. */
-private fun MedicationGroupEditorUiState.withWeekdaysMoved(days: Long): MedicationGroupEditorUiState =
-    if (!hasUserCustomizedWeeklyDays) this else {
-        copy(weeklyDaysOfWeek = weeklyDaysOfWeek.mapTo(mutableSetOf()) { day -> day.plus(days) })
-    }
-
-/** One answer to when the next dose is: [plan] as it is saved then, and that [nextDose]. */
+/** One answer to when the next dose is: [plan] as it is saved then, and the [dose] that tells it from the other. */
 internal data class NightOwlReading(
     val keepsTime: Boolean,
     val plan: MedicationGroup,
-    val nextDose: LocalDateTime,
+    /** The first dose the two don't share, most often the next one. */
+    val dose: LocalDateTime,
+    /** The last one they do share before it: on Monday to Wednesday the other Monday is days off. */
+    val after: LocalDateTime?,
     /** The dose the plan has now, which the sheet offers first; else the nearest to it. */
     val isSuggested: Boolean = false,
     val isPlanned: Boolean = false,
 )
 
-/** Both answers, the earlier dose first. */
-internal fun MedicationGroupEditorUiState.nightOwlReadings(now: LocalDateTime): List<NightOwlReading> {
-    val readings = listOf(true, false).mapNotNull { keepsTime ->
-        val plan = withNextDose(keepsTime).planOnceSaved(now) ?: return@mapNotNull null
-        plan.timeline.dosesFrom(now).firstOrNull()?.let { dose -> NightOwlReading(keepsTime, plan, dose.scheduledFor) }
-    }.sortedBy(NightOwlReading::nextDose)
-    if (readings.isEmpty()) return readings
-    val saved = checkNotNull(savedPlan).timeline
-    val next = saved.dosesFrom(now).firstOrNull()?.scheduledFor
-    fun NightOwlReading.isPlanned() = saved.dosesAt(nextDose).any()
-    val suggested = readings.firstOrNull { reading -> reading.nextDose == next }
+/** Both answers, the earlier dose first, by the doses Preview lists for each. */
+internal fun MedicationGroupEditorUiState.nightOwlReadings(
+    now: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    clockNow: Instant = now.atZone(zoneId).toInstant(),
+): List<NightOwlReading> {
+    fun MedicationGroup.next() = timeline.dosesAhead(SHARED_DOSES_AT_MOST + 1, now, clockNow, zoneId).map { dose -> dose.scheduledFor }
+    val plans = listOf(true, false).map { keepsTime -> keepsTime to (withNextDose(keepsTime).planOnceSaved(now) ?: return emptyList()) }
+    val doses = plans.map { (_, plan) -> plan.next() }
+    val shared = doses[0].zip(doses[1]).takeWhile { (one, other) -> one == other }.size
+    val after = doses[0].getOrNull(shared - 1)
+    val readings = plans.zip(doses) { (keepsTime, plan), next ->
+        NightOwlReading(keepsTime, plan, next.getOrNull(shared) ?: return emptyList(), after)
+    }.sortedBy(NightOwlReading::dose)
+    val saved = checkNotNull(savedPlan)
+    val planned = saved.next().firstOrNull { at -> after == null || at.isAfter(after) }
+    fun NightOwlReading.isPlanned() = saved.timeline.dosesAt(dose).any()
+    val suggested = readings.firstOrNull { reading -> reading.dose == planned }
         ?: readings.firstOrNull { reading -> reading.isPlanned() }
-        ?: readings.minBy { reading -> next?.let { Duration.between(it, reading.nextDose).abs() } ?: Duration.ZERO }
+        ?: readings.minBy { reading -> planned?.let { Duration.between(it, reading.dose).abs() } ?: Duration.ZERO }
     return readings.map { reading ->
         if (reading === suggested) reading.copy(isSuggested = true, isPlanned = reading.isPlanned()) else reading
     }
 }
 
-/** A medication day on the sheet's timeline, from its start to its end, and when its doses are. */
+/** Two plans a day apart share doses only on weekdays in a row, and a week has seven. */
+private const val SHARED_DOSES_AT_MOST = 7
+
+/** A medication day on the sheet's timeline, from its start to its end, and its doses. */
 internal data class NightOwlDay(
     val day: LocalDate,
     val from: LocalDateTime,
     val to: LocalDateTime,
-    val doses: List<LocalDateTime>,
+    val passed: List<LocalDateTime>,
+    val ahead: List<LocalDateTime>,
 ) {
     /** When the calendar date turns within it: what follows are the small hours a night owl adds. */
     val midnight: LocalDateTime get() = day.plusDays(1).atStartOfDay()
 }
 
-/** The days both answers show: today, each one's next dose and the day after, and yesterday where that is few. */
+/**
+ * The days both answers show: today, that of the last dose they share, each one's first own and the
+ * day after, and yesterday where that is few.
+ */
 internal fun List<NightOwlReading>.timelineDays(now: LocalDateTime): List<LocalDate> {
+    fun NightOwlReading.dayOf(at: LocalDateTime) = medicationDay(at, plan.dayBoundaryAt(at))
     val today = first().plan.timeline.dayUnderWay(now)
-    val doseDays = map { reading -> reading.plan.timeline.dosesAt(reading.nextDose).first().medicationDay }
-    val days = (doseDays + today + doseDays.max().plusDays(1)).toSortedSet()
+    val doseDays = map { reading -> reading.dayOf(reading.dose) }
+    val days = (doseDays + listOfNotNull(today, first().run { after?.let(::dayOf) }, doseDays.max().plusDays(1))).toSortedSet()
     return (if (days.size < 4) days + today.minusDays(1) else days).sorted()
 }
 
-internal fun NightOwlReading.timelineOf(days: List<LocalDate>): List<NightOwlDay> = days.map { day ->
-    val from = plan.timeline.endOf(day.minusDays(1))
-    val to = plan.timeline.endOf(day)
-    NightOwlDay(day, from, to, plan.timeline.dosesBetween(from, to).map { dose -> dose.scheduledFor }.toList())
+internal fun NightOwlReading.timelineOf(
+    days: List<LocalDate>,
+    now: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    clockNow: Instant = now.atZone(zoneId).toInstant(),
+): List<NightOwlDay> {
+    val moment = now.instantAsOf(clockNow, zoneId)
+    return days.map { day ->
+        val from = plan.timeline.endOf(day.minusDays(1))
+        val to = plan.timeline.endOf(day)
+        val (passed, ahead) = plan.timeline.dosesBetween(from, to).map { dose -> dose.scheduledFor }
+            .partition { at -> at.atZone(zoneId).toInstant().isBefore(moment) }
+        NightOwlDay(day, from, to, passed, ahead)
+    }
 }
 
 /** Asks when the next dose is, once night owl is turned on or off and that leaves it open. */
@@ -163,6 +198,8 @@ internal fun NightOwlReading.timelineOf(days: List<LocalDate>): List<NightOwlDay
 internal fun NightOwlSheet(
     readings: List<NightOwlReading>,
     now: LocalDateTime,
+    zoneId: ZoneId,
+    clockNow: Instant,
     turnsOn: Boolean,
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
@@ -176,7 +213,9 @@ internal fun NightOwlSheet(
     val days = remember(readings, now) { readings.timelineDays(now) }
 
     HrtSheetScaffold(
-        title = stringResource(R.string.group_night_owl_next_dose_title),
+        title = readings.first().after?.let { after ->
+            stringResource(R.string.group_night_owl_dose_after_title, dateTimeText(after, dateFormatter, timeFormatter))
+        } ?: stringResource(R.string.group_night_owl_next_dose_title),
         sheetState = sheetState,
         confirmButtonText = stringResource(if (turnsOn) R.string.group_night_owl_turn_on else R.string.group_night_owl_turn_off),
         onDismissRequest = onCancel,
@@ -206,7 +245,7 @@ internal fun NightOwlSheet(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = upcomingDoseDayLabel(reading.nextDose, now, reading.plan.schedule.dayBoundary, dateFormatter),
+                                    text = upcomingDoseDayLabel(reading.dose, now, reading.plan.schedule.dayBoundary, dateFormatter),
                                     style = MaterialTheme.typography.titleMedium,
                                 )
                                 Text(
@@ -218,13 +257,20 @@ internal fun NightOwlSheet(
                             // The row takes the tap and says it is selected.
                             RadioButton(selected = isSelected, onClick = null, modifier = Modifier.padding(start = 12.dp))
                         }
-                        NightOwlTimeline(days = remember(reading, days) { reading.timelineOf(days) }, now = now)
+                        NightOwlTimeline(
+                            days = remember(reading, days, now, zoneId, clockNow) { reading.timelineOf(days, now, zoneId, clockNow) },
+                            now = now,
+                        )
                     }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun dateTimeText(at: LocalDateTime, dateFormatter: LocalDateFormatter, timeFormatter: DateTimeFormatter): String =
+    stringResource(R.string.group_night_owl_next_dose_at, dateFormatter(at.toLocalDate()), at.format(timeFormatter))
 
 /** Its date and time. Only the time where the row's title is that date, or today. */
 @Composable
@@ -233,13 +279,8 @@ private fun NightOwlReading.whenText(
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
 ): String {
-    val day = upcomingDoseDay(nextDose, now, plan.schedule.dayBoundary)
-    val time = nextDose.format(timeFormatter)
-    val at = if (day.isNight || day.daysAway == 1L) {
-        stringResource(R.string.group_night_owl_next_dose_at, dateFormatter(nextDose.toLocalDate()), time)
-    } else {
-        time
-    }
+    val day = upcomingDoseDay(dose, now, plan.schedule.dayBoundary)
+    val at = if (day.isNight || day.daysAway == 1L) dateTimeText(dose, dateFormatter, timeFormatter) else dose.format(timeFormatter)
     return if (isPlanned) stringResource(R.string.group_night_owl_next_dose_planned, at) else at
 }
 
@@ -292,8 +333,7 @@ private fun NightOwlTimeline(days: List<NightOwlDay>, now: LocalDateTime) {
                     drawRect(colors.primary.copy(alpha = 0.2f), Offset(tail, barTop), Size(bar.right - tail, bar.height))
                 }
             }
-            day.doses.forEach { at ->
-                val color = if (at.isBefore(now)) colors.outline else colors.primary
+            (day.passed.map { at -> at to colors.outline } + day.ahead.map { at -> at to colors.primary }).forEach { (at, color) ->
                 val line = 3.dp.toPx()
                 val x = xOf(at).coerceIn(left + line, maxOf(left + line, left + width - line))
                 drawRoundRect(color, Offset(x - line / 2, barTop), Size(line, bar.height), CornerRadius(line / 2))
