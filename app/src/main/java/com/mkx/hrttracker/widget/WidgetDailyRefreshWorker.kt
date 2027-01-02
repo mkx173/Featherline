@@ -31,6 +31,14 @@ class WidgetDailyRefreshWorker(
         // The record first: one written after the clock was read would look built after now.
         val snapshot = entryPoint.widgetSnapshotStore().readSnapshot()
         val clockNow = Instant.now()
+        val settingsKey = try {
+            widgetSettingsKey(entryPoint.settingsRepository().getCurrentSettings(), appContext.uses24HourTimeFormat())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (exception: Exception) {
+            entryPoint.diagnosticsLogger().warning(TAG, "widget_daily_refresh_settings_read_failed", exception)
+            null
+        }
         handleWidgetDailyRefresh(
             now = LocalDateTime.ofInstant(clockNow, ZoneId.systemDefault()),
             clockNow = clockNow,
@@ -38,7 +46,7 @@ class WidgetDailyRefreshWorker(
             homeSnapshotRepository = entryPoint.homeSnapshotRepository(),
             widgetSnapshotRepository = entryPoint.widgetSnapshotRepository(),
             e2EstimateRepository = entryPoint.e2EstimateRepository(),
-            settingsKey = widgetSettingsKey(entryPoint.settingsRepository().getCurrentSettings(), appContext.uses24HourTimeFormat()),
+            settingsKey = settingsKey,
             rerender = { updateAllHrtWidgets(appContext) },
         )
         return Result.success()
@@ -76,8 +84,8 @@ internal suspend fun handleWidgetDailyRefresh(
     homeSnapshotRepository: HomeSnapshotRepository,
     widgetSnapshotRepository: WidgetSnapshotRepository,
     e2EstimateRepository: E2EstimateRepository,
-    /** [widgetSettingsKey] now. */
-    settingsKey: String,
+    /** [widgetSettingsKey] now. Null when it couldn't be read: the record isn't checked against it then. */
+    settingsKey: String?,
     rerender: suspend () -> Unit,
     /** The clock's instant: which pass of a fall-back hour [now] is on. */
     clockNow: Instant = now.atZone(ZoneId.systemDefault()).toInstant(),
@@ -113,7 +121,7 @@ internal suspend fun handleWidgetDailyRefresh(
         // publishes between the two reads only makes this ask for a redundant one.
         val gaveUp = (state?.homeData == null || state.e2Inputs == null) &&
             !homeSnapshotRepository.rebuilding.value
-        val notFromSettings = snapshot?.settingsKey != settingsKey
+        val notFromSettings = settingsKey != null && snapshot?.settingsKey != settingsKey
         val archivedDoseMissed = snapshot != null && state?.homeData?.archivedGroups.orEmpty().any { group ->
             // Until the builder's own cutoff for them.
             group.timeline.dosesBetween(snapshot.builtAt, now.orRepeatedHourEnd(clockNow, zoneId)).any()
@@ -122,7 +130,7 @@ internal suspend fun handleWidgetDailyRefresh(
         val labDue = state?.e2Inputs?.hasDueLab(clockNow.toEpochMilli()) == true
         if (
             snapshot == null || anchorDateStale || builtInTheFuture || doseStatusStale || archivedDoseMissed ||
-            notFromState || notFromSettings || gaveUp
+            notFromState || notFromSettings
         ) {
             val written = try {
                 state?.let { widgetSnapshotRepository.writeWidgetSnapshot(it) } == true
@@ -139,10 +147,10 @@ internal suspend fun handleWidgetDailyRefresh(
             // newer publish superseded isn't written either: the observer writes that one,
             // and the run is only redundant.
             if (!written || labDue) homeSnapshotRepository.rebuildNow()
-        } else if (labDue) {
-            homeSnapshotRepository.rebuildNow()
         } else {
+            // First, as the run can fail and publish nothing: the level still follows the clock.
             rerender()
+            if (labDue || gaveUp) homeSnapshotRepository.rebuildNow()
         }
     } finally {
         // Even when the widget write throws. A slot can pass without a reminder

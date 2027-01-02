@@ -248,7 +248,8 @@ class HomeWidgetSnapshotModelReplayTest {
             settingsKey = SETTINGS_KEY,
             rerender = { rerenders += 1 },
         )
-        assertEquals(0, rerenders)
+        // Re-rendered first: the run could have failed again.
+        assertEquals(1, rerenders)
         assertEquals(5, opens.value)
         assertEquals("B", repository.currentState()?.homeData?.homeAnchor?.name)
         process.die()

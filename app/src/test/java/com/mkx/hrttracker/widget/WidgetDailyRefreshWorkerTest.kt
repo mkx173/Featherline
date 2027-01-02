@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.widget
 
+import android.content.Context
+import androidx.work.ListenableWorker
 import com.mkx.hrttracker.data.repository.E2Derivation
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.E2InputsRecord
@@ -24,12 +26,14 @@ import com.mkx.hrttracker.model.pk.PkCalibrationLab
 import com.mkx.hrttracker.model.pk.PkCalibrationLabIgnoreReason
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.SettingsState
+import dagger.hilt.android.EntryPointAccessors
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.confirmVerified
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
@@ -47,6 +51,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -288,13 +293,39 @@ class WidgetDailyRefreshWorkerTest {
         refresh(widget(builtAt = now.minusMinutes(1)), at = now.minusMinutes(1))
         coVerify(exactly = 0) { homeSnapshotRepository.rebuildNow() }
         assertEquals(1, rerenders)
+        // Re-rendered too, and stale rows rewritten: the run can fail and publish nothing.
         refresh(widget())
         coVerify(exactly = 1) { homeSnapshotRepository.rebuildNow() }
-        // Stale rows are rewritten first: the run can fail.
+        assertEquals(2, rerenders)
         refresh(widget(source = null))
         coVerify(exactly = 1) { widgetSnapshotRepository.writeWidgetSnapshot(any()) }
         coVerify(exactly = 2) { homeSnapshotRepository.rebuildNow() }
-        assertEquals(1, rerenders)
+        assertEquals(2, rerenders)
+    }
+
+    @Test
+    fun aFailedSettingsRead_stillReRendersAndWarms() = runTest {
+        mockkStatic(EntryPointAccessors::class)
+        mockkStatic("com.mkx.hrttracker.widget.HrtWidgetKt")
+        coEvery { updateAllHrtWidgets(any()) } returns Unit
+        val context: Context = mockk(relaxed = true)
+        // Fresh whatever the real clock, which doWork reads, says.
+        val record = widget(builtAt = LocalDateTime.now())
+            .copy(anchorDateEpochDay = Long.MAX_VALUE, fourAmAnchorDateEpochDay = Long.MAX_VALUE)
+        every { EntryPointAccessors.fromApplication(any(), WidgetEntryPoint::class.java) } returns mockk {
+            every { widgetSnapshotStore() } returns mockk { coEvery { readSnapshot() } returns record }
+            every { homeSnapshotRepository() } returns homeSnapshotRepository
+            every { widgetSnapshotRepository() } returns widgetSnapshotRepository
+            every { e2EstimateRepository() } returns e2EstimateRepository
+            every { settingsRepository() } returns mockk { coEvery { getCurrentSettings() } throws IOException("read failed") }
+            every { diagnosticsLogger() } returns mockk(relaxed = true)
+        }
+
+        assertEquals(ListenableWorker.Result.success(), WidgetDailyRefreshWorker(context, mockk(relaxed = true)).doWork())
+
+        coVerify(exactly = 1) { updateAllHrtWidgets(any()) }
+        coVerify(exactly = 0) { widgetSnapshotRepository.writeWidgetSnapshot(any()) }
+        coVerify(exactly = 1) { e2EstimateRepository.warmHome() }
     }
 
     @Test
@@ -395,14 +426,15 @@ class WidgetDailyRefreshWorkerTest {
             refresh(fresh)
         }
         coVerify(exactly = 3) { homeSnapshotRepository.rebuildNow() }
-        assertEquals(0, rerenders)
+        // Each re-rendered too: the run can fail again.
+        assertEquals(3, rerenders)
 
         // A run pending or going: its publish rewrites the widget, so this only re-renders.
         rebuilding.value = true
         coEvery { homeSnapshotRepository.currentState() } returns null
         refresh(fresh)
         coVerify(exactly = 3) { homeSnapshotRepository.rebuildNow() }
-        assertEquals(1, rerenders)
+        assertEquals(4, rerenders)
     }
 
     @Test
