@@ -25,6 +25,7 @@ import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.PostLogStockWarning
 import com.mkx.hrttracker.util.FakeAppTimeSource
+import com.mkx.hrttracker.model.medication.PlanRevision
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -281,6 +282,36 @@ class PlanBatchAddViewModelTest {
         viewModel.selectGroup(startsTonight.uuid)
         advanceUntilIdle()
         assertEquals(true, viewModel.uiState.value.selectedGroupStartsInFuture)
+    }
+
+    /** Night owl turned on at 01:00: the day that ended at midnight has begun, with its 00:30 dose, though the night owl's is still yesterday. */
+    @Test
+    fun aPlanSwitchedBeforeFourKeepsTheDayItHadBegun() = runTest {
+        val today = LocalDate.of(2026, 10, 29)
+        fun switched(since: LocalDate) = medicationGroup(
+            uuid = UUID.nameUUIDFromBytes("$since".toByteArray()),
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY, interval = 1, since = since, weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(0, 30), LocalTime.of(22, 0)), dayBoundary = MedicationDayBoundary.FourAm,
+            ),
+            medications = listOf(testMedicationGroupMedication(medicine = estradiolMedicine())),
+        ).let { plan ->
+            val before = plan.schedule.copy(dayBoundary = MedicationDayBoundary.Midnight)
+            plan.copy(earlierRevisions = listOf(PlanRevision(before, plan.medications, until = today.atTime(1, 0))))
+        }
+        for ((since, doses) in listOf(today to 1, today.minusDays(2) to 5)) for (clock in listOf(LocalTime.of(1, 30), LocalTime.of(5, 0))) {
+            val plan = switched(since)
+            val viewModel = planBatchAddViewModel(groups = listOf(plan), now = today.atTime(clock))
+            advanceUntilIdle()
+            viewModel.selectGroup(plan.uuid)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals("$since $clock", false, state.selectedGroupStartsInFuture)
+            assertEquals("$since $clock", listOf(today, since, today), listOf(state.today, state.startDate, state.endDate))
+            assertEquals("$since $clock", doses, state.entryCount)
+            assertEquals("$since $clock", today.atTime(0, 30), state.entriesToAdd.last().scheduledFor)
+        }
     }
 
     @Test

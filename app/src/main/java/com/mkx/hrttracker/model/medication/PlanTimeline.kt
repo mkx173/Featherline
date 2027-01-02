@@ -150,7 +150,9 @@ class PlanTimeline internal constructor(
      */
     private fun Stretch.dosesOnDayOfChange(day: LocalDate): List<Pair<Revision, PlannedDose>> {
         val firstChange = changeDays.indexOf(day)
-        fun Revision.dosesToday() = dosesFromDay(day).takeWhile { dose -> dose.medicationDay == day }.map { dose -> this to dose }.toList()
+        // A time before this stretch is none of its doses, and its slot hasn't had one by it.
+        fun Revision.dosesToday() = dosesFromDay(day).takeWhile { dose -> dose.medicationDay == day }
+            .filterNot { dose -> dose.scheduledFor.isBefore(from) }.map { dose -> this to dose }.toList()
         var doses = revisions[firstChange].dosesToday()
         for (index in firstChange..changeDays.lastIndexOf(day)) {
             val changedAt = checkNotNull(revisions[index].until)

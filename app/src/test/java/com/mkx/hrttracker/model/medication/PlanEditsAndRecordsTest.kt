@@ -11,12 +11,15 @@ import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
 import com.mkx.hrttracker.reminder.nextReminderAlert
 import com.mkx.hrttracker.ui.main.buildMainAntiandrogenCards
+import com.mkx.hrttracker.ui.main.buildMainUpcomingSection
 import com.mkx.hrttracker.ui.plan.buildPlanCalendarDayUiState
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.medicationDay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -31,6 +34,10 @@ import kotlin.random.Random
  * The examples in the tests beside this one are ones somebody thought of.
  */
 class PlanEditsAndRecordsTest {
+    /** A search for a dose that never comes fails here instead of hanging. */
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(120)
+
     private val zone = ZoneId.systemDefault()
 
     // No clock change near it.
@@ -189,6 +196,17 @@ class PlanEditsAndRecordsTest {
             planned.firstOrNull { it.scheduledFor.isAfter(now) && plan.timeline.statusOf(it, records, zone).missing.isNotEmpty() }?.scheduledFor,
             plan.nextReminderAlert(testInstant(now), records, ReminderRepeats(count = 0), null, zone)?.doseAt?.takeIf { it < days.last().atStartOfDay() },
         )
+
+        // Home's next list, also with the clock set back to before a change, has doses ahead that miss something.
+        for (at in listOf(now, now.minusDays(1), now.minusDays(2), now.minusDays(3))) {
+            val next = buildMainUpcomingSection(listOf(plan), records, at, zone).rows
+            assertTrue("$at\n$history", next.isNotEmpty() && next.all { it.scheduledAt.isAfter(at) })
+            next.forEach { row ->
+                // By name: one logged ahead in part is listed though an edit took it away.
+                val missing = plan.timeline.statusOf(plan.timeline.doseNamed(row.scheduleTimeUuid, row.scheduledAt), records, zone).missing
+                assertTrue("$at $row\n$history", MedicationSignature.fromGroupMedication(row.medication) in missing)
+            }
+        }
 
         // Each of Home's cards is for a dose type its dose asks for and misses, and no two for the same.
         val cards = buildMainAntiandrogenCards(listOf(plan), records, now, zone)

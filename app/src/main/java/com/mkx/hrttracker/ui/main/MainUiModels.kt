@@ -49,7 +49,6 @@ import com.mkx.hrttracker.util.appliedAtAsLocalDateTime
 import com.mkx.hrttracker.util.calibrationUnitLabel
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
 import com.mkx.hrttracker.util.medicationDay
-import com.mkx.hrttracker.util.medicationDayStart
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -1251,7 +1250,10 @@ internal fun buildMainUpcomingSection(
     now: LocalDateTime,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): MainUpcomingSectionUiState {
-    val groupsByBoundary = groups.groupBy { group -> group.schedule.dayBoundary }
+    // Each plan under every day ending it has from now on: with the clock set back, a change of it is still ahead.
+    val groupsByBoundary = MedicationDayBoundary.entries.associateWith { boundary ->
+        groups.filter { group -> group.timeline.revisionsFrom(now).any { revision -> revision.dayBoundary == boundary } }
+    }.filterValues { groupsWithBoundary -> groupsWithBoundary.isNotEmpty() }
     // Rows on each plan's own medication day [dateFor] gives its ending (null skips the
     // plan), in Today's order. Only scheduled rows are read, so the other plans'
     // records, placed here at midnight, never show.
@@ -1267,7 +1269,7 @@ internal fun buildMainUpcomingSection(
                     entries = entries,
                     zoneId = zoneId,
                 ).filterNot { entry ->
-                    // A dose from before the plan's day ending changed is over, whatever its day's number.
+                    // Only what this ending puts on the date: a plan can have the other one before or after.
                     entry.dayBoundary != boundary || shouldExcludeComingUpRows &&
                         entry.scheduledFor.toLocalDate() == date &&
                         MedicationDayTimeRange.of(entry.scheduledFor.toLocalTime()) == boundary.comingUpTimeRange
@@ -1298,8 +1300,9 @@ internal fun buildMainUpcomingSection(
     // reminders: a dose months away still shows. A plan with a medication misses every slot past
     // its last record, so the scan below ends after the dosing days already logged ahead.
     val dosingGroups = groups.filter { group -> group.medications.isNotEmpty() }
+    // Never before [from], so the scan always goes on: a night owl's small hours of that date are the day before's.
     fun nextDosingDate(from: LocalDate): LocalDate? = dosingGroups.mapNotNull { group ->
-        group.timeline.dosesFrom(medicationDayStart(from, group.schedule.dayBoundary)).firstOrNull()?.medicationDay
+        group.timeline.dosesFrom(from.atStartOfDay()).firstOrNull { dose -> !dose.medicationDay.isBefore(from) }?.medicationDay
     }.minOrNull()
 
     // A date after every plan's own tomorrow, so the rows and the header name the same day.

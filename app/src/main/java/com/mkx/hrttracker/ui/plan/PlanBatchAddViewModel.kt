@@ -663,8 +663,15 @@ internal fun buildPlanBatchAddEntryPlan(
     )
 }
 
-/** Batch add's today, range defaults and picker maximum follow the selected plan's own day ending. */
-private fun batchAddToday(now: LocalDateTime, selectedGroup: MedicationGroup?): LocalDate =
-    medicationDay(now, selectedGroup?.schedule?.dayBoundary ?: MedicationDayBoundary.Midnight)
+/**
+ * Batch add's today, range defaults and picker maximum follow the selected plan's own day ending. A
+ * day it had begun stays begun: night owl turned on at 01:00 doesn't take back the 00:30 dose's.
+ */
+private fun batchAddToday(now: LocalDateTime, selectedGroup: MedicationGroup?): LocalDate {
+    val today = medicationDay(now, selectedGroup?.schedule?.dayBoundary ?: MedicationDayBoundary.Midnight)
+    return selectedGroup?.earlierRevisions.orEmpty().maxOfOrNull { earlier ->
+        medicationDay(minOf(earlier.until, now), earlier.schedule.dayBoundary)
+    }?.let { begun -> maxOf(today, begun) } ?: today
+}
 
 private const val PLAN_BATCH_ADD_UPCOMING_OCCURRENCE_LIMIT = 3
