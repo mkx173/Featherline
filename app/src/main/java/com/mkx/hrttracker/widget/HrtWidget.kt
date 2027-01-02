@@ -549,12 +549,24 @@ internal fun groupRowsByScheduledGroupSlot(rows: List<WidgetDoseRow>): List<List
 // the next slot's window opens — else the earliest upcoming slot. DUE_SOON/OVERDUE/
 // UPCOMING all imply the slot is unaddressed (fulfilled slots read DONE or
 // LOGGED_OUT_OF_WINDOW), so status alone decides.
+// On the night the clocks go forward, a 02:30 dose is due at 03:30. The earliest is by the
+// instant, so a 03:00 dose comes before it, and a 03:30 one too: of a plan's doses at one
+// moment, the later on the clock is the one that rings (docs/reminders.md). The most recent
+// missed one stays by the clock, for the same reason: with 03:00, the 02:30 one never rang.
 internal fun selectActiveScheduledGroup(
     groups: List<List<WidgetDoseRow>>,
-): List<WidgetDoseRow>? =
-    groups.firstOrNull { rows -> rows.any { it.status == WidgetDoseStatus.DUE_SOON } }
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): List<WidgetDoseRow>? {
+    fun earliest(status: WidgetDoseStatus) = groups
+        .filter { rows -> rows.any { it.status == status } }
+        .minWithOrNull(
+            compareBy<List<WidgetDoseRow>> { rows -> rows.first().scheduledAt.atZone(zoneId).toInstant() }
+                .thenByDescending { rows -> rows.first().scheduledAt }
+        )
+    return earliest(WidgetDoseStatus.DUE_SOON)
         ?: groups.lastOrNull { rows -> rows.any { it.status == WidgetDoseStatus.OVERDUE } }
-        ?: groups.firstOrNull { rows -> rows.any { it.status == WidgetDoseStatus.UPCOMING } }
+        ?: earliest(WidgetDoseStatus.UPCOMING)
+}
 
 // The medium widget's bottom-card pipeline: group scheduled rows by (groupUuid,
 // scheduledAt) so the single action button logs the entire group — groupName is not
@@ -568,8 +580,8 @@ internal fun selectMediumActiveScheduledGroup(
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): List<WidgetDoseRow>? = selectActiveScheduledGroup(
     groupRowsByScheduledGroupSlot(doseRows.filterNot { it.isManualRecord })
-        // Between instants: on the night the clocks go forward, a 02:30 dose comes after a 03:00 one.
-        .sortedBy { it.first().scheduledAt.atZone(zoneId).toInstant() }
+        .sortedBy { it.first().scheduledAt },
+    zoneId,
 )
 
 // ── State definition ──────────────────────────────────────────────────────────

@@ -131,6 +131,18 @@ class HrtWidgetActiveRowSelectionTest {
 
         assertEquals(listOf(three), selectMediumActiveScheduledGroup(listOf(skipped, three), ZoneId.of("America/New_York")))
         assertEquals(listOf(skipped), selectMediumActiveScheduledGroup(listOf(skipped, three), ZoneId.of("Asia/Tokyo")))
+
+        // At the same moment as a 03:30 dose, which is the one that rings.
+        for (status in listOf(WidgetDoseStatus.UPCOMING, WidgetDoseStatus.DUE_SOON)) {
+            val halfPastThree = row(status, night.withHour(3).withMinute(30))
+            assertEquals(
+                listOf(halfPastThree),
+                selectMediumActiveScheduledGroup(listOf(skipped.copy(status = status), halfPastThree), ZoneId.of("America/New_York")),
+            )
+        }
+        // Both missed: the 03:00 one rang, the 02:30 one never did.
+        val missed = listOf(skipped, three).map { it.copy(status = WidgetDoseStatus.OVERDUE) }
+        assertEquals(listOf(missed.last()), selectMediumActiveScheduledGroup(missed, ZoneId.of("America/New_York")))
     }
 
     @Test
