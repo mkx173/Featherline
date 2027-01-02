@@ -125,6 +125,28 @@ class NavHostSnackbarHostTest {
         assertEquals(above + 300 - with(composeRule.density) { 20.dp.roundToPx() }, snackbarBottom(), 0.5f)
     }
 
+    // Above the pill on a tab, at the bottom on a sub page, whichever it was shown on.
+    @Test
+    fun goesUpAndDownWithThePill() {
+        var pillShown by mutableStateOf(1f)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            Box(Modifier.fillMaxSize()) {
+                NavHostSnackbarHost(hostState, restBottom = 20.dp, pillBottom = 100.dp, pillShown = { pillShown })
+            }
+            LaunchedEffect(Unit) { hostState.showSnackbar("Stock is low", duration = SnackbarDuration.Indefinite) }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        val abovePill = snackbarBottom()
+        val climb = with(composeRule.density) { 80.dp.toPx() }
+        listOf(0.5f, 0f, 0.5f, 1f).forEach { shown ->
+            pillShown = shown
+            Snapshot.sendApplyNotifications()
+            composeRule.mainClock.advanceTimeByFrame()
+            assertEquals(abovePill + climb * (1f - shown), snackbarBottom(), 1f)
+        }
+    }
+
     // A sheet's or a dialog's keyboard: its window has the focus.
     @Test
     fun aKeyboardOfAnotherWindow_leavesItWhereItIs() {

@@ -30,7 +30,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -1259,15 +1258,23 @@ fun HrtTrackerNavHost(
             ) {
                 composable(Screen.Main.route) { backStackEntry ->
                     // The pages' own enter and exit, which a predictive back seeks with the gesture;
-                    // mapped as the page's fade-in, so the snackbar rises as the pill appears.
+                    // mapped as the page's fade-in, so the snackbar rises as the pill appears. Leaving
+                    // for a sub page it sinks as that page slides in.
                     val pageShown = transition.animateFloat(
                         transitionSpec = { tween(sharedAxisXTransitionDurationMillis, easing = LinearEasing) },
                         label = "topLevelPillShown",
                     ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
                     LaunchedEffect(pageShown) {
-                        snapshotFlow { navigationFadeThroughAppearingAlphaProgress(pageShown.value) }
-                            .collect { shown -> topLevelPillShown = shown }
+                        snapshotFlow {
+                            if (transition.targetState == EnterExitState.PostExit) {
+                                1f - sharedAxisXSlideEasing.transform(1f - pageShown.value)
+                            } else {
+                                navigationFadeThroughAppearingAlphaProgress(pageShown.value)
+                            }
+                        }.collect { shown -> topLevelPillShown = shown }
                     }
+                    // Gone: its last frame isn't always collected.
+                    DisposableEffect(Unit) { onDispose { topLevelPillShown = 0f } }
                     // Passed beside side navigation too, empty, so a switch between the two keeps
                     // the pages where they are in the composition and with them their state.
                     val isBottomBar = latestNavigationSuiteType.isBottomBar
@@ -2106,32 +2113,17 @@ internal fun BoxScope.NavHostSnackbarHost(
     val latestTarget by rememberUpdatedState {
         if (pillBottom == null) restBottom else lerp(restBottom, pillBottom, pillShown())
     }
-    // Each snackbar starts where the page puts it and never drops below that: it follows the pill
-    // up as Back brings it, and back down only with a predictive back that is cancelled; once the
-    // pill is all the way up, that is its new floor. The one leaving, as a page change makes it,
-    // keeps its place as it fades.
-    val reached = remember { SnackbarReach() }
     // Its own window's: one opened for a sheet's field doesn't lift a message paused under the sheet.
     val imeBottom = rememberOwnImeBottom()
-    val shownSnackbar = snackbarHostState.currentSnackbarData
-    // In composition, before its first frame is placed: the one before may have climbed higher.
-    if (shownSnackbar != null && shownSnackbar !== reached.snackbar) {
-        reached.snackbar = shownSnackbar
-        reached.bottom = latestTarget()
-    }
     SnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             // Centred on the body beside the pill; the rail sits beside this already.
             .padding(start = LocalAppContentStartInset.current)
-            .offset {
-                val target = latestTarget()
-                if (target >= (pillBottom ?: restBottom)) reached.bottom = maxOf(reached.bottom, target)
-                // Just above a keyboard, up and down with it. The keyboard's inset counts from the
-                // screen's edge, so it replaces the floor, not adds to it.
-                IntOffset(0, -maxOf(maxOf(reached.bottom, target).roundToPx(), imeBottom()))
-            },
+            // Up and down with the pill as it comes and goes, and with a keyboard, just above it. The
+            // keyboard's inset counts from the screen's edge, so it replaces the pill's, not adds to it.
+            .offset { IntOffset(0, -maxOf(latestTarget().roundToPx(), imeBottom())) },
         // One shown under a sheet or a dialog, as a delete's result arriving while one is open, waits
         // for it to close; so does one under a full-screen page, which shows its own messages from
         // its own queue, and one under a write that holds the navigation lock, for a moment.
@@ -2144,12 +2136,6 @@ internal fun BoxScope.NavHostSnackbarHost(
             )
         },
     )
-}
-
-// The snackbar on screen and its floor: plain fields, written as it is placed.
-private class SnackbarReach {
-    var snackbar: SnackbarData? = null
-    var bottom: Dp = 0.dp
 }
 
 // Tap-debounced popBackStack: only fires while the current entry is RESUMED.
