@@ -632,10 +632,11 @@ class JournalRepositoryTest {
 
         assertEquals(0, repo.observeAllNotesCount().first())
         assertEquals(0, repo.observeNotesCountBefore(today).first())
+        // Home reads the pinned dates with the rest of what it shows, and has to know that they failed.
+        assertTrue(runCatching { repo.observePinnedTrackedDates().first() }.exceptionOrNull() is IllegalStateException)
         // These emit nothing rather than "none", which an editor would save over.
         // Mapped to a marker: an emitted null would pass a bare assertNull too.
         assertNull(withTimeoutOrNull(500) { repo.observeTrackedDates().map { "emitted" }.first() })
-        assertNull(withTimeoutOrNull(500) { repo.observePinnedTrackedDates().map { "emitted" }.first() })
         assertNull(withTimeoutOrNull(500) { repo.observeNotesOnOrAfter(today).map { "emitted" }.first() })
         assertNull(withTimeoutOrNull(500) { repo.observeNoteForDate(today).map { "emitted" }.first() })
     }

@@ -40,11 +40,13 @@ import io.mockk.mockk
 import io.mockk.verify
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.transformWhile
@@ -53,11 +55,13 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -1193,6 +1197,63 @@ class HomeRepositoryTest {
         assertEquals(listOf(HomeInputSource.SNAPSHOT, HomeInputSource.ROOM), inputs.map(HomeInputs::source))
     }
 
+    @Test
+    fun observeHomeInputs_whenThePinnedDateOrTheStockOrTheMedicationsNeverRead_andThereIsNoSnapshot_opensEmpty() = runTest {
+        // Their repositories read again on their own, Home never heard of it, and the splash stayed.
+        stubAnEmptyRoomThatOpensOnTheSecondAttempt()
+        coEvery { databaseHolder.get() } returns database
+        every { databaseHolder.databaseFlow } returns MutableStateFlow(database)
+        every { homeSnapshotRepository.currentCache } returns flowOf(null)
+        coEvery { homeSnapshotRepository.currentState() } returns null
+        val broken = flow<Nothing> { throw IOException("database disk image is malformed") }
+        every { database.journalDao() } returns mockk {
+            every { observeTrackedDates() } returns flowOf(emptyList())
+            every { observeNotes() } returns flowOf(emptyList())
+            every { observePinnedTrackedDates() } returns broken
+        }
+        every { database.medicationLogDao() } returns mockk {
+            every { observeEntries() } returns flowOf(emptyList())
+            every { observeScheduledEntriesInWindow(any(), any()) } returns broken
+        }
+        val journal = JournalRepository(
+            databaseHolder = databaseHolder,
+            clock = Clock.systemUTC(),
+            homeSnapshotRepository = homeSnapshotRepository,
+            anchorSnapshotStore = mockk(relaxed = true),
+            appScope = backgroundScope,
+            diagnosticsLogger = mockk(relaxed = true),
+        )
+        val log = MedicationLogRepository(
+            databaseHolder = databaseHolder,
+            homeSnapshotRepository = homeSnapshotRepository,
+            stockMutator = mockk(),
+            appScope = backgroundScope,
+        )
+
+        every { medicineDao.observeAllActive() } returns broken
+        val medicines = MedicineRepository(
+            databaseHolder = databaseHolder,
+            homeSnapshotRepository = homeSnapshotRepository,
+            stockMutator = mockk(),
+            appScope = backgroundScope,
+        )
+
+        for ((name, home) in mapOf(
+            "pinned date" to homeRepository(journalRepository = journal),
+            "stock window" to homeRepository(medicationLogRepository = log),
+            "medications" to homeRepository(medicineRepository = medicines),
+        )) {
+            val now = LocalDateTime.of(2026, 5, 6, 10, 15)
+            // Real time: Room is read on Dispatchers.IO.
+            val opened = withContext(Dispatchers.Default) {
+                withTimeoutOrNull(3_000) {
+                    home.observeHomeInputs(now.toLocalDate(), MutableStateFlow(now), ZoneId.systemDefault()).first()
+                }
+            }
+            assertEquals(name, HomeInputSource.SNAPSHOT, opened?.source)
+        }
+    }
+
     private fun stubAnEmptyRoomThatOpensOnTheSecondAttempt() {
         val settings = SettingsState()
         coEvery { databaseHolder.get() } throws IOException("database open failed") andThen database
@@ -1208,7 +1269,11 @@ class HomeRepositoryTest {
         every { settingsRepository.homeE2ChartWindowOptionFlow } returns MutableStateFlow(settings.homeE2ChartWindowOption)
     }
 
-    private suspend fun homeInputsUntilRoom(now: LocalDateTime, zoneId: ZoneId): List<HomeInputs> = HomeRepository(
+    private fun homeRepository(
+        medicineRepository: MedicineRepository = this.medicineRepository,
+        journalRepository: JournalRepository = this.journalRepository,
+        medicationLogRepository: MedicationLogRepository = this.medicationLogRepository,
+    ) = HomeRepository(
         databaseHolder = databaseHolder,
         settingsRepository = settingsRepository,
         homeSnapshotRepository = homeSnapshotRepository,
@@ -1216,7 +1281,10 @@ class HomeRepositoryTest {
         medicineRepository = medicineRepository,
         medicationLogRepository = medicationLogRepository,
         journalRepository = journalRepository,
-    ).observeHomeInputs(now.toLocalDate(), MutableStateFlow(now), zoneId)
+    )
+
+    private suspend fun homeInputsUntilRoom(now: LocalDateTime, zoneId: ZoneId): List<HomeInputs> = homeRepository()
+        .observeHomeInputs(now.toLocalDate(), MutableStateFlow(now), zoneId)
         .transformWhile { inputs ->
             emit(inputs)
             inputs.source != HomeInputSource.ROOM

@@ -3,6 +3,7 @@ package com.mkx.hrttracker.data.repository
 import android.database.sqlite.SQLiteConstraintException
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.local.DatabaseHolder
+import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.MedicineDao
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.di.AppScope
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -45,52 +47,46 @@ class MedicineRepository @Inject internal constructor(
     private val activeMedicinesFlow: StateFlow<List<Medicine>?> =
         databaseHolder.databaseFlow
             .flatMapLatest { database ->
-                if (database == null) {
-                    flowOf<List<Medicine>?>(null)
-                } else {
-                    database.medicineDao().observeAllActive()
-                        .map<List<MedicineEntity>, List<Medicine>?> { entities ->
-                            // Map per ROW so a single malformed row (e.g. an unparseable
-                            // enum or UUID introduced by a restore) drops only itself
-                            // instead of blanking the whole list. Blanking would also
-                            // blank the stock-tracked subset derived from this flow even
-                            // when the tracked rows are valid, since an unrelated untracked
-                            // row would poison every consumer. The flow still degrades only
-                            // this emission, never terminating: a terminal `.catch` inside
-                            // flatMapLatest would freeze this Eagerly, app-scoped flow —
-                            // and the Medicines list — until the app process is rebuilt.
-                            entities
-                                .asSequence()
-                                .filterNot(MedicineEntity::importedFromExternalTracker)
-                                .mapNotNull { entity ->
-                                    try {
-                                        entity.toMedicineModel()
-                                    } catch (error: Exception) {
-                                        // No suspension point here today, so cancellation
-                                        // can't surface — but rethrow it anyway so a future
-                                        // suspend call is never silently swallowed. Drop only
-                                        // the offending row.
-                                        if (error is CancellationException) throw error
-                                        null
-                                    }
-                                }
-                                .toList()
-                        }
-                        // Per-row mapping above recovers from a malformed row; this
-                        // separately guards the Room flow itself failing (a failed open,
-                        // DB corruption, I/O error). Without it an upstream error would
-                        // reach the Eagerly, app-scoped stateIn collector and crash the
-                        // process — appScope is a SupervisorJob with no
-                        // CoroutineExceptionHandler. Null, not an empty list, which reads
-                        // as "no medications", and it reads again.
-                        .retryRecoverableDatabaseError(null)
-                }
+                // Per-row mapping recovers from a malformed row; this separately guards the
+                // Room flow itself failing (a failed open, DB corruption, I/O error). Without
+                // it an upstream error would reach the Eagerly, app-scoped stateIn collector
+                // and crash the process — appScope is a SupervisorJob with no
+                // CoroutineExceptionHandler. Null, not an empty list, which reads as "no
+                // medications", and it reads again.
+                database?.observeActiveMedicines()?.retryRecoverableDatabaseError<List<Medicine>?>(null)
+                    ?: flowOf(null)
             }
             .stateIn(
                 scope = appScope,
                 started = SharingStarted.Eagerly,
                 initialValue = null,
             )
+
+    /** A failed read throws. */
+    private fun HrtTrackerDatabase.observeActiveMedicines(): Flow<List<Medicine>> =
+        medicineDao().observeAllActive().map { entities ->
+            // Map per ROW so a single malformed row (e.g. an unparseable enum or UUID
+            // introduced by a restore) drops only itself instead of blanking the whole list, or
+            // the stock-tracked subset of it when the bad row isn't tracked. The flow still
+            // degrades only this emission, never terminating: a terminal `.catch` inside
+            // flatMapLatest would freeze the Eagerly, app-scoped activeMedicinesFlow — and the
+            // Medicines list — until the app process is rebuilt.
+            entities
+                .asSequence()
+                .filterNot(MedicineEntity::importedFromExternalTracker)
+                .mapNotNull { entity ->
+                    try {
+                        entity.toMedicineModel()
+                    } catch (error: Exception) {
+                        // No suspension point here today, so cancellation can't surface — but
+                        // rethrow it anyway so a future suspend call is never silently
+                        // swallowed. Drop only the offending row.
+                        if (error is CancellationException) throw error
+                        null
+                    }
+                }
+                .toList()
+        }
 
     fun observeAllActive(): Flow<List<Medicine>> = activeMedicinesFlow.filterNotNull()
 
@@ -117,23 +113,20 @@ class MedicineRepository @Inject internal constructor(
     }
 
     /**
-     * Stock-tracked subset of the active medicines, derived from the same
-     * guarded, eagerly-cached [activeMedicinesFlow] (`trackingEnabled` mirrors
-     * `MedicineDao.getAllActiveTrackedEntities`'s `trackingEnabled = 1` filter;
-     * imported external backing rows are already removed by [activeMedicinesFlow]).
-     * Deriving instead of opening a second Room query reuses the per-row mapping
-     * + terminal `.catch` above: a malformed row drops only itself (so an
-     * unrelated untracked bad row can't blank these tracked rows), and a raw
-     * `.map(toMedicineModel)` here would instead throw upstream of the home stock
-     * combine and freeze the home screen until the app process is rebuilt. Emits
-     * nothing before the medicines are loaded: an empty list there read as "no low
-     * stock", and Home cleared the warnings acknowledged by folding its section.
+     * Home's stock-tracked subset of the active medicines (`trackingEnabled` mirrors
+     * `MedicineDao.getAllActiveTrackedEntities`'s `trackingEnabled = 1` filter). Read on its own,
+     * not from the cached [activeMedicinesFlow]: that turns a failed read into null and reads
+     * again, and Home has to know of it, or with no snapshot it waits behind the splash. Emits
+     * nothing before the medicines are loaded: an empty list there read as "no low stock", and
+     * Home cleared the warnings acknowledged by folding its section.
      */
-    fun observeAllActiveTracked(): Flow<List<Medicine>> {
-        return observeAllActive().map { medicines ->
-            medicines.filter { medicine -> medicine.stock.trackingEnabled }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeAllActiveTracked(): Flow<List<Medicine>> =
+        databaseHolder.databaseFlow.flatMapLatest { database ->
+            database?.observeActiveMedicines()
+                ?.map { medicines -> medicines.filter { medicine -> medicine.stock.trackingEnabled } }
+                ?: emptyFlow()
         }
-    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeByUuid(uuid: UUID): Flow<Medicine?> {

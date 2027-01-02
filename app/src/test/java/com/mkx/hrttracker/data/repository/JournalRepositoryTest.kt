@@ -377,8 +377,8 @@ class JournalRepositoryTest {
             appScope.cancel()
         }
 
-    // Intent: an empty list from a failed read is "no dates": Home dropped its pinned date, and the
-    // Journal its dates, until the next read.
+    // Intent: an empty list from a failed read is "no dates": the Journal dropped its dates until
+    // the next read.
     @Test
     fun `dates that cannot be read are read again and never read as none`() =
         runTest {
@@ -388,7 +388,7 @@ class JournalRepositoryTest {
             }
             val dao = mockk<JournalDao> {
                 every { observeTrackedDates() } returns failingOnce(listOf(trackedDate("live-1")))
-                every { observePinnedTrackedDates() } returns failingOnce(listOf(trackedDate("live-1")))
+                every { observePinnedTrackedDates() } returns flowOf(emptyList())
                 every { observeNotes() } returns flowOf(emptyList())
             }
             val databaseHolder = mockk<DatabaseHolder> {
@@ -397,10 +397,8 @@ class JournalRepositoryTest {
             val repository = repository(databaseHolder, mockk(relaxed = true))
 
             val dates = async { repository.observeTrackedDates().first() }
-            val pinned = async { repository.observePinnedTrackedDates().first() }
 
             assertEquals(listOf("live-1"), dates.await().map { it.id })
-            assertEquals(listOf("live-1"), pinned.await().map { it.id })
         }
 
     // Intent: the broadcast refresh path bounds the (now error-window-waiting) await and must

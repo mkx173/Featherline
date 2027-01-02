@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.BuildConfig
 import com.mkx.hrttracker.data.repository.JournalRepository
+import com.mkx.hrttracker.data.repository.retryDatabaseRead
 import com.mkx.hrttracker.model.journal.Note
 import com.mkx.hrttracker.model.journal.TrackedDate
 import com.mkx.hrttracker.util.AppTimeSource
@@ -46,7 +47,7 @@ class JournalViewModel @Inject constructor(
             .distinctUntilChanged()
         val core = combine(
             journalRepository.observeTrackedDates(),
-            journalRepository.observePinnedTrackedDates(),
+            journalRepository.observePinnedTrackedDates().retryDatabaseRead(),
             todayFlow.flatMapLatest { today ->
                 // ponytail: the window's oldest row leaves the timeline at a date change even with
                 // an unsaved draft open on it, which is then dropped. Keep an open or held row

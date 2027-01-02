@@ -254,6 +254,7 @@ class JournalRepository @Inject constructor(
             }
         }
 
+    /** A failed read throws: Home has to know of it, and reads all it shows again. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observePinnedTrackedDates(): Flow<List<TrackedDate>> =
         databaseHolder.databaseFlow.flatMapLatest { db ->
@@ -265,7 +266,6 @@ class JournalRepository @Inject constructor(
                 db.journalDao()
                     .observePinnedTrackedDates()
                     .map { rows -> rows.map { it.toModel() } }
-                    .retryDatabaseRead()
             }
         }
 

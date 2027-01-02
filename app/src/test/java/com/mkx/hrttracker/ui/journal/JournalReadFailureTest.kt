@@ -6,6 +6,7 @@ import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.JournalDao
 import com.mkx.hrttracker.data.local.NoteEntity
+import com.mkx.hrttracker.data.local.TrackedDateEntity
 import com.mkx.hrttracker.data.repository.JournalRepository
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.FakeAppTimeSource
@@ -94,10 +95,14 @@ class JournalReadFailureTest {
 
     private fun database(dao: JournalDao) = mockk<HrtTrackerDatabase> { every { journalDao() } returns dao }
 
-    private fun dao(noteForDate: Flow<NoteEntity?>, notes: Flow<List<NoteEntity>> = flowOf(listOf(note("Morning")))) =
+    private fun dao(
+        noteForDate: Flow<NoteEntity?>,
+        notes: Flow<List<NoteEntity>> = flowOf(listOf(note("Morning"))),
+        pinned: Flow<List<TrackedDateEntity>> = flowOf(emptyList()),
+    ) =
         mockk<JournalDao> {
             every { observeTrackedDates() } returns flowOf(emptyList())
-            every { observePinnedTrackedDates() } returns flowOf(emptyList())
+            every { observePinnedTrackedDates() } returns pinned
             every { observeNotes() } returns flowOf(listOf(note("Morning")))
             every { observeNotesOnOrAfter(any()) } returns notes
             every { observeNotesCountBefore(any()) } returns flowOf(0)
@@ -175,6 +180,23 @@ class JournalReadFailureTest {
         advanceRetry()
         assertEquals(false, viewModel.uiState.value.isLoading)
         assertEquals("Morning", viewModel.uiState.value.todayNote?.text)
+    }
+
+    @Test
+    fun aFailedReadOfThePinnedDates_keepsLoading_andReadsAgain() = readTest {
+        val queryRuns = MutableStateFlow(0)
+        val dao = dao(
+            noteForDate = flowOf(note("Morning")),
+            pinned = runs(queryRuns) {
+                listOf(TrackedDateEntity("d1", "HRT start", "event", "2026-06-01", null, null, 0, 1L, 1L))
+            },
+        )
+        val viewModel = JournalViewModel(repository(dao), timeSource).closedAtTheEnd()
+        assertEquals(emptyList<String>(), viewModel.uiState.value.pinnedAnchors.map { it.name })
+
+        queryRuns.value = 1
+        advanceRetry()
+        assertEquals(listOf("HRT start"), viewModel.uiState.value.pinnedAnchors.map { it.name })
     }
 
     @Test

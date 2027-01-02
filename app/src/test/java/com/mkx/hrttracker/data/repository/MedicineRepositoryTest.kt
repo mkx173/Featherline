@@ -1202,7 +1202,7 @@ class MedicineRepositoryTest {
     // observeAllActiveTracked feeds the home screen's stock warnings as an UPSTREAM
     // source of the home combine, so a raw .map(toMedicineModel) malformed-row throw
     // there would bypass the combine's per-emission guard and freeze the home screen.
-    // Deriving it from the guarded activeMedicinesFlow inherits the recovery: a
+    // Sharing the all-active list's per-row mapping inherits the recovery: a
     // transient malformed row degrades one emission and the next valid one recovers.
     @kotlinx.coroutines.ExperimentalCoroutinesApi
     @Test
@@ -1252,7 +1252,7 @@ class MedicineRepositoryTest {
         )
     }
 
-    // observeAllActiveTracked derives from the all-active flow, so per-row mapping must
+    // observeAllActiveTracked maps the same rows as the all-active flow, so per-row mapping must
     // keep a malformed UNTRACKED row from poisoning the valid tracked rows that feed
     // Home's stock warnings. A whole-list map would blank stock warnings here.
     @kotlinx.coroutines.ExperimentalCoroutinesApi

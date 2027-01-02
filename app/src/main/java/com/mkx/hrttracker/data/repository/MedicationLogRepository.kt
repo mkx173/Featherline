@@ -195,12 +195,10 @@ class MedicationLogRepository @Inject internal constructor(
                             null
                         }
                     }
-                    // The Room flow itself failing (a failed open, DB corruption, I/O);
-                    // Exception transform throws are caught per-emission above and never
-                    // reach here. It reads again, and Home keeps what it has: an empty list
-                    // would count its doses as not taken, and warn of stock that isn't low.
-                    .retryDatabaseRead()
-                // Nothing yet: Home takes over from its snapshot on this flow's first list.
+                // The Room flow itself failing (a failed open, DB corruption, I/O) throws, so Home
+                // knows of it and reads again. An empty list would count its doses as not taken,
+                // and warn of stock that isn't low.
+                // Null is nothing yet: Home takes over from its snapshot on this flow's first list.
             } ?: emptyFlow()
         }
     }
